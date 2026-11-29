@@ -1,0 +1,79 @@
+{
+ "counted": {
+  "data/cppp_real": {
+   "bytes": 62104,
+   "files": 14
+  },
+  "data/cppp_synth": {
+   "bytes": 17523525,
+   "files": 5000
+  },
+  "data/cppp_synth_holdout": {
+   "bytes": 1754953,
+   "files": 500
+  },
+  "data/cppp_synth_holdout_rot": {
+   "bytes": 5024034,
+   "files": 1000
+  },
+  "data/cppp_synth_v2": {
+   "bytes": 150549024,
+   "files": 30000
+  },
+  "data/cppp_synth_v3": {
+   "bytes": 123192256,
+   "files": 25000
+  },
+  "data/ongc_captcha": {
+   "bytes": 0,
+   "files": 0
+  },
+  "data/real_eval": {
+   "bytes": 0,
+   "files": 0
+  },
+  "data/real_src": {
+   "bytes": 402176590,
+   "files": 118334
+  },
+  "data/sail_captcha": {
+   "bytes": 2456,
+   "files": 3
+  },
+  "data/stategep_synth": {
+   "bytes": 64049518,
+   "files": 25000
+  },
+  "data/test": {
+   "bytes": 9172013,
+   "files": 1000
+  },
+  "data/test_hard": {
+   "bytes": 12523923,
+   "files": 1000
+  },
+  "data/test_hard_unseen_fonts": {
+   "bytes": 12988324,
+   "files": 1000
+  },
+  "kaggle/*.png": {
+   "bytes": 354880488,
+   "files": 85000
+  },
+  "kaggle_out_gep/*.png": {
+   "bytes": 2482516,
+   "files": 957
+  },
+  "kaggle_output_v3/*.png": {
+   "bytes": 10734402,
+   "files": 4200
+  },
+  "kaggle_output_v7/*.png": {
+   "bytes": 17829155,
+   "files": 6918
+  }
+ },
+ "data_broken_symlinks": 9156,
+ "hashed_bytes": 1255163203,
+ "hashed_files": 317
+}
