@@ -1,0 +1,14 @@
+{
+ "members": [
+  "models/rescrnn_gep.onnx"
+ ],
+ "params": {
+  "w": [
+   1.0
+  ],
+  "alpha": 1.0,
+  "beta": 1.0,
+  "charvote": true
+ },
+ "note": "NIC-GeP specialist: rescrnn fine-tuned from rescrnn_v10 on 25k GeP-style CAPTCHAs (Kaggle GPU, 12 epochs). synth500 95.6%, best val 95.04%. Served as ?mode=stategep."
+}

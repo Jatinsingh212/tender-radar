@@ -1,0 +1,37 @@
+{
+    "version":  "0.0.1",
+    "configurations":  [
+                           {
+                               "name":  "improve-dashboard",
+                               "runtimeExecutable":  ".venv/Scripts/python.exe",
+                               "runtimeArgs":  [
+                                                   "improve_dashboard.py"
+                                               ],
+                               "port":  8767
+                           },
+                           {
+                               "name":  "kaggle-dashboard",
+                               "runtimeExecutable":  ".venv/Scripts/python.exe",
+                               "runtimeArgs":  [
+                                                   "kaggle/kaggle_dashboard.py"
+                                               ],
+                               "port":  8766
+                           },
+                           {
+                               "name":  "tender-dashboard",
+                               "runtimeExecutable":  ".venv/Scripts/python.exe",
+                               "runtimeArgs":  [
+                                                   "tender_dashboard/app.py"
+                                               ],
+                               "port":  8090
+                           },
+                           {
+                               "name":  "cppp-dashboard",
+                               "runtimeExecutable":  ".venv/Scripts/python.exe",
+                               "runtimeArgs":  [
+                                                   "cppp_dashboard.py"
+                                               ],
+                               "port":  8768
+                           }
+                       ]
+}

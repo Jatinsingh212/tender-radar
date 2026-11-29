@@ -1,0 +1,2062 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Tender Radar</title>
+<meta name="description" content="Tender monitoring for consulting opportunities: World Bank, GeM and alert-fed central, state, PSU and multilateral notices, with deadline reminders.">
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#0a0e17" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f5f7fb" media="(prefers-color-scheme: light)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Tender Radar">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="64x64" href="/icons/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&family=Playfair+Display:ital,wght@0,400;0,500;0,600;1,400;1,500&family=Cormorant:wght@300;400;500&family=Jost:wght@200;300;400;500&display=swap" rel="stylesheet">
+<script>
+  // theme before first paint: saved choice, else the system setting
+  try { const t = localStorage.getItem('app_theme') || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'); document.documentElement.dataset.theme = t; } catch (e) { document.documentElement.dataset.theme = 'dark'; }
+</script>
+<style>
+:root, :root[data-theme="dark"] {
+  --bg: #1d2027; --surface: #22262e; --surface-2: #262b34; --surface-3: #2b303a; --hover: #242932;
+  --border: #313743; --border-strong: #3d4451;
+  --text: #e7e3d9; --muted: #9d9789; --dim: #74736f;
+  --primary: #c2a05a; --primary-strong: #a98844; --primary-weak: rgba(194,160,90,.13); --on-primary: #1d2027;
+  --good: #7fb08a; --good-text: #93c49d; --good-weak: rgba(127,176,138,.12);
+  --warn: #d9a75f; --warn-text: #e0b878; --warn-weak: rgba(217,167,95,.13);
+  --bad: #d98880; --bad-text: #e09890; --bad-weak: rgba(217,136,128,.12);
+  --info-text: #8fb4c7; --info-weak: rgba(143,180,199,.12);
+  --new-text: #c2a05a; --new-weak: rgba(194,160,90,.13);
+  --star: #c2a05a;
+  --shadow: 0 1px 2px rgba(0,0,0,.35), 0 10px 28px rgba(0,0,0,.3);
+  --shadow-lg: 0 24px 64px rgba(0,0,0,.5);
+  color-scheme: dark;
+}
+:root[data-theme="light"] {
+  --bg: #faf8f4; --surface: #fffdf9; --surface-2: #f3efe7; --surface-3: #e9e2d4; --hover: #f5f1e8;
+  --border: #e3dcd0; --border-strong: #cfc4b0;
+  --text: #1c1915; --muted: #6f6a60; --dim: #97907f;
+  --primary: #9a7a3f; --primary-strong: #82652f; --primary-weak: rgba(154,122,63,.1);
+  --good: #5d8a67; --good-text: #476e52; --good-weak: rgba(93,138,103,.1);
+  --warn: #b07f3a; --warn-text: #8f6527; --warn-weak: rgba(176,127,58,.1);
+  --bad: #b06058; --bad-text: #96463f; --bad-weak: rgba(176,96,88,.08);
+  --info-text: #4a7586; --info-weak: rgba(74,117,134,.09);
+  --new-text: #9a7a3f; --new-weak: rgba(154,122,63,.1);
+  --star: #9a7a3f;
+  --shadow: 0 1px 2px rgba(15,23,42,.05), 0 6px 20px rgba(15,23,42,.06);
+  --shadow-lg: 0 24px 64px rgba(15,23,42,.18);
+  color-scheme: light;
+}
+:root { --font: 'Jost', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif; --serif: 'Playfair Display', Georgia, serif; --serif2: 'Cormorant', Georgia, serif; --mono: 'JetBrains Mono', Consolas, monospace;
+  --safe-top: env(safe-area-inset-top, 0px); --safe-bottom: env(safe-area-inset-bottom, 0px); --radius: 12px; --sidebar: 288px; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+button, a, .t-card, .chip, .tile, .portal { touch-action: manipulation; }
+[hidden] { display: none !important; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 14px; line-height: 1.5;
+  -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+body { min-height: 100vh; overflow-x: hidden; }
+button, input, select, textarea { font: inherit; color: inherit; }
+a { color: var(--primary); }
+:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 6px; }
+.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: .92em; }
+.muted { color: var(--muted); } .dim { color: var(--dim); } .small { font-size: 12px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+svg.i { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+svg.i.sm { width: 15px; height: 15px; } svg.i.xs { width: 13px; height: 13px; }
+
+/* ── layout ───────────────────────────────────────────── */
+.layout { display: grid; grid-template-columns: var(--sidebar) minmax(0, 1fr); min-height: 100vh; }
+.sidebar { position: sticky; top: 0; height: 100vh; background: var(--surface); border-right: 1px solid var(--border); display: flex; flex-direction: column; padding: 18px 14px; gap: 6px; }
+.brand { display: flex; align-items: center; gap: 11px; padding: 4px 8px 16px; text-decoration: none; color: var(--text); }
+.logo { width: 36px; height: 36px; border-radius: 10px; background: linear-gradient(140deg, #8a6c33, #c2a05a); display: grid; place-items: center; box-shadow: 0 6px 18px rgba(154,122,63,.3); flex-shrink: 0; }
+.logo svg { width: 20px; height: 20px; stroke: #fff; fill: none; stroke-width: 2; }
+.brand-name { font-family: var(--serif); font-weight: 500; font-size: 19px; letter-spacing: .02em; line-height: 1.1; }
+.brand-tag { font-size: 11px; color: var(--dim); font-weight: 500; }
+.nav-label { font-size: 10.5px; font-weight: 500; color: var(--dim); text-transform: uppercase; letter-spacing: .22em; padding: 10px 10px 4px; }
+.nav-item { display: flex; align-items: center; gap: 11px; padding: 9px 10px; border-radius: 9px; color: var(--muted); font-weight: 600; font-size: 13.5px;
+  cursor: pointer; border: none; background: none; width: 100%; text-align: left; transition: background .12s, color .12s; }
+.nav-item:hover { background: var(--hover); color: var(--text); }
+.nav-item.active { background: var(--primary-weak); color: var(--primary); }
+.nav-count { margin-left: auto; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 99px; background: var(--surface-3); color: var(--muted); }
+.nav-item.active .nav-count { background: var(--primary); color: var(--on-primary); }
+.nav-count.warn { background: var(--warn-weak); color: var(--warn-text); } .nav-count.bad { background: var(--bad); color: #fff; }
+.sidebar-foot { margin-top: auto; border-top: 1px solid var(--border); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.sync-box { font-size: 12px; color: var(--muted); padding: 0 6px; display: flex; align-items: center; gap: 8px; }
+.status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--good); box-shadow: 0 0 0 3px var(--good-weak); flex-shrink: 0; }
+.status-dot.bad { background: var(--bad); box-shadow: 0 0 0 3px var(--bad-weak); } .status-dot.off { background: var(--dim); box-shadow: none; }
+
+.main { min-width: 0; display: flex; flex-direction: column; }
+.topbar { position: sticky; top: 0; z-index: 60; background: color-mix(in srgb, var(--bg) 86%, transparent); backdrop-filter: saturate(160%) blur(14px); -webkit-backdrop-filter: saturate(160%) blur(14px);
+  border-bottom: 1px solid var(--border); padding: calc(var(--safe-top) + 14px) 28px 14px; display: flex; align-items: center; gap: 16px; }
+.page-head { min-width: 0; flex: 1; }
+.page-title { margin: 0; font-family: var(--serif); font-size: 27px; font-weight: 500; letter-spacing: -.01em; line-height: 1.15; }
+.page-sub { margin: 2px 0 0; font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.top-actions { display: flex; align-items: center; gap: 8px; }
+.mobile-brand { display: none; }
+.content { padding: 22px 28px 48px; width: 100%; max-width: 1480px; }
+
+/* ── controls ─────────────────────────────────────────── */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 36px; padding: 0 14px; border-radius: 9px; font-size: 13px; font-weight: 600;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; text-decoration: none; white-space: nowrap; transition: background .12s, border-color .12s, filter .12s; }
+.btn:hover { background: var(--hover); border-color: var(--border-strong); }
+.btn.primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.btn.primary:hover { background: var(--primary-strong); }
+.btn.ghost { background: transparent; border-color: transparent; color: var(--muted); }
+.btn.ghost:hover { background: var(--hover); color: var(--text); }
+.btn.sm { height: 30px; padding: 0 10px; font-size: 12px; border-radius: 8px; }
+.btn:disabled { opacity: .55; cursor: progress; }
+.icon-btn { width: 36px; height: 36px; padding: 0; border-radius: 9px; border: 1px solid var(--border); background: var(--surface); color: var(--muted);
+  display: inline-grid; place-items: center; cursor: pointer; flex-shrink: 0; transition: all .12s; text-decoration: none; }
+.icon-btn:hover { color: var(--text); background: var(--hover); border-color: var(--border-strong); }
+.icon-btn.sm { width: 30px; height: 30px; border-radius: 8px; }
+.icon-btn.on { color: var(--star); border-color: color-mix(in srgb, var(--star) 45%, transparent); }
+.icon-btn.on svg { fill: currentColor; }
+.spin svg { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.field, .select { height: 36px; padding: 0 11px; border-radius: 9px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 13px; min-width: 0; }
+.select { padding-right: 28px; cursor: pointer; appearance: none; -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238592a8' stroke-width='2.5' stroke-linecap='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 10px center; }
+textarea.field { height: auto; min-height: 84px; padding: 9px 11px; resize: vertical; line-height: 1.45; }
+.field:focus, .select:focus, .search input:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-weak); }
+.search { position: relative; flex: 1; min-width: 200px; }
+.search svg { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--dim); pointer-events: none; }
+.search input { width: 100%; height: 38px; padding: 0 64px 0 36px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); font-size: 13.5px; }
+.search kbd { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-family: var(--mono); font-size: 11px; color: var(--dim); border: 1px solid var(--border); border-radius: 5px; padding: 0 6px; background: var(--surface-2); }
+.search .clear { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); display: none; }
+.switch { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); font-size: 13px; font-weight: 600; cursor: pointer; user-select: none; white-space: nowrap; }
+.switch input { position: absolute; opacity: 0; pointer-events: none; }
+.switch .track { width: 28px; height: 16px; border-radius: 99px; background: var(--surface-3); position: relative; transition: background .15s; }
+.switch .track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; transition: transform .15s; box-shadow: 0 1px 2px rgba(0,0,0,.3); }
+.switch input:checked + .track { background: var(--primary); }
+.switch input:checked + .track::after { transform: translateX(12px); }
+.switch input:focus-visible + .track { outline: 2px solid var(--primary); outline-offset: 2px; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); padding: 2px; }
+.seg button { border: none; background: none; height: 30px; width: 34px; border-radius: 7px; color: var(--dim); cursor: pointer; display: grid; place-items: center; }
+.seg button.on { background: var(--surface-3); color: var(--text); }
+
+/* ── stat tiles ───────────────────────────────────────── */
+.stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
+.stat { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; text-align: left; cursor: pointer; transition: border-color .12s, box-shadow .12s, transform .12s; position: relative; color: var(--text); }
+.stat:hover { border-color: var(--border-strong); box-shadow: var(--shadow); }
+.stat.active { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary) inset, var(--shadow); }
+.stat-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 12.5px; font-weight: 600; }
+.stat-top > span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.stat-ico { flex-shrink: 0; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; }
+.stat-val { font-size: 26px; font-weight: 800; letter-spacing: -.6px; margin-top: 6px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.stat-sub { font-size: 11.5px; color: var(--dim); margin-top: 2px; }
+.tone-primary .stat-ico { background: var(--primary-weak); color: var(--primary); }
+.tone-new .stat-ico { background: var(--new-weak); color: var(--new-text); }
+.tone-bad .stat-ico { background: var(--bad-weak); color: var(--bad-text); }
+.tone-warn .stat-ico { background: var(--warn-weak); color: var(--warn-text); }
+.tone-star .stat-ico { background: color-mix(in srgb, var(--star) 15%, transparent); color: var(--star); }
+
+/* ── opportunities ────────────────────────────────────── */
+.opps-layout { display: block; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+.chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; margin-bottom: 14px; }
+.chips::-webkit-scrollbar { display: none; }
+.chip { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 11px; border-radius: 99px; border: 1px solid var(--border); background: var(--surface);
+  color: var(--muted); font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap; transition: all .12s; }
+.chip:hover { color: var(--text); border-color: var(--border-strong); }
+.chip.on { background: var(--text); border-color: var(--text); color: var(--bg); }
+.chip .n { font-size: 11px; font-weight: 700; opacity: .7; font-variant-numeric: tabular-nums; }
+.results-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; font-size: 13px; color: var(--muted); flex-wrap: wrap; }
+.results-bar b { color: var(--text); }
+.pill-filter { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 4px 0 10px; border-radius: 99px; background: var(--info-weak); color: var(--info-text); font-weight: 600; font-size: 12px; }
+.pill-filter button { border: none; background: none; color: inherit; cursor: pointer; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; }
+.pill-filter button:hover { background: var(--info-weak); }
+
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 14px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px; display: flex; flex-direction: column; gap: 8px; }
+.card-top { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--muted); }
+.card-top .badge { font-size: 10.5px; }
+.card-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; align-items: center; }
+.t-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; display: flex; flex-direction: column; gap: 10px;
+  cursor: pointer; transition: border-color .12s, box-shadow .12s, transform .12s; position: relative; min-width: 0; }
+.t-card:hover { border-color: var(--border-strong); box-shadow: var(--shadow); }
+.t-card.unseen::before { content: ""; position: absolute; left: -1px; top: 14px; bottom: 14px; width: 3px; border-radius: 0 3px 3px 0; background: var(--new-text); }
+.t-card.starred { border-color: color-mix(in srgb, var(--star) 45%, var(--border)); }
+.t-head { display: flex; align-items: flex-start; gap: 10px; }
+.t-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; flex: 1; font-size: 12px; color: var(--muted); }
+.t-title { margin: 0; font-family: var(--serif); font-size: 17.5px; font-weight: 500; line-height: 1.32; letter-spacing: -.005em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.t-auth { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); min-width: 0; }
+.t-auth span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.t-tags { display: flex; flex-wrap: wrap; gap: 5px; }
+.tag { font-size: 11.5px; font-weight: 500; color: var(--muted); background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 1px 7px; }
+.t-foot { display: flex; align-items: center; gap: 8px; padding-top: 11px; border-top: 1px solid var(--border); margin-top: auto; }
+.ref { border: none; background: none; padding: 0; cursor: copy; color: var(--muted); font-family: var(--mono); font-size: 11.5px; display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+.ref span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ref:hover { color: var(--text); }
+.foot-actions { margin-left: auto; display: flex; gap: 6px; }
+
+.score { flex-shrink: 0; min-width: 36px; height: 24px; padding: 0 7px; border-radius: 7px; display: inline-grid; place-items: center; font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.s-high { background: var(--good-weak); color: var(--good-text); } .s-mid { background: var(--warn-weak); color: var(--warn-text); } .s-low { background: var(--surface-3); color: var(--dim); }
+.badge { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: 6px; font-size: 11px; font-weight: 700; white-space: nowrap; letter-spacing: .1px; }
+.b-src { background: var(--primary-weak); color: var(--primary); }
+.b-new { background: var(--new-weak); color: var(--new-text); }
+.b-warn { background: var(--warn-weak); color: var(--warn-text); }
+.b-bad { background: var(--bad-weak); color: var(--bad-text); }
+.b-info { background: var(--info-weak); color: var(--info-text); }
+.b-good { background: var(--good-weak); color: var(--good-text); }
+.b-muted { background: var(--surface-3); color: var(--muted); }
+.loc { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.due { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; white-space: nowrap; }
+.due b { font-weight: 700; }
+.due .left { font-size: 11.5px; font-weight: 700; padding: 1px 7px; border-radius: 99px; }
+.due.bad .left { background: var(--bad-weak); color: var(--bad-text); } .due.warn .left { background: var(--warn-weak); color: var(--warn-text); }
+.due.ok .left { background: var(--surface-3); color: var(--muted); } .due.past .left { background: var(--surface-3); color: var(--dim); }
+
+/* ── UX upgrade: stat strip, glass toolbar, card lift, source dots ── */
+.stat-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 2px 0 12px; }
+.stat-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 14px; display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.stat-card b { font-family: var(--serif); font-size: 27px; font-weight: 400; letter-spacing: -.01em; font-variant-numeric: tabular-nums; line-height: 1.1; color: var(--text); }
+.stat-card span { font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stat-card.accent b, .stat-card.good b, .stat-card.warn b, .stat-card.new b { color: var(--text); }
+.stat-card { cursor: pointer; font: inherit; text-align: left; transition: border-color .12s, background .12s, transform .12s; }
+.stat-card:hover { border-color: var(--border-strong); background: var(--hover); transform: translateY(-1px); }
+.stat-card:active { transform: none; }
+@media (max-width: 640px) { .stat-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* ── notification inbox ───────────────────────────────── */
+.notif-btn { position: relative; }
+.notif-badge { position: absolute; top: -5px; right: -5px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 99px;
+  background: var(--primary); color: var(--on-primary); font-size: 9.5px; font-weight: 800; line-height: 17px; text-align: center;
+  font-variant-numeric: tabular-nums; box-shadow: 0 0 0 2px var(--surface); }
+.notif-drawer .drawer-body { gap: 20px; }
+.notif-summary { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 12px 14px; border: 1px solid var(--border);
+  border-radius: var(--radius); background: var(--surface-2); font-size: 12.5px; color: var(--muted); }
+.notif-summary b { font-family: var(--serif); font-size: 20px; font-weight: 500; color: var(--text); margin-right: 4px; }
+.notif-group h4 { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: 0 0 2px;
+  font-size: 11px; font-weight: 700; color: var(--dim); text-transform: uppercase; letter-spacing: .5px; }
+.notif-group h4 button { border: none; background: none; color: var(--primary); font-size: 12px; font-weight: 600;
+  letter-spacing: 0; text-transform: none; cursor: pointer; padding: 0; }
+.notif-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; width: 100%; padding: 10px 0;
+  border: none; border-bottom: 1px solid var(--border); background: none; text-align: left; cursor: pointer; color: inherit; align-items: center; }
+.notif-row:hover .nr-title { color: var(--primary); }
+.notif-row:last-child { border-bottom: none; }
+.nr-main { min-width: 0; }
+.nr-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px;
+  font-weight: 600; line-height: 1.35; transition: color .12s; }
+.nr-sub { display: block; margin-top: 3px; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nr-side { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.nr-side .due-pill { font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 99px; background: var(--surface-3); color: var(--muted); }
+.nr-side .due-pill.hot { background: var(--bad-weak); color: var(--bad-text); }
+.nr-side .due-pill.warm { background: var(--warn-weak); color: var(--warn-text); }
+.notif-log { display: flex; flex-direction: column; gap: 0; }
+.notif-log .log-item { display: grid; grid-template-columns: 70px minmax(0, 1fr); gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: 12px; }
+.notif-log .log-item:last-child { border-bottom: none; }
+.notif-log .log-time { color: var(--dim); font-family: var(--mono); font-size: 11px; }
+.notif-log .log-title { font-weight: 650; color: var(--text); }
+.notif-log .log-body { color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 74px; overflow: hidden; }
+.notif-empty { color: var(--muted); font-size: 12.5px; padding: 10px 0; }
+
+/* ── latest / closing-soon bid strips ── */
+.bid-strip { margin: 7px 0 8px; }
+.bid-strip .strip-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 7px; font-size: 12.5px; color: var(--muted); }
+.bid-strip .strip-head b { color: var(--text); }
+.bid-strip .strip-head a.viewall { font-size: 12px; color: var(--primary); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 2px; white-space: nowrap; }
+.bid-strip .strip-head a.viewall:hover { color: var(--primary-strong); }
+.bid-strip .track { display: flex; gap: 10px; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; padding-bottom: 8px; }
+.bid-strip .track > * { flex: 0 0 auto; }
+.bid-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; width: 230px; min-width: 230px; display: flex; flex-direction: column; gap: 6px; cursor: pointer; }
+.bid-card:hover { border-color: var(--border-strong); background: var(--hover); }
+.bid-card .c-top { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); }
+.bid-card .c-title { font-size: 13.5px; font-weight: 600; color: var(--text); line-height: 1.35; margin: 0; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.bid-card .c-due { margin-top: auto; font-size: 12px; display: flex; align-items: center; gap: 6px; }
+.bid-card .c-due b { color: var(--text); }
+.toolbar { position: sticky; top: 0; z-index: 30; background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); padding: 10px 0; margin: 0 -2px; }
+.t-card { transition: transform .12s ease, box-shadow .12s ease, border-color .12s ease; }
+.t-card:hover { transform: translateY(-2px); box-shadow: var(--shadow); border-color: var(--border-strong); }
+.t-card.unseen { animation: unseenPulse 2.2s ease-in-out infinite; }
+@keyframes unseenPulse { 0%, 100% { border-color: var(--border); } 50% { border-color: color-mix(in srgb, var(--new-text) 55%, var(--border)); } }
+.src-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; align-self: center; }
+.progress-fill { transition: width .3s ease; }
+.empty .ic { animation: floatY 3s ease-in-out infinite; }
+@keyframes floatY { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+
+.table-wrap { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: auto; }
+table.grid { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.grid th { position: sticky; top: 0; background: var(--surface-2); text-align: left; font-size: 11px; font-weight: 700; color: var(--dim); text-transform: uppercase; letter-spacing: .5px; padding: 10px 12px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+table.grid td { padding: 11px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+table.grid tbody tr { cursor: pointer; transition: background .1s; }
+table.grid tbody tr:hover { background: var(--hover); }
+table.grid tbody tr:last-child td { border-bottom: none; }
+.row-title { font-family: var(--serif); font-weight: 500; font-size: 14.5px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.card-title { font-family: var(--serif); font-weight: 500; font-size: 16px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.row-sub { font-size: 12px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 520px; }
+
+.more-btn { width: 100%; margin-top: 14px; }
+
+/* rail */
+.rail { display: flex; flex-direction: column; gap: 14px; position: sticky; top: 90px; }
+.panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.panel-head h3 { font-family: var(--serif); font-weight: 500; font-size: 19px; letter-spacing: -.005em; margin: 0; }
+.panel h3 { margin: 0; font-size: 14px; font-weight: 700; }
+.panel p.desc { margin: -4px 0 12px; font-size: 12.5px; color: var(--muted); }
+.soon-item { display: flex; gap: 10px; align-items: center; padding: 8px; margin: 0 -8px; border-radius: 8px; cursor: pointer; }
+.soon-item:hover { background: var(--hover); }
+.soon-date { width: 42px; flex-shrink: 0; text-align: center; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border); padding: 3px 0; line-height: 1.1; }
+.soon-date b { display: block; font-size: 15px; font-weight: 800; } .soon-date span { font-size: 10px; font-weight: 700; color: var(--dim); text-transform: uppercase; }
+.soon-date.bad { border-color: color-mix(in srgb, var(--bad) 40%, transparent); background: var(--bad-weak); } .soon-date.bad b { color: var(--bad-text); }
+.soon-text { min-width: 0; flex: 1; font-size: 12.5px; }
+.soon-text div:first-child { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bar-row { display: grid; grid-template-columns: minmax(0, 1fr) 28px; gap: 4px 10px; align-items: center; padding: 5px 6px; margin: 0 -6px; border-radius: 7px; cursor: pointer; font-size: 12.5px; }
+.bar-row:hover { background: var(--hover); }
+.bar-row .lbl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bar-row .num { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.bar { grid-column: 1 / -1; height: 5px; border-radius: 99px; background: var(--surface-3); overflow: hidden; }
+.bar i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--primary), #0ea5e9); }
+.src-row { display: flex; align-items: center; gap: 9px; font-size: 12.5px; padding: 5px 0; }
+.src-row .n { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* banners */
+.banner { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: var(--radius); margin-bottom: 16px; font-size: 13px; border: 1px solid; }
+.banner b { display: block; margin-bottom: 1px; }
+.banner .grow { flex: 1; min-width: 0; }
+.banner-bad { background: var(--bad-weak); border-color: color-mix(in srgb, var(--bad) 30%, transparent); }
+.banner-warn { background: var(--warn-weak); border-color: color-mix(in srgb, var(--warn) 30%, transparent); }
+.banner-info { background: var(--primary-weak); border-color: color-mix(in srgb, var(--primary) 30%, transparent); }
+.progress { margin-bottom: 16px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; }
+.progress-track { height: 6px; background: var(--surface-3); border-radius: 99px; overflow: hidden; margin: 8px 0 0; }
+.progress-fill { height: 100%; width: 0; background: linear-gradient(90deg, var(--primary), #0ea5e9); transition: width .3s; }
+.progress-row { display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; color: var(--muted); }
+
+/* states / portals */
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.tile { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; cursor: pointer; text-align: left; transition: border-color .12s, box-shadow .12s; color: var(--text); display: flex; flex-direction: column; gap: 6px; }
+.tile:hover { border-color: var(--border-strong); box-shadow: var(--shadow); }
+.tile-name { font-weight: 700; font-size: 13.5px; }
+.tile-num { font-family: var(--serif); font-size: 27px; font-weight: 400; letter-spacing: -.01em; color: var(--text); font-variant-numeric: tabular-nums; line-height: 1.1; }
+.tile-num.zero { color: var(--dim); }
+.tile-foot { display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; color: var(--dim); gap: 6px; margin-top: 2px; }
+.tile-foot a { font-weight: 600; text-decoration: none; display: inline-flex; align-items: center; gap: 3px; }
+.ok-text { color: var(--good-text); font-weight: 600; } .warn-text { color: var(--warn-text); font-weight: 600; }
+.mini-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.mini { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; }
+.mini b { display: block; font-family: var(--serif); font-size: 25px; font-weight: 400; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.mini span { font-size: 12px; color: var(--muted); font-weight: 600; }
+.portal-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 10px; }
+.portal { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; display: flex; flex-direction: column; gap: 6px; }
+.portal-top { display: flex; align-items: flex-start; gap: 10px; justify-content: space-between; }
+.portal-name { font-weight: 700; font-size: 13.5px; color: var(--text); text-decoration: none; display: inline-flex; align-items: center; gap: 5px; }
+.portal-name:hover { color: var(--primary); }
+.portal-note { font-size: 12.5px; color: var(--muted); line-height: 1.4; }
+.portal-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--dim); flex-wrap: wrap; margin-top: 2px; }
+
+/* automation */
+.auto-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.auto-col { display: flex; flex-direction: column; gap: 16px; }
+table.simple { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+table.simple th { text-align: left; font-size: 11px; color: var(--dim); font-weight: 700; text-transform: uppercase; letter-spacing: .4px; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+table.simple td { padding: 9px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+table.simple tr:last-child td { border-bottom: none; }
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.form-grid .full { grid-column: 1 / -1; }
+.form-grid label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.form-grid .field, .form-grid .select { width: 100%; }
+details.more > summary { cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--primary); list-style: none; display: inline-flex; align-items: center; gap: 4px; }
+details.more > summary::-webkit-details-marker { display: none; }
+.channel { display: flex; align-items: flex-start; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+.channel:last-child { border-bottom: none; }
+.channel .status-dot { margin-top: 6px; }
+.drop { border: 1.5px dashed var(--border-strong); border-radius: var(--radius); padding: 16px; text-align: center; color: var(--muted); font-size: 12.5px; cursor: pointer; display: block; transition: border-color .12s, background .12s; }
+.drop:hover { border-color: var(--primary); background: var(--primary-weak); }
+
+/* drawer (right on desktop, bottom sheet on phones) */
+.scrim { position: fixed; inset: 0; background: rgba(5,8,15,.55); backdrop-filter: blur(2px); opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 200; }
+.scrim.open { opacity: 1; pointer-events: auto; }
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(580px, 100vw); background: var(--surface); border-left: 1px solid var(--border); box-shadow: var(--shadow-lg);
+  transform: translateX(100%); transition: transform .26s cubic-bezier(.2,.8,.2,1); z-index: 210; display: flex; flex-direction: column; visibility: hidden; }
+.drawer.open { transform: none; visibility: visible; }
+.drawer-head { padding: calc(var(--safe-top) + 18px) 20px 16px; border-bottom: 1px solid var(--border); display: flex; gap: 12px; align-items: flex-start; }
+.drawer-head h2 { margin: 6px 0 4px; font-size: 17px; line-height: 1.35; font-weight: 750; letter-spacing: -.2px; }
+.drawer-body { padding: 18px 20px; overflow-y: auto; flex: 1; -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; gap: 16px; }
+.drawer-foot { padding: 12px 20px calc(var(--safe-bottom) + 12px); border-top: 1px solid var(--border); display: flex; gap: 8px; background: var(--surface); }
+.handle { display: none; }
+.facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; background: var(--border); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.fact { background: var(--surface-2); padding: 10px 12px; min-width: 0; }
+.fact span { display: block; font-size: 11px; font-weight: 700; color: var(--dim); text-transform: uppercase; letter-spacing: .4px; }
+.fact b { display: block; font-size: 13.5px; font-weight: 650; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fact b.bad { color: var(--bad-text); } .fact b.warn { color: var(--warn-text); }
+.section h4 { margin: 0 0 7px; font-size: 11.5px; font-weight: 700; color: var(--dim); text-transform: uppercase; letter-spacing: .5px; }
+.section .body { font-size: 13.5px; line-height: 1.6; white-space: pre-wrap; color: var(--text); }
+.kv { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 8px 14px; font-size: 13px; }
+.kv dt { color: var(--muted); } .kv dd { margin: 0; font-weight: 550; word-break: break-word; }
+.alert-box { display: flex; gap: 10px; padding: 11px 12px; border-radius: 10px; background: var(--warn-weak); color: var(--text); font-size: 12.5px; border: 1px solid color-mix(in srgb, var(--warn) 30%, transparent); }
+.alert-box svg { color: var(--warn-text); margin-top: 1px; }
+.timeline { display: flex; flex-direction: column; gap: 0; }
+.tl-item { display: grid; grid-template-columns: 80px minmax(0, 1fr); gap: 10px; padding: 7px 0; border-bottom: 1px dashed var(--border); font-size: 12.5px; }
+.tl-item > div { min-width: 0; overflow-wrap: anywhere; }
+.tl-item:last-child { border-bottom: none; }
+
+/* mobile nav */
+.bottom-nav { display: none; }
+.empty { text-align: center; padding: 48px 20px; color: var(--muted); background: var(--surface); border: 1px dashed var(--border-strong); border-radius: var(--radius); }
+.empty .ic { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: var(--surface-2); margin: 0 auto 12px; color: var(--dim); }
+.empty h3 { margin: 0 0 4px; color: var(--text); font-family: var(--serif); font-weight: 500; font-size: 19px; }
+.empty p { margin: 0 0 14px; font-size: 13px; }
+.skel { border-radius: var(--radius); height: 190px; background: linear-gradient(90deg, var(--surface) 25%, var(--surface-2) 50%, var(--surface) 75%); background-size: 200% 100%; animation: shimmer 1.3s infinite; border: 1px solid var(--border); }
+@keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.toast { position: fixed; right: 24px; bottom: 24px; z-index: 500; background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 10px; font-size: 13px; font-weight: 600;
+  box-shadow: var(--shadow-lg); opacity: 0; transform: translateY(8px); transition: all .2s; pointer-events: none; max-width: min(420px, calc(100vw - 32px)); }
+.toast.show { opacity: 1; transform: none; }
+.gate { position: fixed; inset: 0; z-index: 600; background: var(--bg); display: none; align-items: center; justify-content: center; padding: 20px; }
+.gate form { width: 100%; max-width: 380px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 28px; box-shadow: var(--shadow-lg); }
+.gate h1 { font-size: 19px; margin: 16px 0 4px; letter-spacing: -.2px; }
+.gate p { margin: 0 0 18px; color: var(--muted); font-size: 13px; }
+
+/* sidebar: navigation plus the summary panels */
+.sidebar { overflow: hidden; }
+.side-scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; margin: 0 -8px; padding: 0 8px 10px; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+.side-scroll > * { flex-shrink: 0; }
+/* multi-select dropdown (sources) */
+.msel { position: relative; }
+.msel-btn { min-width: 150px; max-width: 220px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.msel-pop { position: fixed; z-index: 400; width: 250px; max-height: 340px; overflow-y: auto; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 12px; box-shadow: var(--shadow-lg); padding: 6px; }
+.msel-opt { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: 600; user-select: none; }
+.msel-opt:hover { background: var(--hover); }
+.msel-opt input { accent-color: var(--primary); width: 16px; height: 16px; margin: 0; flex-shrink: 0; }
+.msel-opt .n { margin-left: auto; font-size: 11px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.msel-opt:first-child { border-bottom: 1px solid var(--border); border-radius: 8px 8px 0 0; margin-bottom: 4px; }
+
+/* ── responsive/* ── responsive ───────────────────────────────────────── */
+@media (max-width: 1279px) {
+  .opps-layout { grid-template-columns: minmax(0, 1fr); }
+  .rail { display: none; }
+}
+@media (max-width: 1100px) { .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 1023px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  .sidebar { display: none; }
+  .topbar { padding: calc(var(--safe-top) + 10px) 16px 10px; gap: 10px; }
+  .mobile-brand { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
+  .mobile-brand .logo { width: 32px; height: 32px; border-radius: 9px; }
+  .page-head { display: none; }
+  .top-actions .btn-label { display: none; }
+  .top-actions .btn.refresh { width: 36px; padding: 0; }
+  .content { padding: 14px 14px calc(var(--safe-bottom) + 88px); }
+  .mobile-title { display: block !important; margin: 2px 0 14px; }
+  .stats { display: flex; overflow-x: auto; scrollbar-width: none; margin: 0 -14px 14px; padding: 0 14px 2px; scroll-snap-type: x proximity; }
+  .stats::-webkit-scrollbar { display: none; }
+  .stat { flex: 0 0 148px; scroll-snap-align: start; padding: 12px 14px; }
+  .stat-val { font-size: 22px; }
+  .toolbar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -14px 10px; padding: 0 14px 2px; }
+  .toolbar::-webkit-scrollbar { display: none; }
+  .toolbar > * { flex-shrink: 0; }
+  .toolbar .search { display: none; }
+  /* touch: inputs at 16px stop iOS auto-zoom; chips/buttons meet ~44px targets */
+  .field, .select, .search input, textarea.field { font-size: 16px; }
+  .chips .chip { height: 38px; font-size: 13px; padding: 0 14px; }
+  .btn.sm { height: 38px; padding: 0 14px; font-size: 13px; }
+  .icon-btn.sm, .foot-actions .icon-btn, .card-actions .icon-btn { width: 42px; height: 42px; }
+  .stat-strip { gap: 8px; }
+  .stat-card { padding: 9px 12px; }
+  .stat-card b { font-size: 23px; }
+  .stat-card span { font-size: 9.5px; letter-spacing: .08em; }
+  .drawer-head h2 { font-family: var(--serif); font-weight: 500; font-size: 19px; letter-spacing: -.005em; }
+  .ref { padding: 8px 4px; font-size: 12px; }
+  .t-foot { flex-wrap: wrap; row-gap: 10px; }
+  .foot-actions { flex-wrap: wrap; min-width: 0; row-gap: 8px; }
+  .ref { min-width: 0; overflow: hidden; }
+  .banner { flex-wrap: wrap; }
+  .panel-head { flex-wrap: wrap; row-gap: 8px; }
+  .m-search { display: block !important; margin-bottom: 10px; }
+  .chips { margin: 0 -14px 12px; padding: 0 14px 2px; overflow-x: auto; scrollbar-width: none; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chips .chip { flex-shrink: 0; }
+  .cards { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .t-card { padding: 14px; }
+  .mini-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .portal-grid, .auto-grid { grid-template-columns: minmax(0, 1fr); }
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .bottom-nav { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 90; background: color-mix(in srgb, var(--surface) 92%, transparent);
+    backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border-top: 1px solid var(--border); padding: 6px 4px calc(var(--safe-bottom) + 6px); }
+  .bn-item { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; border: none; background: none; color: var(--dim); font-size: 10.5px; font-weight: 600; padding: 5px 0; cursor: pointer; position: relative; border-radius: 10px; }
+  .bn-item svg { width: 21px; height: 21px; }
+  .bn-item.active { color: var(--primary); }
+  .bn-badge { position: absolute; top: 0; left: calc(50% + 6px); min-width: 16px; height: 16px; padding: 0 4px; border-radius: 99px; background: var(--bad); color: #fff; font-size: 9.5px; font-weight: 800; display: grid; place-items: center; }
+  .bn-badge.warn { background: var(--warn); }
+  .drawer { top: auto; left: 0; width: 100%; max-height: 92vh; max-height: 92dvh; border-left: none; border-top: 1px solid var(--border); border-radius: 18px 18px 0 0; transform: translateY(100%); }
+  .drawer-head { padding-top: 6px; }
+  .handle { display: block; width: 40px; height: 5px; border-radius: 99px; background: var(--border-strong); margin: 8px auto 4px; flex-shrink: 0; }
+  .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kv { grid-template-columns: 110px minmax(0, 1fr); }
+  .toast { left: 50%; right: auto; bottom: calc(var(--safe-bottom) + 84px); transform: translate(-50%, 8px); }
+  .toast.show { transform: translate(-50%, 0); }
+}
+@media (max-width: 420px) {
+  .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .tiles { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .tile-num { font-size: 20px; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* ── NIC 2025 Contributor Showcase ── */
+.sidebar-nic {
+  margin: 12px 2px 4px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  cursor: pointer;
+  transition: border-color .15s, transform .12s, box-shadow .15s;
+  text-align: left;
+}
+.sidebar-nic:hover {
+  border-color: var(--primary);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow);
+}
+.sidebar-nic-img-wrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: #0b1a1c;
+}
+.sidebar-nic-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.sidebar-nic-tag {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  background: rgba(11,26,28,0.85);
+  backdrop-filter: blur(4px);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .06em;
+  padding: 2px 7px;
+  border-radius: 4px;
+  border: 1px solid rgba(255,255,255,0.15);
+}
+.sidebar-nic-body {
+  padding: 8px 10px 10px;
+}
+.sidebar-nic-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+  line-height: 1.25;
+}
+.sidebar-nic-sub {
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Featured card in Docs tab */
+.nic-featured-card {
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 20px;
+  box-shadow: var(--shadow);
+  transition: border-color .15s;
+}
+.nic-featured-banner {
+  width: 100%;
+  max-height: 220px;
+  overflow: hidden;
+  background: #0b1a1c;
+}
+.nic-featured-banner img {
+  width: 100%;
+  height: 100%;
+  max-height: 220px;
+  object-fit: cover;
+  display: block;
+}
+.nic-featured-info {
+  padding: 16px 20px 20px;
+}
+.nic-card-title {
+  font-family: var(--serif);
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -.01em;
+  margin: 6px 0 4px;
+  color: var(--text);
+}
+.nic-card-desc {
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--muted);
+  margin: 0 0 14px;
+  max-width: 800px;
+}
+
+/* Dedicated Showcase Card in Tab NIC */
+.nic-page-container {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.nic-card-showcase {
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: var(--shadow);
+}
+.nic-card-banner {
+  width: 100%;
+  max-height: 320px;
+  overflow: hidden;
+  background: #0b1a1c;
+}
+.nic-banner-img {
+  width: 100%;
+  height: 100%;
+  max-height: 320px;
+  object-fit: cover;
+  display: block;
+}
+.nic-card-meta {
+  padding: 20px 24px;
+}
+.nic-heading {
+  font-family: var(--serif);
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -.01em;
+  margin: 4px 0 6px;
+  color: var(--text);
+}
+.nic-subtext {
+  font-size: 14.5px;
+  line-height: 1.6;
+  color: var(--text);
+  margin: 0 0 16px;
+  max-width: 850px;
+}
+.nic-action-bar {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.nic-badge-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+/* Metrics and Highlights */
+.nic-highlight-boxes {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  margin-top: 14px;
+}
+@media (max-width: 640px) {
+  .nic-highlight-boxes { grid-template-columns: repeat(2, 1fr); }
+}
+.nic-box {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+}
+.nic-box-num {
+  font-family: var(--serif);
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--primary);
+}
+.nic-box-lbl {
+  font-size: 10.5px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: .08em;
+  margin-top: 2px;
+}
+
+/* Contributors list */
+.nic-contributors-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+.nic-contributor-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  font-size: 12.5px;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.nic-contributor-item.highlight {
+  border-color: color-mix(in srgb, var(--primary) 35%, var(--border));
+  background: color-mix(in srgb, var(--primary) 9%, var(--surface-2));
+}
+
+/* Relevance list */
+.nic-relevance-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--muted);
+}
+.nic-relevance-list li {
+  margin-bottom: 8px;
+}
+.nic-relevance-list b {
+  color: var(--text);
+}
+
+/* PDF Embed */
+.nic-pdf-container {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--surface-2);
+  min-height: 480px;
+}
+
+
+/* NIC Opportunities Spotlight */
+.nic-opps-card {
+  margin: 6px 0 16px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  overflow: hidden;
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+}
+.nic-opps-banner {
+  position: relative;
+  width: 300px;
+  flex-shrink: 0;
+  background: #0b1a1c;
+}
+.nic-opps-banner img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.nic-opps-badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  background: rgba(11,26,28,0.85);
+  backdrop-filter: blur(4px);
+  color: var(--primary);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  padding: 3px 8px;
+  border-radius: 4px;
+  border: 1px solid rgba(255,255,255,0.15);
+}
+.nic-opps-body {
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  flex: 1;
+}
+.nic-opps-title {
+  font-family: var(--serif);
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -.01em;
+  margin: 6px 0 4px;
+  color: var(--text);
+}
+.nic-opps-text {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+  margin: 0 0 12px;
+}
+.nic-opps-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+@media (max-width: 900px) {
+  .nic-opps-card {
+    flex-direction: column;
+  }
+  .nic-opps-banner {
+    width: 100%;
+    height: 160px;
+  }
+}
+
+</style>
+</head>
+<body>
+<div class="layout">
+  <!-- desktop sidebar -->
+  <aside class="sidebar" aria-label="Main">
+    <a class="brand" href="#opps" data-action="tab" data-tab="opps">
+      <div class="logo"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><path d="M12 3v9l6 3"></path></svg></div>
+      <div><div class="brand-name">Tender Radar</div><div class="brand-tag">Consulting opportunities</div></div>
+    </a>
+    <div class="side-scroll">
+    <div class="nav-label">Monitor</div>
+    <button class="nav-item" data-action="tab" data-tab="opps"><span data-icon="list"></span>Opportunities<span class="nav-count" id="navOpps">–</span></button>
+    <button class="nav-item" data-action="tab" data-tab="docs"><span data-icon="download"></span>Bid docs & RFPs<span class="nav-count" id="navDocs">–</span></button>
+    <button class="nav-item" data-action="tab" data-tab="regions"><span data-icon="map"></span>States & UTs</button>
+    <div class="nav-label">National Publications</div>
+    <button class="nav-item" data-action="tab" data-tab="nic"><span data-icon="award"></span>Contributor | NIC 2025<span class="nav-count good">PDF</span></button>
+    <div class="nav-label">Coverage</div>
+    <button class="nav-item" data-action="tab" data-tab="coverage"><span data-icon="shield"></span>Portal checklist<span class="nav-count warn" id="navPortals" hidden></span></button>
+    <button class="nav-item" data-action="tab" data-tab="automation"><span data-icon="sliders"></span>Settings<span class="nav-count bad" id="navAuto" hidden>!</span></button>
+    <div class="sidebar-nic" data-action="tab" data-tab="nic" role="button" tabindex="0" title="National Industrial Classification 2025 Contributor">
+      <div class="sidebar-nic-img-wrap">
+        <img src="/nic_2025_banner.png" alt="NIC 2025" class="sidebar-nic-img" />
+        <span class="sidebar-nic-tag">MoSPI</span>
+      </div>
+      <div class="sidebar-nic-body">
+        <div class="sidebar-nic-title">Contributor | NIC 2025</div>
+        <div class="sidebar-nic-sub">National Industrial Classification</div>
+      </div>
+    </div>
+    </div>
+    <div class="sidebar-foot">
+      <div class="sync-box"><span class="status-dot" id="syncDot"></span><span id="syncText">Loading…</span></div>
+      <button class="btn sm primary" id="installBtn" data-action="install" hidden><span data-icon="download" data-cls="sm"></span>Install</button>
+      <button class="btn sm ghost" data-action="sign-out" data-auth-only hidden><span data-icon="logout" data-cls="sm"></span>Sign out</button>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <a class="mobile-brand" href="#opps" data-action="tab" data-tab="opps" style="text-decoration:none;color:inherit;">
+        <div class="logo"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><path d="M12 3v9l6 3"></path></svg></div>
+        <div style="min-width:0"><div class="brand-name">Tender Radar</div><div class="brand-tag" id="mSync">Loading…</div></div>
+      </a>
+      <div class="page-head"><h1 class="page-title" id="pageTitle">Opportunities</h1></div>
+      <div class="top-actions">
+        <button class="btn refresh" id="refreshBtn" data-action="refresh" title="Fetch new notices now"><span data-icon="refresh" data-cls="sm"></span><span class="btn-label">Refresh</span></button>
+        <button class="icon-btn notif-btn" data-action="notif" title="Notifications: latest bids and closing soon" aria-label="Notifications">
+          <span data-icon="bell"></span><span class="notif-badge" id="notifBadge" hidden></span></button>
+        <button class="icon-btn" data-action="theme" title="Light / dark" aria-label="Toggle light or dark theme"><span data-icon="contrast"></span></button>
+      </div>
+    </header>
+
+    <main class="content">
+      <div class="banner banner-info" id="pwaBanner" hidden>
+        <span data-icon="download"></span><div class="grow"><b>Install Tender Radar</b><span class="muted">Opens like an app and keeps the last list available offline.</span></div>
+        <button class="btn sm primary" data-action="install">Install</button><button class="icon-btn sm" data-action="dismiss-pwa" aria-label="Dismiss"><span data-icon="x" data-cls="sm"></span></button>
+      </div>
+      <div class="banner banner-info" id="pushBanner" hidden>
+        <span data-icon="bell"></span><div class="grow"><b>Get tender alerts on this device</b><span class="muted">New matches and deadline reminders, even when the app is closed.</span></div>
+        <button class="btn sm primary" data-action="push-on">Turn on</button><button class="icon-btn sm" data-action="dismiss-push" aria-label="Dismiss"><span data-icon="x" data-cls="sm"></span></button>
+      </div>
+      <div class="banner banner-bad" id="errBanner" hidden></div>
+      <div class="banner banner-warn" id="offlineBanner" hidden><span data-icon="wifi-off"></span><div class="grow"><b>You're offline</b><span class="muted">Showing the last list saved on this device.</span></div></div>
+      <div class="progress" id="progWrap" hidden role="status" aria-live="polite">
+        <div class="progress-row"><span id="progMsg">Starting…</span><span class="mono" id="progPct">0%</span></div>
+        <div class="progress-track"><div class="progress-fill" id="progFill"></div></div>
+      </div>
+
+      <!-- OPPORTUNITIES -->
+      <section id="tab-opps">
+        <h2 class="page-title mobile-title" style="display:none">Opportunities</h2>
+        <div class="opps-layout">
+          <div style="min-width:0">
+            <div class="search m-search" style="display:none"><span data-icon="search" data-cls="sm"></span>
+              <input type="search" id="searchM" placeholder="Search title, authority, reference…" autocomplete="off" aria-label="Search"></div>
+            <div class="toolbar">
+              <div class="search"><span data-icon="search" data-cls="sm"></span>
+                <input type="search" id="searchQ" placeholder="Search title, authority, reference, scope…" autocomplete="off" aria-label="Search">
+                <kbd>/</kbd></div>
+              <div class="msel" id="sourceMenu">
+                <button type="button" class="select msel-btn" id="sourceBtn" data-action="src-menu" aria-haspopup="true" aria-expanded="false">All sources</button>
+                <div class="msel-pop" id="sourcePop" role="group" aria-label="Sources" hidden></div>
+              </div>
+              <select class="select" id="stateFilter" aria-label="State or UT"></select>
+              <select class="select" id="sortBy" aria-label="Sort">
+                <option value="rel">Best match (high → low)</option>
+                <option value="rfp">RFPs first</option>
+                <option value="newest">Latest → oldest</option>
+                <option value="deadline">Closing soonest</option>
+              </select>
+            </div>
+            <div class="chips" id="themeChips" role="toolbar" aria-label="Themes"></div>
+            <div class="chips" id="quickChips" role="toolbar" aria-label="Views"></div>
+            <div class="stat-strip" id="statStrip" aria-live="polite"></div>
+            <div class="results-bar">
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><span id="stateChip"></span><button class="chip" id="rfpChip" data-action="rfp-only" aria-pressed="false" title="Show only bids with an RFP document">RFPs only<span class="n" id="rfpCount"></span></button></div>
+              <button class="btn ghost sm" data-action="review-all"><span data-icon="check" data-cls="sm"></span>Mark all as seen</button>
+            </div>
+            <!-- NIC 2025 Spotlight on Opportunities -->
+            <div class="nic-opps-card" id="nicOppsCard">
+              <div class="nic-opps-banner">
+                <img src="/nic_2025_banner.png" alt="National Industrial Classification 2025" />
+                <span class="nic-opps-badge">Official Contributor</span>
+              </div>
+              <div class="nic-opps-body">
+                <div class="nic-badge-row">
+                  <span class="badge b-good"><span data-icon="award" data-cls="xs"></span> National Publication</span>
+                  <span class="muted sm">Ministry of Statistics &amp; Programme Implementation (MoSPI)</span>
+                </div>
+                <h3 class="nic-opps-title">Contributor| NIC 2025</h3>
+                <p class="nic-opps-text">Contributed to the development of the National Industrial Classification (NIC) 2025 under the Ministry of Statistics &amp; Programme Implementation (MoSPI). The official benchmark for GeM classification, MSME Udyam, CPPP, and all Indian public procurement.</p>
+                <div class="nic-opps-actions">
+                  <a href="/NIC_2025_Final.pdf" target="_blank" class="btn primary sm"><span data-icon="external" data-cls="sm"></span>Open Official PDF (322 pages)</a>
+                  <a href="/api/nic-pdf?download=1" download="NIC_2025_Final.pdf" class="btn sm"><span data-icon="download" data-cls="sm"></span>Download PDF (5.1 MB)</a>
+                  <button class="btn ghost sm" data-action="tab" data-tab="nic"><span data-icon="file" data-cls="sm"></span>Publication Details &amp; Embed</button>
+                </div>
+              </div>
+            </div>
+
+            <div id="bidStrips"></div>
+            <div id="feed"><div class="cards"><div class="skel"></div><div class="skel"></div><div class="skel"></div><div class="skel"></div></div></div>
+            <button class="btn more-btn" id="moreBtn" data-action="more" hidden></button>
+          </div>
+        </div>
+      </section>
+
+      <!-- STATES -->
+      <section id="tab-docs" hidden>
+      <div class="panel">
+        <div class="panel-head"><h3>Bid documents &amp; RFPs</h3><span class="muted" id="docsCount"></span></div>
+        <p class="muted" style="margin:0 0 12px">Captured automatically — downloading here never touches the portals.</p>
+        
+        <!-- Featured Publication Card: NIC 2025 -->
+        <div class="nic-featured-card">
+          <div class="nic-featured-banner">
+            <img src="/nic_2025_banner.png" alt="National Industrial Classification 2025" />
+          </div>
+          <div class="nic-featured-info">
+            <div class="nic-badge-row">
+              <span class="badge b-good"><span data-icon="award" data-cls="xs"></span> Official Credential</span>
+              <span class="badge b-src">MoSPI &bull; Govt of India</span>
+              <span class="muted sm">322-page Official Classification Document</span>
+            </div>
+            <h2 class="nic-card-title">Contributor| NIC 2025</h2>
+            <p class="nic-card-desc">Contributed to the development of the National Industrial Classification (NIC) 2025 under the Ministry of Statistics &amp; Programme Implementation (MoSPI)</p>
+            <div class="card-actions" style="margin-top:10px;">
+              <a href="/NIC_2025_Final.pdf" target="_blank" class="btn primary sm"><span data-icon="external" data-cls="sm"></span>Open Official PDF (322 pages)</a>
+              <a href="/api/nic-pdf?download=1" download="NIC_2025_Final.pdf" class="btn sm"><span data-icon="download" data-cls="sm"></span>Download PDF (5.1 MB)</a>
+              <button class="btn sm ghost" data-action="tab" data-tab="nic"><span data-icon="file" data-cls="sm"></span>Publication Details &amp; Embed</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="docsFeed"></div>
+      </div>
+    </section>
+
+      <!-- NIC 2025 SECTION -->
+      <section id="tab-nic" hidden>
+        <h2 class="page-title mobile-title" style="display:none">NIC 2025 Contributor</h2>
+        <div class="nic-page-container">
+          <!-- The exact LinkedIn / Contributor Card as requested -->
+          <div class="nic-card-showcase">
+            <div class="nic-card-banner">
+              <img src="/nic_2025_banner.png" alt="National Industrial Classification (All Economic Activities)" class="nic-banner-img" />
+            </div>
+            <div class="nic-card-meta">
+              <div class="nic-badge-row" style="margin-bottom:8px;">
+                <span class="badge b-src">Government of India</span>
+                <span class="badge b-good"><span data-icon="award" data-cls="xs"></span> Official Contributor</span>
+                <span class="muted sm">MoSPI &bull; National Statistics Office &bull; Economic Statistics Division</span>
+              </div>
+              <h2 class="nic-heading">Contributor| NIC 2025</h2>
+              <p class="nic-subtext">Contributed to the development of the National Industrial Classification (NIC) 2025 under the Ministry of Statistics &amp; Programme Implementation (MoSPI)</p>
+              
+              <div class="nic-action-bar">
+                <a href="/NIC_2025_Final.pdf" target="_blank" class="btn primary"><span data-icon="external" data-cls="sm"></span>Open Official PDF</a>
+                <a href="/api/nic-pdf?download=1" download="NIC_2025_Final.pdf" class="btn"><span data-icon="download" data-cls="sm"></span>Download PDF (5.1 MB)</a>
+                <a href="https://mospi.gov.in" target="_blank" rel="noopener noreferrer" class="btn ghost"><span data-icon="external" data-cls="sm"></span>Official MoSPI Portal</a>
+              </div>
+            </div>
+          </div>
+
+          <!-- Publication Overview & Context Grid -->
+          <div class="auto-grid" style="margin-top:14px;">
+            <div class="auto-col">
+              <div class="panel">
+                <div class="panel-head">
+                  <h3>About NIC 2025</h3>
+                  <span class="badge b-src">5-digit Structure</span>
+                </div>
+                <p class="desc" style="line-height:1.6;font-size:13px;color:var(--text);">
+                  The <b>National Industrial Classification (NIC) 2025</b> is the official economic taxonomy developed by the Government of India under the <b>Ministry of Statistics &amp; Programme Implementation (MoSPI)</b>. Covering all economic activities across agriculture, manufacturing, energy, construction, trade, technology, and services, it serves as the foundational standard for Indian industrial surveys, national accounts, and public procurement.
+                </p>
+                <div class="nic-highlight-boxes">
+                  <div class="nic-box">
+                    <span class="nic-box-num">322</span>
+                    <span class="nic-box-lbl">Pages</span>
+                  </div>
+                  <div class="nic-box">
+                    <span class="nic-box-num">5-Digit</span>
+                    <span class="nic-box-lbl">Codes</span>
+                  </div>
+                  <div class="nic-box">
+                    <span class="nic-box-num">All</span>
+                    <span class="nic-box-lbl">Activities</span>
+                  </div>
+                  <div class="nic-box">
+                    <span class="nic-box-num">MoSPI</span>
+                    <span class="nic-box-lbl">NSO</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="panel" style="margin-top:14px;">
+                <div class="panel-head">
+                  <h3>Officers &amp; Contributors Associated with the Publication</h3>
+                  <span class="muted small">Publication Committee</span>
+                </div>
+                <p class="desc">Officers &amp; Contributors of Economic Statistics Division associated with the publication (Official Record, Page 12):</p>
+                <div class="nic-contributors-list">
+                  <div class="nic-contributor-item">
+                    <b>Dr. Dalip Singh</b>
+                    <span class="muted">Additional Director General</span>
+                  </div>
+                  <div class="nic-contributor-item">
+                    <b>Ms. Ankita Singh</b>
+                    <span class="muted">Deputy Director General</span>
+                  </div>
+                  <div class="nic-contributor-item">
+                    <b>Sh. Deepak Dhanawat</b>
+                    <span class="muted">Director</span>
+                  </div>
+                  <div class="nic-contributor-item">
+                    <b>Sh. Aparoop Bhattacharyya</b>
+                    <span class="muted">Senior Statistical Officer</span>
+                  </div>
+                  <div class="nic-contributor-item">
+                    <b>Sh. Nitin Chawla</b>
+                    <span class="muted">Senior Statistical Officer</span>
+                  </div>
+                  <div class="nic-contributor-item highlight">
+                    <div><b>Consultants &amp; Advisory Team</b><div class="muted sm" style="margin-top:2px;">Ms. Mehak Batra, Sh. Deepak Kadian, Sh. Rahul Davar, Sh. Adwithiya Pachisia</div></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="auto-col">
+              <div class="panel">
+                <div class="panel-head">
+                  <h3>Significance for Tenders &amp; Procurement</h3>
+                  <span class="badge b-good">Procurement Fit</span>
+                </div>
+                <p class="desc" style="line-height:1.6;font-size:13px;color:var(--text);">
+                  NIC codes are essential across India's procurement platforms monitored by Tender Radar:
+                </p>
+                <ul class="nic-relevance-list">
+                  <li><b>GeM (Government e-Marketplace):</b> Vendor category registration and product/service listings are structured directly around NIC classifications.</li>
+                  <li><b>Udyam MSME Certificates:</b> Ministry of MSME uses 5-digit NIC activities to certify eligibility for public procurement preferences, EMD exemptions, and turnover waivers.</li>
+                  <li><b>CPPP &amp; State Portals:</b> Prequalification criteria frequently specify corresponding NIC divisions for specialized consulting, technical studies, and engineering services.</li>
+                  <li><b>Industrial Policy &amp; Schemes:</b> DPIIT, PLI incentive programs, and state industrial development corporations organize incentives according to NIC economic codes.</li>
+                </ul>
+              </div>
+
+              <!-- Interactive Document Viewer preview -->
+              <div class="panel" style="margin-top:14px;">
+                <div class="panel-head">
+                  <h3>Document Preview (322 Pages)</h3>
+                  <a href="/NIC_2025_Final.pdf" target="_blank" class="btn sm ghost"><span data-icon="external" data-cls="sm"></span>Full screen</a>
+                </div>
+                <div class="nic-pdf-container">
+                  <object data="/NIC_2025_Final.pdf" type="application/pdf" width="100%" height="480px" class="nic-pdf-embed">
+                    <iframe src="/NIC_2025_Final.pdf" width="100%" height="480px" style="border:none;">
+                      <p style="padding:20px;text-align:center;">Your browser does not support inline PDF viewing. <a href="/NIC_2025_Final.pdf" target="_blank" class="btn primary sm" style="margin-top:10px;display:inline-block;">Open PDF Directly</a></p>
+                    </iframe>
+                  </object>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+        <section id="tab-regions" hidden>
+        <h2 class="page-title mobile-title" style="display:none">States & UTs</h2>
+        <div class="toolbar" style="flex-wrap:wrap;overflow:visible;">
+          <div class="search" style="display:block;max-width:420px;"><span data-icon="search" data-cls="sm"></span><input type="search" id="stateSearch" placeholder="Search a state or UT…" aria-label="Search states"></div>
+        </div>
+        <div class="tiles" id="statesGrid"></div>
+      </section>
+
+      <!-- PORTALS -->
+      <section id="tab-coverage" hidden>
+        <h2 class="page-title mobile-title" style="display:none">Portal checklist</h2>
+        <div class="mini-stats" id="portalStats"></div>
+        <div class="toolbar" style="flex-wrap:wrap;overflow:visible;">
+          <div class="search" style="display:block;max-width:420px;"><span data-icon="search" data-cls="sm"></span><input type="search" id="portalSearch" placeholder="Search portals…" aria-label="Search portals"></div>
+        </div>
+        <div class="chips" id="portalChips"></div>
+        <div class="portal-grid" id="portalsList"></div>
+      </section>
+
+      <!-- AUTOMATION -->
+      <section id="tab-automation" hidden>
+        <h2 class="page-title mobile-title" style="display:none">Settings</h2>
+        <div class="banner banner-warn" id="serverlessBanner" hidden><span data-icon="alert"></span><div class="grow"><b>Cloud version</b><span class="muted">Runs scheduled refreshes twice a day. Shortlists, notes and checks made here can reset when the server restarts; the PC version keeps them permanently.</span></div></div>
+        <div class="auto-grid">
+          <div class="auto-col">
+            <div class="panel">
+              <div class="panel-head"><h3>Sources & refresh</h3><button class="btn sm primary" data-action="refresh"><span data-icon="refresh" data-cls="sm"></span>Refresh now</button></div>
+              <p class="desc" id="autoSummary">Loading…</p>
+              <div style="overflow-x:auto"><table class="simple" id="sourceTable"></table></div>
+            </div>
+            <div class="panel">
+              <div class="panel-head"><h3>Schedule</h3></div>
+              <p class="desc" id="scheduleHint"></p>
+              <div style="overflow-x:auto"><table class="simple" id="scheduleTable"></table></div>
+              <div class="form-grid" style="margin-top:12px;">
+                <select class="select" id="cronPreset" aria-label="Schedule">
+                  <option value="0 8,13,18 * * 1-6">3× a day, Mon–Sat</option>
+                  <option value="0 */6 * * *">Every 6 hours</option>
+                  <option value="0 8 * * *">Daily at 08:00</option>
+                  <option value="0 8,17 * * *">Twice a day (08:00, 17:00)</option>
+                  <option value="custom">Custom (cron)…</option>
+                </select>
+                <button class="btn" data-action="add-schedule"><span data-icon="plus" data-cls="sm"></span>Add schedule</button>
+                <input class="field mono full" id="cronCustom" placeholder="minute hour day month weekday, e.g. 0 9 * * 1-5" hidden aria-label="Cron expression">
+              </div>
+            </div>
+            <div class="panel">
+              <div class="panel-head"><h3>Export</h3></div>
+              <p class="desc">Excel includes clickable links, column filters and the portal checklist.</p>
+              <div class="form-grid">
+                <select class="select full" id="exportScope" aria-label="What to export">
+                  <option value="rel">Relevant (score ≥ 25)</option><option value="open">Relevant and still open</option>
+                  <option value="starred">Shortlisted only</option><option value="all">Everything</option>
+                </select>
+                <button class="btn" data-action="export" data-fmt="xlsx"><span data-icon="download" data-cls="sm"></span>Excel</button>
+                <button class="btn" data-action="export" data-fmt="csv"><span data-icon="file" data-cls="sm"></span>CSV</button>
+              </div>
+            </div>
+          </div>
+          <div class="auto-col">
+            <div class="panel">
+              <div class="panel-head"><h3>Display</h3></div>
+              <label class="switch" style="height:auto;padding:12px 14px;width:100%;justify-content:space-between;gap:16px;white-space:normal;">
+                <span style="min-width:0;"><b style="display:block;font-size:13.5px;">Relevant only</b><span class="small muted" style="font-weight:500;display:block;">Hide tenders scoring below 25: goods, works and other unrelated bids</span></span>
+                <input type="checkbox" id="relevantOnly" checked><span class="track" style="flex-shrink:0;"></span>
+              </label>
+            </div>
+            <div class="panel" data-auth-only hidden>
+              <div class="panel-head"><h3>Account</h3><button class="btn sm" data-action="sign-out"><span data-icon="logout" data-cls="sm"></span>Sign out</button></div>
+              <p class="desc" style="margin:0">This device stays signed in while you keep using it. Signing out also removes the offline copy.</p>
+            </div>
+            <div class="panel">
+              <div class="panel-head"><h3>Notifications</h3><button class="btn sm" data-action="test-notify"><span data-icon="bell" data-cls="sm"></span>Send test</button></div>
+              <div id="channelStatus"></div>
+              <details class="more" style="margin-top:10px;"><summary>Recent notifications <span data-icon="chevron" data-cls="xs"></span></summary><div style="overflow-x:auto;margin-top:8px;"><table class="simple" id="notifyTable"></table></div></details>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- mobile bottom navigation -->
+<nav class="bottom-nav" aria-label="Sections">
+  <button class="bn-item" data-action="tab" data-tab="opps"><span data-icon="list"></span>Tenders<span class="bn-badge" id="bnNew" hidden></span></button>
+  <button class="bn-item" data-action="tab" data-tab="docs"><span data-icon="download"></span>Docs</button>
+  <button class="bn-item" data-action="tab" data-tab="nic"><span data-icon="award"></span>NIC 2025</button>
+  <button class="bn-item" data-action="tab" data-tab="regions"><span data-icon="map"></span>States</button>
+  <button class="bn-item" data-action="tab" data-tab="coverage"><span data-icon="shield"></span>Portals<span class="bn-badge warn" id="bnPortals" hidden></span></button>
+  <button class="bn-item" data-action="tab" data-tab="automation"><span data-icon="sliders"></span>Settings<span class="bn-badge" id="bnAuto" hidden>!</span></button>
+</nav>
+
+<!-- detail drawer -->
+<div class="scrim" id="scrim" data-action="close"></div>
+<aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="dTitle">
+  <div class="handle"></div>
+  <div class="drawer-head">
+    <div style="flex:1;min-width:0;">
+      <div class="t-meta" id="dMeta"></div>
+      <h2 id="dTitle"></h2>
+      <div class="t-auth" id="dAuth"></div>
+    </div>
+    <button class="icon-btn sm" data-action="close" aria-label="Close"><span data-icon="x" data-cls="sm"></span></button>
+  </div>
+  <div class="drawer-body" id="dBody"></div>
+  <div class="drawer-foot" style="flex-wrap:wrap;">
+    <a class="btn primary" id="dLink" target="_blank" rel="noopener noreferrer" style="flex:1;min-width:140px;"><span data-icon="external" data-cls="sm"></span>Open official notice</a>
+    <a class="btn sm" id="dRfp" download style="display:none;"></a>
+    <a class="btn sm" id="dBid" download style="display:none;"></a>
+    <button class="icon-btn" id="dStar" data-action="star" title="Shortlist" aria-label="Shortlist"><span data-icon="star"></span></button>
+    <button class="icon-btn" data-action="copy-summary" title="Copy summary" aria-label="Copy summary"><span data-icon="copy"></span></button>
+    <button class="icon-btn" data-action="share" title="Share" aria-label="Share"><span data-icon="share"></span></button>
+  </div>
+</aside>
+
+<!-- notification inbox -->
+<aside class="drawer notif-drawer" id="notifDrawer" role="dialog" aria-modal="true" aria-labelledby="nTitle">
+  <div class="handle"></div>
+  <div class="drawer-head">
+    <div style="flex:1;min-width:0;">
+      <div class="t-meta">Alerts &amp; inbox</div>
+      <h2 id="nTitle">Notifications</h2>
+      <div class="t-auth">Latest bids, closing-soon deadlines and the alert log</div>
+    </div>
+    <button class="icon-btn sm" data-action="notif-close" aria-label="Close notifications"><span data-icon="x" data-cls="sm"></span></button>
+  </div>
+  <div class="drawer-body" id="notifBody"></div>
+  <div class="drawer-foot" style="flex-wrap:wrap;">
+    <button class="btn primary" data-action="test-notify"><span data-icon="bell" data-cls="sm"></span>Send test</button>
+    <button class="btn" data-action="strip" data-quick="latest" data-sort="newest">All latest</button>
+    <button class="btn" data-action="strip" data-quick="soon" data-sort="deadline">All closing soon</button>
+  </div>
+</aside>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<div class="gate" id="loginGate">
+  <form id="loginForm" autocomplete="on">
+    <div class="logo"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><path d="M12 3v9l6 3"></path></svg></div>
+    <h1>Sign in to Tender Radar</h1>
+    <p>Sign in once on this device and it stays signed in.</p>
+    <div class="banner banner-bad" id="loginError" hidden style="margin-bottom:12px;padding:9px 12px;"></div>
+    <div class="form-grid" style="grid-template-columns:1fr;gap:12px;margin-bottom:16px;">
+      <label>User ID<input id="loginUser" class="field" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" style="height:42px;" required></label>
+      <label>Password<input id="loginPass" class="field" name="password" type="password" autocomplete="current-password" style="height:42px;" required></label>
+    </div>
+    <button type="submit" class="btn primary" id="loginBtn" style="width:100%;height:42px;">Sign in</button>
+  </form>
+</div>
+
+<script>
+/* ── icons ─────────────────────────────────────────────── */
+const ICONS = {
+  award: '<circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/>',
+  list: '<path d="M8 6h13M8 12h13M8 18h13"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+  map: '<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/>',
+  shield: '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6l-8-3z"/><path d="m9 12 2 2 4-4"/>',
+  sliders: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  refresh: '<path d="M20 11a8 8 0 0 0-14.9-4M4 4v4h4M4 13a8 8 0 0 0 14.9 4M20 20v-4h-4"/>',
+  contrast: '<circle cx="12" cy="12" r="9"/><path d="M12 3v18a9 9 0 0 0 0-18z" fill="currentColor"/>',
+  download: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+  x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  star: '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9L12 3z"/>',
+  share: '<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 13.3 7.6 4.4M15.8 6.3 8.2 10.7"/>',
+  external: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
+  building: '<path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M15 9h4a1 1 0 0 1 1 1v11M3 21h18M8 8h3M8 12h3M8 16h3"/>',
+  pin: '<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  check: '<path d="m5 12 5 5 9-10"/>',
+  grid: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
+  rows: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  alert: '<path d="M12 4 2.5 20h19L12 4z"/><path d="M12 10v4M12 17h.01"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+  bell: '<path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4l2-2zM10 20a2 2 0 0 0 4 0"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  file: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+  chevron: '<path d="m6 9 6 6 6-6"/>',
+  'wifi-off': '<path d="M2 2l20 20M8.5 16.5a5 5 0 0 1 7 0M5 13a10 10 0 0 1 5.2-2.8M12 20h.01M19 13a10 10 0 0 0-2.3-1.6"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  flame: '<path d="M12 3s5 4.5 5 10a5 5 0 0 1-10 0c0-2.5 1.5-4 1.5-4S9 12 11 12c0-3 1-6 1-9z"/>',
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16v4z"/>',
+  logout: '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/>',
+  sparkle: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>',
+};
+const icon = (n, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
+function paintIcons(root = document) { root.querySelectorAll('[data-icon]').forEach(el => { if (!el.dataset.done) { el.outerHTML = icon(el.dataset.icon, el.dataset.cls || ''); } }); }
+
+/* ── state ─────────────────────────────────────────────── */
+const TABS = { opps: ['Opportunities', 'Open tenders, RFPs and EOIs ranked by fit with your themes'],
+  docs: ['Downloads', 'Bid documents and RFPs captured server-side during refresh - one tap to download'],
+  nic: ['NIC 2025 Contributor', 'National Industrial Classification 2025 — Ministry of Statistics & Programme Implementation (MoSPI)'],
+  regions: ['States & Union Territories', 'Open opportunities by state, with each state e-procurement portal'],
+  coverage: ['Portal checklist', 'How each portal is covered, and which ones need a manual check'],
+  automation: ['Settings', 'Display, sources, schedule, notifications and export'] };
+const REL_MIN = 25, PAGE = 30;
+const THEME_LABELS = {
+  'Consultancy': 'Consultancy (Big 4 type)', 'Studies & research': 'Studies & research', 'MSME & clusters': 'MSME & clusters', 'Industrial development & manufacturing': 'Industrial & manufacturing',
+  'Logistics': 'Logistics', 'Value chains': 'Value chains', 'Investment promotion': 'Investment promotion', 'Exports & trade': 'Exports & trade',
+  'PMU & programme management': 'PMU & programme mgmt', 'Standards & quality infrastructure': 'Standards & quality', 'Programme evaluation': 'Evaluation & M&E' };
+const HIDDEN_SOURCES = new Set(['Mailbox', 'Alert files']);   // not shown in the app
+const SOURCE_OPTIONS = ['GeM', 'World Bank', 'ADB'];           // always offered in the source filter
+const inSource = (o, name) => name === 'ADB' ? /\bADB\b|Asian Development/i.test(`${o.source} ${o.authority} ${o.title}`) : o.source === name;
+const S = { data: null, tab: 'opps', theme: 'all', quick: 'open', state: '', rfpOnly: false, sources: new Set(), srcOpen: false, limit: PAGE, sheet: null, portalGroup: 'all', pwa: null };
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const store = {
+  get(k, d = null) { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
+const byId = id => (S.data?.opps || []).find(o => o.id === id);
+
+/* ── API + sign-in (the server keeps the session in a secure cookie) ── */
+let signingIn = null;
+function signIn() {
+  if (signingIn) return signingIn;  // several requests may hit 401 at once: show one sign-in screen
+  signingIn = new Promise(resolve => {
+    $('loginError').hidden = true;
+    $('loginGate').style.display = 'flex';
+    setTimeout(() => ($('loginUser').value ? $('loginPass') : $('loginUser')).focus(), 50);
+    $('loginForm').onsubmit = async e => {
+      e.preventDefault();
+      $('loginBtn').disabled = true;
+      try {
+        const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+          body: JSON.stringify({ username: $('loginUser').value, password: $('loginPass').value }) });
+        if (!r.ok) { let m = 'Sign-in failed'; try { m = (await r.json()).detail || m; } catch (x) {} throw new Error(m); }
+        $('loginPass').value = '';
+        $('loginGate').style.display = 'none';
+        signingIn = null;
+        resolve();
+      } catch (err) {
+        $('loginError').textContent = err.message.charAt(0).toUpperCase() + err.message.slice(1);
+        $('loginError').hidden = false;
+        $('loginPass').select();
+      } finally { $('loginBtn').disabled = false; }
+    };
+  });
+  return signingIn;
+}
+async function api(path, opts = {}, retried = false) {
+  const headers = Object.assign({}, opts.headers || {});
+  const init = Object.assign({}, opts, { headers, credentials: 'same-origin' });
+  if (opts.json !== undefined) { headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(opts.json); }
+  const r = await fetch(path, init);
+  if (r.status === 401 && !retried) { await signIn(); return api(path, opts, true); }
+  if (!r.ok) { let m = `HTTP ${r.status}`; try { m = (await r.json()).detail || m; } catch (e) {} throw new Error(m); }
+  return r.json();
+}
+async function signOut() {
+  try { await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' }); } catch (e) {}
+  try { if (window.caches) for (const k of await caches.keys()) await caches.delete(k); } catch (e) {}  // drop the offline copy too
+  location.reload();
+}
+
+/* ── helpers ───────────────────────────────────────────── */
+const todayStr = () => S.data ? S.data.today : new Date().toISOString().slice(0, 10);
+function daysUntil(d) { if (!d) return null; return Math.round((new Date(d) - new Date(todayStr())) / 864e5); }
+const isOpen = o => o.status === 'open';
+const isRecent = (o, days = 7) => (o.first_seen || 0) >= Date.now() / 1000 - days * 86400;
+const localDay = t => { const d = new Date(t * 1000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+// Posting day: the portal's published date, else the day the radar first saw the bid (some portals give no date)
+const postedDay = o => o.published || (o.first_seen ? localDay(o.first_seen) : '');
+// Latest first: newest posting day, then newest arrival within that day. Arrival time alone is not enough: one
+// refresh stores hundreds of bids milliseconds apart, and a source's first run brings in its older notices too.
+const byLatest = (a, b) => postedDay(b).localeCompare(postedDay(a)) || (b.first_seen || 0) - (a.first_seen || 0);
+const notExpired = o => !o.deadline || o.deadline >= todayStr();
+const isNew = o => !o.reviewed_at || o.first_seen > o.reviewed_at;
+const isUpdated = o => !isNew(o) && (o.changes || []).length > 0 && o.last_changed > o.reviewed_at;
+const relOK = o => !$('relevantOnly').checked || o.relevance >= REL_MIN || o.starred || o.manual;
+function ago(ts) { if (!ts) return 'never'; const s = Date.now() / 1000 - ts;
+  if (s < 90) return 'just now'; if (s < 3600) return `${Math.round(s / 60)} min ago`; if (s < 86400) return `${Math.round(s / 3600)} h ago`; return `${Math.round(s / 86400)} d ago`; }
+const when = ts => ts ? new Date(ts * 1000).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
+function fmtDate(d, short = false) { if (!d) return ''; const x = new Date(d); if (isNaN(x)) return d;
+  return x.toLocaleDateString(undefined, short ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' }); }
+let toastT;
+function toast(msg) { const el = $('toast'); el.textContent = msg; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 2800); }
+function dueInfo(o) {
+  const n = daysUntil(o.deadline);
+  if (n === null) return { cls: 'ok', left: 'No date', date: '' };
+  if (!isOpen(o)) return { cls: 'past', left: o.status, date: fmtDate(o.deadline) };
+  if (n < 0) return { cls: 'past', left: 'Passed', date: fmtDate(o.deadline) };
+  const left = n === 0 ? 'Today' : n === 1 ? '1 day' : `${n} days`;
+  return { cls: n <= 3 ? 'bad' : n <= 7 ? 'warn' : 'ok', left, date: fmtDate(o.deadline), n };
+}
+const scoreCls = r => r >= 50 ? 's-high' : r >= REL_MIN ? 's-mid' : 's-low';
+const FLAG = { cancellation: ['b-bad', 'Cancelled'], eligibility_change: ['b-warn', 'Eligibility changed'], jv_change: ['b-warn', 'JV rules changed'],
+  extension: ['b-warn', 'Extended'], corrigendum: ['b-info', 'Corrigendum'], 're-tender': ['b-info', 'Re-tender'] };
+const flagBadges = o => (o.flags || []).map(f => { const [c, t] = FLAG[f] || ['b-info', f.replace(/[_-]+/g, ' ')]; return `<span class="badge ${c}">${esc(t)}</span>`; }).join('');
+const changeRow = c => {
+  const when = esc(new Date(c.at * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }));
+  if (c.field === 'docs')   // routine capture, not a real change: one clean line, no URLs
+    return `<div class="tl-item"><span class="mono dim">${when}</span><div><b>Bid documents</b> captured — RFP + bid file ready below</div></div>`;
+  const fld = { deadline: 'Bid due', prebid: 'Pre-bid', eligibility: 'Eligibility', jv: 'Consortium / JV' }[c.field] || c.field;
+  return `<div class="tl-item"><span class="mono dim">${when}</span><div><b>${esc(fld)}</b>: <span class="muted">${esc((c.from || '—').slice(0, 90))}</span> → <b>${esc(String(c.to || '').slice(0, 90))}</b></div></div>`;
+};
+function metaHTML(o) {
+  return `<span class="badge b-src">${esc(o.source || 'Tender')}</span>` +
+    (isOpen(o) && isNew(o) ? '<span class="badge b-new">New</span>' : '') + (isUpdated(o) ? '<span class="badge b-new">Updated</span>' : '') +
+    (o.location ? `<span class="loc">${icon('pin', 'xs')}${esc(o.location)}</span>` : '') + flagBadges(o);
+}
+function dueHTML(o) { const d = dueInfo(o); return `<span class="due ${d.cls}">${d.date ? `${icon('calendar', 'xs')}<b>${esc(d.date)}</b>` : ''}<span class="left">${esc(d.left)}</span></span>`; }
+
+/* ── data & render ─────────────────────────────────────── */
+async function loadData() {
+  try {
+    S.data = await api('/api/data');
+    $('offlineBanner').hidden = true;
+    render();
+    maybeShowPushBanner();
+    preparePush();
+    if (S.data.progress?.running) startPolling();
+  } catch (e) {
+    $('offlineBanner').hidden = navigator.onLine;
+    if (!S.data) $('feed').innerHTML = emptyHTML('alert', 'Could not load opportunities', esc(e.message), '<button class="btn" data-action="reload">Try again</button>');
+    else if (navigator.onLine) toast('Could not reach the server: ' + e.message);
+  }
+}
+function emptyHTML(ic, title, text, extra = '') { return `<div class="empty"><div class="ic">${icon(ic)}</div><h3>${title}</h3><p>${text}</p>${extra}</div>`; }
+
+
+function parseDocs(o) { try { const d = JSON.parse(o.docs || '{}'); return { bid: d.bid || '', rfp: d.rfp || '' }; } catch (e) { return { bid: '', rfp: '' }; } }
+const fmtShort = iso => { try { const [, m, d] = iso.split('-'); return `${+d} ${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+m - 1]}`; } catch (e) { return iso; } };
+function docBtn(id, which, label) {
+  if (id === 'nic:2025' || id.startsWith('nic')) {
+    return `<a class="btn sm" href="/NIC_2025_Final.pdf" download="NIC_2025_Final.pdf" target="_blank">${icon('download', 'sm')}${label}</a>`;
+  }
+  return `<a class="btn sm" href="/api/doc?id=${encodeURIComponent(id)}&which=${which}" download>${icon('download', 'sm')}${label}</a>`;
+}
+function renderDocs() {
+  const opps = (S.data.opps || []).filter(o => isOpen(o));
+  const withDocs = opps.map(o => ({ o, d: parseDocs(o) })).filter(x => x.d.bid || x.d.rfp);
+  $('navDocs').textContent = withDocs.length || '';
+  const withRfp = withDocs.filter(x => x.d.rfp).length;
+  $('docsCount').textContent = withDocs.length ? withDocs.length + ' with documents · ' + withRfp + ' RFPs' : '';
+  if (!withDocs.length) {
+    $('docsFeed').innerHTML = emptyHTML('download', 'No documents captured yet',
+      'RFPs and bid documents appear here after the next refresh finds them on the portals (GeM, CPPP, GeP, PSU and ministry detail pages are scanned server-side; World Bank and UNDP notices link their documents on the notice page).');
+    return;
+  }
+  const due = o => o.deadline ? `due ${fmtShort(o.deadline)}` : '';
+  $('docsFeed').innerHTML = `<div class="cards">` + withDocs.map(({ o, d }) => `
+    <div class="card">
+      <div class="card-top"><span class="badge b-src">${esc(o.source)}</span><span>${esc(due(o))}</span></div>
+      <div class="card-title">${esc(o.title)}</div>
+      <div class="muted sm">${esc(o.authority || '')}${o.reference ? ' · ' + esc(o.reference) : ''}</div>
+      <div class="card-actions">
+        ${d.rfp ? docBtn(o.id, 'rfp', 'RFP') : ''}
+        ${d.bid ? docBtn(o.id, 'bid', 'Bid document') : ''}
+        ${o.link ? `<a class="icon-btn sm" href="${esc(o.link)}" target="_blank" rel="noopener" title="Open official notice" aria-label="Open official notice">${icon('external', 'sm')}</a>` : ''}
+      </div>
+    </div>`).join('') + `</div>`;
+}
+
+function render() {
+  const d = S.data, opps = d.opps || [], lr = d.last_refresh;
+  const open = opps.filter(o => isOpen(o) && relOK(o));
+  const errs = (lr && lr.errors) || [];
+  const sync = lr ? `Updated ${ago(lr.at)}` : 'Not refreshed yet';
+  $('syncText').textContent = sync + (d.next_run ? ` · next ${new Date(d.next_run * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : '');
+  $('mSync').textContent = sync;
+  $('syncDot').className = 'status-dot' + (errs.length ? ' bad' : lr ? '' : ' off');
+
+  const counts = {
+    open: open.length,
+    new: open.filter(o => isNew(o) || isUpdated(o)).length,
+    soon: open.filter(o => { const n = daysUntil(o.deadline); return n !== null && n >= 0 && n <= 7; }).length,
+    corrigendum: open.filter(o => (o.flags || []).length).length,
+    starred: opps.filter(o => o.starred).length };
+  const urgent = open.filter(o => { const n = daysUntil(o.deadline); return n !== null && n >= 0 && n <= 3; }).length;
+  $('navOpps').textContent = counts.open;
+  setBadge('bnNew', counts.new);
+  $('navAuto').hidden = !errs.length; $('bnAuto').hidden = !errs.length;
+  $('errBanner').hidden = !errs.length;
+  $('errBanner').innerHTML = errs.length ? `${icon('alert')}<div class="grow"><b>${errs.length} source${errs.length > 1 ? 's' : ''} failed in the last refresh</b><span class="muted">${esc(errs.join(' · '))}</span></div><button class="btn sm" data-action="tab" data-tab="automation">Details</button>` : '';
+
+  renderSourceMenu();
+  fillSelect('stateFilter', 'All states', d.regions || [], S.state);
+  document.querySelectorAll('[data-auth-only]').forEach(el => el.hidden = !d.auth_required);
+  renderChips(); renderQuick(); renderBidStrips(); renderFeed(); renderDocs(); renderStates(); renderPortals(); renderAutomation();
+  renderNotif(); updateNotifBadge();
+}
+function setBadge(id, n) { const el = $(id); el.hidden = !n; el.textContent = n > 99 ? '99+' : n; }
+function fillSelect(id, label, values, cur) {
+  const sel = $(id), html = `<option value="">${esc(label)}</option>` + values.map(v => `<option value="${esc(v)}">${esc(v)}</option>`).join('');
+  if (sel.dataset.sig !== html) { sel.innerHTML = html; sel.dataset.sig = html; }
+  sel.value = cur;
+}
+function searchText() { return ($('searchQ').value || $('searchM').value || '').toLowerCase().trim(); }
+const hasRfp = o => !!parseDocs(o).rfp;
+function baseFilter(o) {
+  if (!relOK(o)) return false;
+  if (S.rfpOnly && !hasRfp(o)) return false;
+  if (S.state && o.location !== S.state) return false;
+  if (S.sources.size && ![...S.sources].some(n => inSource(o, n))) return false;
+  const n = daysUntil(o.deadline);
+  switch (S.quick) {
+    case 'open': if (!isOpen(o)) return false; break;
+    case 'latest': if (!isOpen(o) || !isRecent(o)) return false; break;
+    case 'new': if (!isOpen(o) || !(isNew(o) || isUpdated(o))) return false; break;
+    case 'soon': if (!isOpen(o) || n === null || n < 0 || n > 7) return false; break;
+    case 'corrigendum': if (!isOpen(o) || !(o.flags || []).length) return false; break;
+    case 'starred': if (!o.starred) return false; break;
+  }
+  const q = searchText();
+  if (q) { const hay = [o.title, o.authority, o.reference, o.scope, o.location, o.source, o.notes].join(' ').toLowerCase(); if (!q.split(/\s+/).every(w => hay.includes(w))) return false; }
+  return true;
+}
+function renderChips() {
+  const base = (S.data.opps || []).filter(baseFilter);
+  const count = t => t === 'all' ? base.length : base.filter(o => (o.themes || []).includes(t)).length;
+  $('themeChips').innerHTML = ['all', ...Object.keys(THEME_LABELS)].map(t =>
+    `<button class="chip ${S.theme === t ? 'on' : ''}" data-action="theme-filter" data-theme="${esc(t)}" aria-pressed="${S.theme === t}">${esc(t === 'all' ? 'All themes' : THEME_LABELS[t])}<span class="n">${count(t)}</span></button>`).join('');
+  $('stateChip').innerHTML = S.state ? `<span class="pill-filter">${icon('pin', 'xs')}${esc(S.state)}<button data-action="clear-state" aria-label="Clear state filter">${icon('x', 'xs')}</button></span>` : '';
+  renderRfpChip();
+}
+function renderQuick() {
+  const keep = S.quick;
+  const opts = [['open', 'Open'], ['latest', 'Latest'], ['new', 'New'], ['soon', 'Closing soon'], ['corrigendum', 'Changed'], ['starred', 'Shortlisted']];
+  const el = $('quickChips');
+  if (!el) { S.quick = keep; return; }
+  el.innerHTML = opts.map(([v, l]) => {
+    S.quick = v;
+    const n = (S.data.opps || []).filter(o => baseFilter(o) && (S.theme === 'all' || (o.themes || []).includes(S.theme))).length;
+    return `<button class="chip ${keep === v ? 'on' : ''}" data-action="quick" data-quick="${v}" aria-pressed="${keep === v}">${l}<span class="n">${n}</span></button>`;
+  }).join('');
+  S.quick = keep;
+}
+function renderRfpChip() {
+  const keep = S.rfpOnly; S.rfpOnly = false;
+  const n = (S.data.opps || []).filter(o => hasRfp(o) && baseFilter(o) && (S.theme === 'all' || (o.themes || []).includes(S.theme))).length;
+  S.rfpOnly = keep;
+  const chip = $('rfpChip');
+  if (!chip) return;
+  chip.classList.toggle('on', keep);
+  chip.setAttribute('aria-pressed', String(keep));
+  $('rfpCount').textContent = n || '';
+}
+function filtered() {
+  let list = (S.data.opps || []).filter(o => baseFilter(o) && (S.theme === 'all' || (o.themes || []).includes(S.theme)));
+  const dl = o => o.deadline || '9999', by = $('sortBy').value;
+  if (by === 'rel') list.sort((a, b) => (b.relevance - a.relevance) || dl(a).localeCompare(dl(b)));          // best match, high to low
+  else if (by === 'rfp') list.sort((a, b) => ((hasRfp(b) ? 1 : 0) - (hasRfp(a) ? 1 : 0)) || (b.relevance - a.relevance) || dl(a).localeCompare(dl(b)));
+  else if (by === 'deadline') {
+    // "Closing soonest" means still open with a future date; expired rows belong in the archive, not here
+    const today = todayStr();
+    list = list.filter(o => isOpen(o) && (!o.deadline || o.deadline >= today));
+    list.sort((a, b) => dl(a).localeCompare(dl(b)) || (b.relevance - a.relevance));
+  } else {
+    list.sort(byLatest);   // latest to oldest by posting day
+  }
+  return list;
+}
+function srcColor(name) { let h = 0; for (const c of String(name || '?')) h = (h * 31 + c.charCodeAt(0)) >>> 0; return `hsl(${h % 360} 65% 55%)`; }
+function daysLeft(o) { return daysUntil(o.deadline); }   // one date maths for stats, strips and cards
+function renderStats() {
+  const el = $('statStrip');
+  if (!el || !S.data) return;
+  const opps = S.data.opps || [];
+  const open = opps.filter(isOpen);                       // every live bid, not only the relevance-filtered view
+  const soon = open.filter(o => { const d = daysLeft(o); return d !== null && d >= 0 && d <= 7; }).length;
+  const fresh = open.filter(o => isRecent(o)).length;
+  const rfp = open.filter(o => hasRfp(o)).length;
+  el.innerHTML = `<button type="button" class="stat-card accent" data-action="stat" data-view="open"><b>${open.length}</b><span>Open now</span></button>` +
+    `<button type="button" class="stat-card warn" data-action="stat" data-view="soon"><b>${soon}</b><span>Closing in 7 days</span></button>` +
+    `<button type="button" class="stat-card new" data-action="stat" data-view="latest"><b>${fresh}</b><span>Added this week</span></button>` +
+    `<button type="button" class="stat-card good" data-action="stat" data-view="rfp"><b>${rfp}</b><span>RFPs ready</span></button>`;
+}
+function stripCard(o) {
+  const d = daysLeft(o);
+  const due = d === null ? 'no date' : d === 0 ? 'Due today' : d === 1 ? 'Due in 1 day' : `Due in ${d} days`;
+  return `<article class="bid-card" data-action="open" data-id="${esc(o.id)}" tabindex="0">
+    <div class="c-top"><span class="badge b-src">${esc(o.source || 'Tender')}</span><span class="score ${scoreCls(o.relevance)}">${o.relevance}</span></div>
+    <h3 class="c-title">${esc(o.title)}</h3>
+    <div class="c-due"><span data-icon="calendar" data-cls="xs"></span><span>${esc(due)}</span></div>
+  </article>`;
+}
+function renderBidStrips() {
+  const el = $('bidStrips');
+  if (!el || !S.data) return;
+  const open = (S.data.opps || []).filter(isOpen);          // never hide the strips behind "Relevant only"
+  const latest = open.filter(notExpired).sort(byLatest).slice(0, 8);
+  const week = open.filter(o => isRecent(o)).length;
+  let soonPool = open.filter(o => { const d = daysLeft(o); return d !== null && d >= 0 && d <= 7; });
+  if (soonPool.length < 4) soonPool = open.filter(o => { const d = daysLeft(o); return d !== null && d >= 0 && d <= 14; });
+  const soonWindow = soonPool.some(o => daysLeft(o) > 7) ? 14 : 7;
+  const soon = [...soonPool].sort((a, b) => daysLeft(a) - daysLeft(b) || (b.relevance - a.relevance)).slice(0, 8);
+  let h = '';
+  if (latest.length) {
+    h += `<div class="bid-strip"><div class="strip-head"><span><b>Latest bids</b> <span class="dim">· ${week} added this week</span></span><a class="viewall" data-action="strip" data-quick="latest" data-sort="newest">View all &rarr;</a></div><div class="track">${latest.map(stripCard).join('')}</div></div>`;
+  }
+  if (soon.length) {
+    h += `<div class="bid-strip"><div class="strip-head"><span><b>Closing soon</b> <span class="dim">· ${soonPool.length} in ${soonWindow} days</span></span><a class="viewall" data-action="strip" data-quick="soon" data-sort="deadline">View all &rarr;</a></div><div class="track">${soon.map(stripCard).join('')}</div></div>`;
+  }
+  el.innerHTML = h;
+  paintIcons(el);
+}
+function renderFeed() {
+  renderStats();
+  const list = filtered();
+  if (!list.length) {
+    $('feed').innerHTML = emptyHTML('search', 'Nothing matches these filters', 'Clear a filter, switch off “Relevant only” in Settings, or try another search.', '<button class="btn" data-action="reset">Reset filters</button>');
+    $('moreBtn').hidden = true; return;
+  }
+  const page = list.slice(0, S.limit);
+  $('feed').innerHTML = `<div class="cards">${page.map(cardHTML).join('')}</div>`;
+  const rest = list.length - S.limit;
+  $('moreBtn').hidden = rest <= 0;
+  $('moreBtn').textContent = `Show ${Math.min(rest, PAGE)} more · ${rest} remaining`;
+}
+function starBtn(o, cls = 'sm') { return `<button class="icon-btn ${cls} ${o.starred ? 'on' : ''}" data-action="star" data-id="${esc(o.id)}" title="${o.starred ? 'Remove from shortlist' : 'Shortlist'}" aria-label="Shortlist" aria-pressed="${!!o.starred}">${icon('star', 'sm')}</button>`; }
+function cardHTML(o) {
+  return `<article class="t-card ${isOpen(o) && isNew(o) ? 'unseen' : ''} ${o.starred ? 'starred' : ''}" data-action="open" data-id="${esc(o.id)}" tabindex="0">
+    <div class="t-head"><span class="score ${scoreCls(o.relevance)}" title="Match score (0–100)">${o.relevance}</span><div class="t-meta">${metaHTML(o)}</div>${starBtn(o)}</div>
+    <h3 class="t-title">${esc(o.title)}</h3>
+    <div class="t-auth">${icon('building', 'xs')}<span>${esc(o.authority || '—')}</span></div>
+    ${(o.themes || []).length ? `<div class="t-tags">${o.themes.slice(0, 3).map(t => `<span class="tag">${esc(THEME_LABELS[t] || t)}</span>`).join('')}</div>` : ''}
+    <div class="t-foot">${dueHTML(o)}
+      <div class="foot-actions">
+        ${o.reference ? `<button class="ref" data-action="copy" data-ref="${esc(o.reference)}" title="Copy reference">${icon('copy', 'xs')}<span>${esc(o.reference)}</span></button>` : ''}
+        ${(dg => {
+          const isNic = o.id === 'nic:2025' || o.id.startsWith('nic');
+          const rfpUrl = isNic ? '/NIC_2025_Final.pdf' : `/api/doc?id=${encodeURIComponent(o.id)}&which=rfp`;
+          const bidUrl = isNic ? '/NIC_2025_Final.pdf' : `/api/doc?id=${encodeURIComponent(o.id)}&which=bid`;
+          return `${dg.rfp ? `<a class="icon-btn sm" href="${rfpUrl}" download="NIC_2025_Final.pdf" target="_blank" data-stop="1" title="Download RFP" aria-label="Download RFP"><span style="font-size:9px;font-weight:800;">RFP</span></a>` : ''}${dg.bid ? `<a class="icon-btn sm" href="${bidUrl}" download="NIC_2025_Final.pdf" target="_blank" data-stop="1" title="Download bid document" aria-label="Download bid document">${icon('download', 'sm')}</a>` : ''}`;
+        })(parseDocs(o))}
+        ${o.link ? `<a class="icon-btn sm" href="${esc(o.link)}" target="_blank" rel="noopener noreferrer" data-stop="1" title="Open official notice" aria-label="Open official notice">${icon('external', 'sm')}</a>` : ''}
+      </div></div>
+  </article>`;
+}
+/* source filter: multi-select dropdown (nothing ticked = all sources) */
+function renderSourceMenu() {
+  if (!S.data) return;
+  const opps = S.data.opps || [], n = S.sources.size;
+  const names = [...new Set([...SOURCE_OPTIONS, ...opps.map(o => o.source).filter(x => x && !HIDDEN_SOURCES.has(x))])];
+  const cnt = name => opps.filter(o => isOpen(o) && relOK(o) && inSource(o, name)).length;
+  $('sourceBtn').textContent = n === 0 ? 'All sources' : n === 1 ? [...S.sources][0] : `${n} sources`;
+  $('sourceBtn').setAttribute('aria-expanded', String(S.srcOpen));
+  const pop = $('sourcePop');
+  pop.hidden = !S.srcOpen;
+  if (!S.srcOpen) return;
+  pop.innerHTML = `<label class="msel-opt"><input type="checkbox" data-action="src-all" ${n === 0 ? 'checked' : ''}><span>All sources</span></label>` +
+    names.map(x => `<label class="msel-opt"><input type="checkbox" data-action="src-toggle" data-src="${esc(x)}" ${S.sources.has(x) ? 'checked' : ''}><span>${esc(x)}</span><span class="n">${cnt(x)}</span></label>`).join('');
+  const r = $('sourceBtn').getBoundingClientRect();   // fixed position: the toolbar scrolls sideways on phones
+  pop.style.left = Math.max(8, Math.min(r.left, innerWidth - 258)) + 'px';
+  pop.style.top = (r.bottom + 6) + 'px';
+  pop.style.maxHeight = Math.max(160, innerHeight - r.bottom - 20) + 'px';
+}
+function closeSourceMenu() { if (S.srcOpen) { S.srcOpen = false; renderSourceMenu(); } }
+
+function checkedHTML(ts) {
+  if (!ts) return '<span class="warn-text">Never checked</span>';
+  const days = (Date.now() / 1000 - ts) / 86400;
+  return days < 1 ? `<span class="ok-text">${icon('check', 'xs')} Checked today</span>` : `<span class="${days > 7 ? 'warn-text' : ''}">Checked ${ago(ts)}</span>`;
+}
+function renderStates() {
+  const q = $('stateSearch').value.toLowerCase().trim(), counts = {};
+  (S.data.opps || []).forEach(o => { if (isOpen(o) && o.location && relOK(o)) counts[o.location] = (counts[o.location] || 0) + 1; });
+  const tiles = (S.data.portals || []).filter(p => p.region && (!q || p.region.toLowerCase().includes(q))).sort((a, b) => (counts[b.region] || 0) - (counts[a.region] || 0) || a.region.localeCompare(b.region));
+  $('statesGrid').innerHTML = tiles.map(p => `<div class="tile" role="button" tabindex="0" data-action="state" data-region="${esc(p.region)}">
+      <div class="tile-name">${esc(p.region)}</div>
+      <div class="tile-num ${counts[p.region] ? '' : 'zero'}">${counts[p.region] || 0}<span class="small dim" style="font-weight:600;letter-spacing:0"> open</span></div>
+      <div class="tile-foot"><a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" data-stop="1">Portal ${icon('external', 'xs')}</a>${checkedHTML(p.checked_at)}</div></div>`).join('')
+    || emptyHTML('map', 'No state matches', 'Try another name.');
+}
+const stale = p => p.access === 'manual' && (!p.checked_at || Date.now() / 1000 - p.checked_at > 7 * 86400);
+function renderPortals() {
+  const all = S.data.portals || [], manual = all.filter(p => p.access === 'manual'), staleN = all.filter(stale).length;
+  setBadge('navPortals', staleN); setBadge('bnPortals', staleN);
+  $('portalStats').innerHTML = [[all.filter(p => p.access === 'api').length, 'Automated'],
+    [manual.length, 'Manual'], [staleN, 'Need a check (7 days)']].map(([n, l]) => `<div class="mini"><b>${n}</b><span>${l}</span></div>`).join('');
+  const groups = ['all', ...new Set(all.map(p => p.group)), 'stale'];
+  $('portalChips').innerHTML = groups.map(g => `<button class="chip ${S.portalGroup === g ? 'on' : ''}" data-action="portal-group" data-group="${esc(g)}">${esc(g === 'all' ? 'All' : g === 'stale' ? 'Needs a check' : g)}</button>`).join('');
+  const q = $('portalSearch').value.toLowerCase().trim();
+  const list = all.filter(p => (S.portalGroup === 'all' || p.group === S.portalGroup || (S.portalGroup === 'stale' && stale(p))) && (!q || `${p.name} ${p.note}`.toLowerCase().includes(q)));
+  const acc = p => p.access === 'api' ? '<span class="badge b-good">Automated</span>' : '<span class="badge b-warn">Manual</span>';
+  $('portalsList').innerHTML = list.map(p => `<div class="portal">
+      <div class="portal-top"><a class="portal-name" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">${esc(p.name)} ${icon('external', 'xs')}</a>${acc(p)}</div>
+      <div class="portal-note">${esc(p.note || '')}</div>
+      <div class="portal-foot"><span>${esc(p.group)}${p.region && p.count ? ` · ${p.count} open` : ''}</span>
+        ${p.access === 'api' ? '<span class="ok-text">Fetched every refresh</span>' : `<span style="display:inline-flex;gap:10px;align-items:center;">${checkedHTML(p.checked_at)}<button class="btn sm" data-action="check-portal" data-name="${esc(p.name)}">${icon('check', 'xs')}Checked today</button></span>`}</div></div>`).join('')
+    || emptyHTML('shield', 'No portals match', 'Try another search.');
+}
+function renderAutomation() {
+  const d = S.data, lr = d.last_refresh;
+  $('serverlessBanner').hidden = !d.serverless;
+  $('autoSummary').innerHTML = lr ? `Last refresh <b>${esc(when(lr.at))}</b> (${esc(ago(lr.at))}): <b>${lr.summary.new}</b> new, <b>${lr.summary.updated}</b> changed, ${lr.summary.unchanged} unchanged.${d.next_run ? ` Next: <b>${esc(when(d.next_run))}</b>.` : ''}` : 'No refresh has run yet.';
+  const src = ((lr && lr.sources) || []).filter(x => !HIDDEN_SOURCES.has(x.name));
+  $('sourceTable').innerHTML = src.length ? '<tr><th>Source</th><th>Status</th><th>Items</th><th>New</th><th>Time</th></tr>' + src.map(s => `<tr><td><b>${esc(s.name)}</b></td>
+      <td>${!s.enabled ? '<span class="dim">Off</span>' : s.ok ? '<span class="ok-text">OK</span>' : `<span style="color:var(--bad-text)">${esc(s.error || 'Failed')}</span>`}</td>
+      <td class="mono">${s.enabled ? s.count : '—'}</td><td class="mono">${s.enabled ? s.new : '—'}</td><td class="mono">${s.enabled ? s.secs + 's' : '—'}</td></tr>`).join('')
+    : '<tr><td class="dim">Per-source status appears after the next refresh.</td></tr>';
+  const sch = d.schedules || [];
+  $('scheduleHint').textContent = d.serverless ? 'In the cloud version Vercel runs a refresh twice a day; schedules below apply to the PC version.'
+    : sch.length ? 'Refreshes run at these times while the app is running.' : `No schedules yet, so the app refreshes every ${d.refresh_hours || 6} hours while it runs.`;
+  $('scheduleTable').innerHTML = sch.length ? '<tr><th>When</th><th>Next run</th><th></th></tr>' + sch.map(s => `<tr><td class="mono">${esc(s.cron)}</td><td>${s.enabled ? esc(when(s.next_run)) : '<span class="dim">Paused</span>'}</td>
+      <td style="text-align:right;white-space:nowrap"><button class="btn sm" data-action="toggle-schedule" data-sid="${s.id}">${s.enabled ? 'Pause' : 'Resume'}</button> <button class="icon-btn sm" data-action="delete-schedule" data-sid="${s.id}" aria-label="Delete">${icon('x', 'xs')}</button></td></tr>`).join('') : '';
+  const ch = d.channels || {};
+  const pd = ch.push_devices || [];
+  $('channelStatus').innerHTML = `
+    <div class="channel"><span class="status-dot ${pd.length ? '' : 'off'}" id="pushDot"></span><div style="flex:1;min-width:0"><b>Phone & browser alerts</b>
+      <div class="small muted" id="pushText">${!ch.push ? 'Not set up on the server' : pd.length ? `On for ${pd.length} device${pd.length > 1 ? 's' : ''}: ${esc(pd.map(x => x.device).join(', '))}` : 'Off — turn it on for each phone or computer'}</div></div>
+      ${ch.push ? '<button class="btn sm" id="pushBtn" data-action="push-on">Turn on here</button>' : ''}</div>
+    <div class="channel"><span class="status-dot ${ch.desktop && ch.desktop_enabled ? '' : 'off'}"></span><div><b>Desktop</b><div class="small muted">${ch.desktop ? (ch.desktop_enabled ? 'On' : 'Off in config.toml') : d.serverless ? 'Not available in the cloud version' : 'Needs: pip install win11toast'}</div></div></div>
+    <div class="channel"><span data-icon="clock" data-cls="sm"></span><div class="small muted">Deadline reminders ${esc((d.deadline_days || []).join(', '))} days before, for matches scoring ${REL_MIN}+.</div></div>`;
+  paintIcons($('channelStatus'));
+  refreshPushButton();
+  const log = d.notifications || [];
+  $('notifyTable').innerHTML = log.length ? '<tr><th>When</th><th>Channel</th><th>Message</th></tr>' + log.map(n => `<tr><td style="white-space:nowrap">${esc(ago(n.at))}</td><td>${n.ok ? '' : '⚠ '}${esc(n.channel)}</td><td><b>${esc(n.title)}</b><div class="small muted" style="white-space:pre-wrap">${esc(n.body)}</div></td></tr>`).join('')
+    : '<tr><td class="dim">Nothing sent yet.</td></tr>';
+}
+
+/* ── notification inbox: latest bids, closing soon, alert log ── */
+function notifPill(o) {
+  const n = daysUntil(o.deadline);
+  if (n === null) return '<span class="due-pill">no date</span>';
+  const cls = n <= 1 ? 'hot' : n <= 3 ? 'warm' : '';
+  return `<span class="due-pill ${cls}">${n === 0 ? 'today' : n + 'd'}</span>`;
+}
+function notifRow(o, kind) {
+  return `<button class="notif-row" data-action="open" data-id="${esc(o.id)}">
+    <span class="nr-main"><span class="nr-title">${esc(o.title)}</span>
+      <span class="nr-sub">${esc(o.source || 'Tender')}${o.authority ? ' · ' + esc(o.authority) : ''}</span></span>
+    <span class="nr-side">${kind === 'latest' ? `<span>${esc(ago(o.first_seen))}</span>` : notifPill(o)}
+      <span>${o.relevance}</span></span>
+  </button>`;
+}
+function notifHTML() {
+  const opps = (S.data && S.data.opps) || [];
+  const open = opps.filter(isOpen);
+  const week = open.filter(o => isRecent(o));
+  const soon = open.filter(o => { const n = daysUntil(o.deadline); return n !== null && n >= 0 && n <= 7; });
+  const latest = open.filter(notExpired).sort(byLatest).slice(0, 12);
+  const closing = [...soon].sort((a, b) => daysUntil(a.deadline) - daysUntil(b.deadline) || (b.relevance - a.relevance)).slice(0, 12);
+  const log = ((S.data && S.data.notifications) || []).slice(0, 12);
+  let h = `<div class="notif-summary"><span><b>${week.length}</b> added in 7 days</span><span><b>${soon.length}</b> closing in 7 days</span><span><b>${open.length}</b> open now</span></div>`;
+  h += `<div class="notif-group"><h4>Latest bids<button data-action="strip" data-quick="latest" data-sort="newest">View all</button></h4>`
+    + (latest.length ? latest.map(o => notifRow(o, 'latest')).join('') : '<div class="notif-empty">No open bids yet.</div>') + '</div>';
+  h += `<div class="notif-group"><h4>Closing soon<button data-action="strip" data-quick="soon" data-sort="deadline">View all</button></h4>`
+    + (closing.length ? closing.map(o => notifRow(o, 'soon')).join('') : '<div class="notif-empty">Nothing closes in the next 7 days.</div>') + '</div>';
+  h += `<div class="notif-group"><h4>Recent alerts</h4>`
+    + (log.length ? `<div class="notif-log">${log.map(n => `<div class="log-item"><span class="log-time">${esc(ago(n.at))}</span><div><div class="log-title">${n.ok ? '' : '⚠ '}${esc(n.title)}</div><div class="log-body">${esc((n.body || '').slice(0, 220))}</div></div></div>`).join('')}</div>`
+      : '<div class="notif-empty">No alerts sent yet. Every refresh writes new bids and deadline reminders here, and “Send test” checks the external channels.</div>') + '</div>';
+  return h;
+}
+function renderNotif() { const el = $('notifBody'); if (el) el.innerHTML = notifHTML(); }
+function updateNotifBadge() {
+  const el = $('notifBadge'); if (!el) return;
+  const seen = parseFloat(store.get('notif_seen', '0')) || 0;
+  const since = Math.max(seen, Date.now() / 1000 - 7 * 86400);
+  const n = ((S.data && S.data.opps) || []).filter(o => isOpen(o) && (o.first_seen || 0) > since).length;
+  el.hidden = !n; el.textContent = n > 99 ? '99+' : n;
+}
+function openNotif() {
+  if ($('drawer').classList.contains('open')) closeDrawer();
+  renderNotif();
+  $('scrim').classList.add('open'); $('notifDrawer').classList.add('open');
+  document.body.style.overflow = 'hidden';
+  store.set('notif_seen', String(Date.now() / 1000));
+  updateNotifBadge();
+}
+function closeNotif() {
+  $('notifDrawer').classList.remove('open');
+  if (!$('drawer').classList.contains('open')) { $('scrim').classList.remove('open'); document.body.style.overflow = ''; }
+}
+
+/* ── push notifications ───────────────────────────────── */
+const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent);
+function b64ToBytes(s) { const pad = '='.repeat((4 - s.length % 4) % 4); const raw = atob((s + pad).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(raw, c => c.charCodeAt(0)); }
+async function currentSub() {
+  if (!pushSupported()) return null;
+  try { const reg = await navigator.serviceWorker.getRegistration(); return reg ? await reg.pushManager.getSubscription() : null; } catch (e) { return null; }
+}
+async function refreshPushButton() {
+  const btn = $('pushBtn'); if (!btn) return;
+  const sub = await currentSub();
+  const known = sub && (S.data?.channels?.push_devices || []).some(x => x.endpoint === sub.endpoint);
+  btn.dataset.action = known ? 'push-off' : 'push-on';
+  btn.textContent = known ? 'Turn off here' : 'Turn on here';
+}
+function maybeShowPushBanner() {
+  const ch = S.data?.channels || {};
+  const show = ch.push && pushSupported() && Notification.permission === 'default' && store.get('push_dismissed') !== '1';
+  $('pushBanner').hidden = !show;
+}
+// Phones (iOS in particular) only allow subscribing right after a tap, so everything slow — the service worker and the
+// server key — is prepared in advance (preparePush, after sign-in); the tap then goes straight to permission + subscribe.
+const PUSH = { reg: null, key: null };
+async function preparePush() {
+  if (!pushSupported() || !S.data?.channels?.push) return;
+  try {
+    if (!PUSH.reg) { await navigator.serviceWorker.register('/sw.js'); PUSH.reg = await navigator.serviceWorker.ready; }
+    if (!PUSH.key) PUSH.key = (await api('/api/push/key')).key;
+  } catch (e) { /* retried on the next data load */ }
+}
+async function enablePush() {
+  if (!pushSupported()) {
+    return toast(isIOS() && !isStandalone() ? 'On iPhone: first install the app (Share → Add to Home Screen), then turn alerts on inside it' : 'This browser does not support push notifications');
+  }
+  if (!PUSH.reg || !PUSH.key) { await preparePush(); if (!PUSH.reg || !PUSH.key) return toast('Still getting ready — tap Turn on again in a moment'); }
+  try {
+    if (Notification.permission !== 'granted') {
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') { $('pushBanner').hidden = true; return toast('Notifications are blocked. Allow them for this site in the browser or phone settings.'); }
+    }
+    let sub = await PUSH.reg.pushManager.getSubscription();
+    if (!sub) sub = await PUSH.reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(PUSH.key) });
+    await api('/api/push/subscribe', { method: 'POST', json: sub.toJSON() });
+    $('pushBanner').hidden = true;
+    toast('Alerts are on for this device');
+    loadData();
+  } catch (e) {
+    // a phone that refused because the tap "expired" accepts a second tap (permission is already granted by then)
+    toast(e.name === 'NotAllowedError' && Notification.permission === 'granted'
+      ? 'Almost done — tap Turn on once more to finish'
+      : 'Could not turn on alerts: ' + (e.message || e.name));
+  }
+}
+async function disablePush() {
+  const sub = await currentSub();
+  if (sub) { await api('/api/push/unsubscribe', { method: 'POST', json: { endpoint: sub.endpoint } }).catch(() => {}); await sub.unsubscribe().catch(() => {}); }
+  toast('Alerts are off for this device');
+  loadData();
+}
+
+/* ── drawer ────────────────────────────────────────────── */
+function openDrawer(id) {
+  const o = byId(id); if (!o) return;
+  S.sheet = o;
+  $('dMeta').innerHTML = `<span class="score ${scoreCls(o.relevance)}">${o.relevance}</span>` + metaHTML(o);
+  $('dTitle').textContent = o.title;
+  $('dAuth').innerHTML = `${icon('building', 'xs')}<span>${esc(o.authority || '—')}</span>`;
+  $('dLink').href = o.link || '#'; $('dLink').style.display = o.link ? '' : 'none';
+  try {
+    const _dg = parseDocs(o);
+    const _b = $('dBid'), _r = $('dRfp');
+    const _isNic = o.id === 'nic:2025' || o.id.startsWith('nic');
+    if (_dg.bid) { _b.href = _isNic ? '/NIC_2025_Final.pdf' : `/api/doc?id=${encodeURIComponent(o.id)}&which=bid`; if (_isNic) { _b.download = 'NIC_2025_Final.pdf'; _b.target = '_blank'; } _b.innerHTML = `${icon('download', 'sm')}Bid doc`; _b.style.display = ''; }
+    else _b.style.display = 'none';
+    if (_dg.rfp) { _r.href = _isNic ? '/NIC_2025_Final.pdf' : `/api/doc?id=${encodeURIComponent(o.id)}&which=rfp`; if (_isNic) { _r.download = 'NIC_2025_Final.pdf'; _r.target = '_blank'; } _r.innerHTML = `${icon('download', 'sm')}RFP`; _r.style.display = ''; }
+    else _r.style.display = 'none';
+  } catch (e) {}
+  $('dStar').classList.toggle('on', !!o.starred);
+  const du = dueInfo(o);
+  const fact = (k, v, cls = '') => `<div class="fact"><span>${k}</span><b class="${cls}" title="${esc(v)}">${esc(v || '—')}</b></div>`;
+  let h = '';
+  if ((o.flags || []).length) h += `<div class="alert-box">${icon('alert', 'sm')}<div><b>This notice has changed</b><div style="margin-top:4px;display:flex;gap:4px;flex-wrap:wrap;">${flagBadges(o)}</div></div></div>`;
+  h += `<div class="facts">${fact('Bid due', du.date ? `${du.date} · ${du.left}` : 'Not stated', du.cls === 'bad' ? 'bad' : du.cls === 'warn' ? 'warn' : '')}${fact('Pre-bid', fmtDate(o.prebid))}${fact('Published', fmtDate(o.published))}
+    ${fact('Value', o.value)}${fact('EMD', o.emd)}${fact('Reference', o.reference)}</div>`;
+  h += `<div class="section"><h4>Scope</h4><div class="body">${esc(o.scope || 'No scope text in the public notice. Open the official notice for the full document.')}</div></div>`;
+  h += `<div class="section"><h4>Eligibility & consortium</h4><dl class="kv"><dt>Consortium / JV</dt><dd>${esc(o.jv || 'Not stated in the public notice')}</dd><dt>Eligibility</dt><dd>${esc(o.eligibility || 'Not stated in the public notice')}</dd>${o.kind ? `<dt>Procurement type</dt><dd>${esc(o.kind)}</dd>` : ''}</dl></div>`;
+  const dg = parseDocs(o);
+  let docsSection;
+  if (dg.bid || dg.rfp) {
+    docsSection = `<div style="display:flex;gap:8px;flex-wrap:wrap">`
+      + (dg.rfp ? docBtn(o.id, 'rfp', 'RFP') : `<span class="chip"><span class="n">no RFP</span></span>`)
+      + (dg.bid ? docBtn(o.id, 'bid', 'Bid document') : `<span class="chip"><span class="n">no bid doc</span></span>`) + `</div>`;
+  } else {
+    const portalBtn = o.link ? ` <a class="btn sm ghost" href="${esc(o.link)}" target="_blank" rel="noopener">${icon('external', 'sm')}Open portal page to download</a>` : '';
+    const waiting = (o.source === 'CPPP' || (o.source || '').includes('GeP'))
+      ? 'No documents captured yet &mdash; every refresh rescans the detail page and they will appear here, in the footer buttons above, and in the Downloads tab.'
+      : `${esc(o.source || 'This portal')} keeps bid files behind login &mdash; open the portal page to download them directly.`;
+    docsSection = `<div class="muted sm">${waiting}</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">${portalBtn}</div>`;
+  }
+  h += `<div class="section"><h4>Documents</h4>${docsSection}</div>`;
+  if ((o.themes || []).length) h += `<div class="section"><h4>Why it matched</h4><div class="t-tags">${o.themes.map(t => `<span class="tag">${esc(THEME_LABELS[t] || t)}</span>`).join('')}</div></div>`;
+  if ((o.changes || []).length) h += `<div class="section"><h4>Change history</h4><div class="timeline">${o.changes.slice().reverse().map(changeRow).join('')}</div></div>`;
+  h += `<div class="section"><h4>Team notes</h4><textarea class="field" id="notesBox" style="width:100%" placeholder="Bid / no-bid, partners, owner, next step…">${esc(o.notes || '')}</textarea>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;gap:8px;"><span class="small dim">First seen ${esc(ago(o.first_seen))} · source ${esc(o.source)}</span><button class="btn sm" data-action="save-notes">Save notes</button></div></div>`;
+  $('dBody').innerHTML = h; $('dBody').scrollTop = 0;
+  $('scrim').classList.add('open'); $('drawer').classList.add('open');
+  document.body.style.overflow = 'hidden';
+  if (isNew(o) || isUpdated(o)) { o.reviewed_at = Date.now() / 1000 + 1; api('/api/review', { method: 'POST', json: { ids: [o.id] } }).then(render).catch(() => {}); }
+}
+function closeDrawer() { $('scrim').classList.remove('open'); $('drawer').classList.remove('open'); document.body.style.overflow = ''; S.sheet = null; }
+/* swipe down on the sheet handle / header to close (mobile bottom sheet) */
+(() => {
+  let y0 = null;
+  const drawer = () => $('drawer');
+  document.addEventListener('touchstart', e => {
+    if (!S.sheet || e.touches.length !== 1) { y0 = null; return; }
+    const t = e.target.closest('.drawer-head, .handle');
+    y0 = t ? e.touches[0].clientY : null;
+  }, { passive: true });
+  document.addEventListener('touchend', e => {
+    if (y0 === null || !S.sheet) return;
+    const dy = (e.changedTouches[0] || {}).clientY - y0;
+    y0 = null;
+    if (dy > 90) closeDrawer();
+  }, { passive: true });
+})();
+
+/* ── actions ───────────────────────────────────────────── */
+function navigateTab(tab, push = true) {
+  if (!TABS[tab]) tab = 'opps';
+  S.tab = tab;
+  Object.keys(TABS).forEach(t => $('tab-' + t).hidden = t !== tab);
+  document.querySelectorAll('[data-action="tab"][data-tab]').forEach(b => { if (b.classList.contains('nav-item') || b.classList.contains('bn-item')) { b.classList.toggle('active', b.dataset.tab === tab); b.setAttribute('aria-current', b.dataset.tab === tab ? 'page' : 'false'); } });
+  $('pageTitle').textContent = TABS[tab][0];
+  if (push && location.hash !== '#' + tab) history.replaceState(null, '', '#' + tab);
+  window.scrollTo({ top: 0 });
+}
+async function toggleStar(id) {
+  const o = byId(id); if (!o) return;
+  const next = !o.starred; o.starred = next ? 1 : 0; render();
+  if (S.sheet && S.sheet.id === id) $('dStar').classList.toggle('on', next);
+  try { await api('/api/star', { method: 'POST', json: { id, starred: next } }); toast(next ? 'Added to shortlist' : 'Removed from shortlist'); }
+  catch (e) { o.starred = next ? 0 : 1; render(); toast('Could not save: ' + e.message); }
+}
+const summary = o => `${o.title}\nAuthority: ${o.authority || '—'}\nBid due: ${o.deadline || 'not stated'}\nReference: ${o.reference || '—'}${o.link ? `\n${o.link}` : ''}`;
+function share(id) { const o = byId(id); if (!o) return;
+  if (navigator.share) navigator.share({ title: o.title, text: summary(o).replace(/\n[^\n]*$/, o.link ? '' : '$&'), url: o.link || undefined }).catch(() => {});
+  else copyText(summary(o), 'Summary copied'); }
+function copyText(t, msg) { navigator.clipboard?.writeText(t).then(() => toast(msg)).catch(() => toast('Copy not allowed here')); }
+
+let pollT = null;
+function startPolling() { $('progWrap').hidden = false; $('refreshBtn').classList.add('spin'); if (!pollT) pollT = setInterval(poll, 900); poll(); }
+async function poll() {
+  try {
+    const p = await api('/api/progress'), pct = Math.round((p.frac || 0) * 100);
+    $('progFill').style.width = pct + '%'; $('progPct').textContent = pct + '%'; $('progMsg').textContent = p.msg || 'Working…';
+    if (!p.running) {
+      clearInterval(pollT); pollT = null; $('refreshBtn').classList.remove('spin');
+      setTimeout(() => $('progWrap').hidden = true, 1200);
+      if (p.summary) toast(`Refresh done: ${p.summary.new} new, ${p.summary.updated} changed${(p.errors || []).length ? ` · ${p.errors.length} source error(s)` : ''}`);
+      loadData();
+    }
+  } catch (e) { clearInterval(pollT); pollT = null; $('refreshBtn').classList.remove('spin'); }
+}
+async function triggerRefresh() {
+  $('refreshBtn').classList.add('spin');
+  try { const r = await api('/api/refresh', { method: 'POST' }); toast(r.started ? 'Refreshing sources…' : 'A refresh is already running'); startPolling(); }
+  catch (e) { $('refreshBtn').classList.remove('spin'); toast('Refresh failed: ' + e.message); }
+}
+async function downloadExport(fmt) {
+  const q = { rel: 'min_rel=25', open: 'min_rel=25&status=open', starred: 'starred=true', all: 'min_rel=0' }[$('exportScope').value];
+  try {
+    const r = await fetch(`/api/export.${fmt}?${q}`, { credentials: 'same-origin' });
+    if (r.status === 401) { await signIn(); return downloadExport(fmt); }
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const url = URL.createObjectURL(await r.blob());
+    const a = Object.assign(document.createElement('a'), { href: url, download: `tenders_${todayStr()}.${fmt}` });
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+  } catch (e) { toast('Export failed: ' + e.message); }
+}
+function setTheme(t) { document.documentElement.dataset.theme = t; store.set('app_theme', t); }
+
+const ACTIONS = {
+  tab: el => navigateTab(el.dataset.tab),
+  quick: el => { const q = el.dataset.quick;
+    S.quick = S.quick === q ? 'all' : q;
+    if (S.quick === 'latest') $('sortBy').value = 'newest';
+    if (S.quick === 'soon') $('sortBy').value = 'deadline';
+    S.limit = PAGE; navigateTab('opps'); render(); },
+  stat: el => { const v = el.dataset.view;
+    S.quick = v === 'soon' ? 'soon' : v === 'latest' ? 'latest' : 'open';
+    S.rfpOnly = v === 'rfp';
+    $('sortBy').value = v === 'soon' ? 'deadline' : v === 'latest' ? 'newest' : 'rel';
+    S.limit = PAGE; navigateTab('opps'); render(); },
+  'theme-filter': el => { S.theme = S.theme === el.dataset.theme && el.dataset.theme !== 'all' ? 'all' : el.dataset.theme; S.limit = PAGE; navigateTab('opps'); renderChips(); renderFeed(); },
+  'clear-state': () => { S.state = ''; render(); },
+  reset: () => { $('searchQ').value = $('searchM').value = ''; S.theme = 'all'; S.quick = 'open'; S.state = ''; S.rfpOnly = false; S.sources.clear(); S.limit = PAGE; render(); },
+  'rfp-only': () => { S.rfpOnly = !S.rfpOnly; S.limit = PAGE; render(); },
+  more: () => { S.limit += PAGE; renderFeed(); },
+  'src-menu': () => { S.srcOpen = !S.srcOpen; renderSourceMenu(); },
+  'src-all': () => { S.sources.clear(); S.limit = PAGE; render(); },
+  'src-toggle': el => { const x = el.dataset.src; S.sources.has(x) ? S.sources.delete(x) : S.sources.add(x); S.limit = PAGE; render(); },
+  open: el => { closeNotif(); openDrawer(el.dataset.id); },
+  close: () => { closeDrawer(); closeNotif(); },
+  notif: openNotif,
+  'notif-close': closeNotif,
+  star: el => toggleStar(el.dataset.id || S.sheet?.id),
+  share: () => S.sheet && share(S.sheet.id),
+  'copy-summary': () => S.sheet && copyText(summary(S.sheet), 'Summary copied'),
+  copy: el => copyText(el.dataset.ref, 'Reference copied'),
+  state: el => { S.state = el.dataset.region; S.quick = 'open'; S.limit = PAGE; navigateTab('opps'); render(); },
+  'portal-group': el => { S.portalGroup = el.dataset.group; renderPortals(); },
+  'check-portal': async el => { try { await api('/api/portal_check', { method: 'POST', json: { name: el.dataset.name } }); toast('Marked as checked today'); loadData(); } catch (e) { toast('Could not save: ' + e.message); } },
+  'strip': el => { closeNotif(); S.quick = el.dataset.quick || 'open'; $('sortBy').value = el.dataset.sort || 'rel'; S.limit = PAGE; navigateTab('opps'); render(); },
+  refresh: triggerRefresh,
+  reload: loadData,
+  'sign-out': signOut,
+  'push-on': enablePush,
+  'push-off': disablePush,
+  'dismiss-push': () => { $('pushBanner').hidden = true; store.set('push_dismissed', '1'); },
+  export: el => downloadExport(el.dataset.fmt),
+  theme: () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'),
+  install: () => { if (S.pwa) { S.pwa.prompt(); S.pwa.userChoice.finally(() => { S.pwa = null; $('installBtn').hidden = true; $('pwaBanner').hidden = true; }); }
+    else toast('On iPhone: tap Share in Safari, then “Add to Home Screen”'); },
+  'dismiss-pwa': () => { $('pwaBanner').hidden = true; store.set('pwa_dismissed', '1'); },
+  'review-all': async () => { try { const r = await api('/api/review_all', { method: 'POST' }); toast(`Marked ${r.reviewed} as seen`); loadData(); } catch (e) { toast('Could not save: ' + e.message); } },
+  'save-notes': async () => { const o = S.sheet; if (!o) return; const notes = $('notesBox').value;
+    try { await api('/api/notes', { method: 'POST', json: { id: o.id, notes } }); o.notes = notes; toast('Notes saved'); } catch (e) { toast('Could not save: ' + e.message); } },
+  'test-notify': async () => { try { const r = await api('/api/test_notify', { method: 'POST' });
+      const chans = (r.results || []).map(x => `${x.channel}${x.ok ? '' : ' ✕'}`).join(' · ');
+      toast(r.ok ? `Test sent — ${chans}` : (r.error || chans || 'No channel configured')); loadData(); } catch (e) { toast('Failed: ' + e.message); } },
+  'add-schedule': async () => { const p = $('cronPreset').value, cron = p === 'custom' ? $('cronCustom').value.trim() : p;
+    if (!cron) return toast('Enter a cron expression, e.g. 0 9 * * 1-5');
+    try { await api('/api/schedule', { method: 'POST', json: { cron } }); toast('Schedule added'); loadData(); } catch (e) { toast(e.message); } },
+  'toggle-schedule': async el => { try { await api(`/api/schedule/${el.dataset.sid}/toggle`, { method: 'POST' }); loadData(); } catch (e) { toast(e.message); } },
+  'delete-schedule': async el => { if (!confirm('Delete this schedule?')) return; try { await api(`/api/schedule/${el.dataset.sid}`, { method: 'DELETE' }); loadData(); } catch (e) { toast(e.message); } },
+};
+document.addEventListener('click', e => {
+  if (S.srcOpen && !e.target.closest('#sourceMenu')) closeSourceMenu();
+  if (e.target.closest('[data-stop]')) return;
+  const el = e.target.closest('[data-action]');
+  if (!el || !ACTIONS[el.dataset.action]) return;
+  if (el.tagName === 'A') e.preventDefault();
+  ACTIONS[el.dataset.action](el);
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && S.srcOpen) closeSourceMenu();
+  if (e.key === 'Escape' && S.sheet) closeDrawer();
+  if (e.key === 'Escape' && $('notifDrawer').classList.contains('open')) closeNotif();
+  const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+  if (e.key === '/' && !typing) { e.preventDefault(); navigateTab('opps'); (matchMedia('(min-width: 1024px)').matches ? $('searchQ') : $('searchM')).focus(); }
+  if ((e.key === 'Enter' || e.key === ' ') && !typing && e.target.matches('[data-action][tabindex]')) { e.preventDefault(); ACTIONS[e.target.dataset.action](e.target); }
+});
+let searchT;
+function onSearch(e) {
+  const v = e.target.value; if (e.target.id === 'searchQ') $('searchM').value = v; else $('searchQ').value = v;
+  clearTimeout(searchT); searchT = setTimeout(() => { S.limit = PAGE; if (S.data) { renderChips(); renderFeed(); } }, 120);
+}
+$('searchQ').addEventListener('input', onSearch); $('searchM').addEventListener('input', onSearch);
+$('stateSearch').addEventListener('input', () => S.data && renderStates());
+$('portalSearch').addEventListener('input', () => S.data && renderPortals());
+$('stateFilter').addEventListener('change', e => { S.state = e.target.value; S.limit = PAGE; render(); });
+$('sortBy').addEventListener('change', e => { store.set('sort', e.target.value); renderFeed(); });
+$('relevantOnly').addEventListener('change', e => { store.set('rel_only', e.target.checked ? '1' : '0'); S.limit = PAGE; render(); });
+$('cronPreset').addEventListener('change', e => $('cronCustom').hidden = e.target.value !== 'custom');
+window.addEventListener('hashchange', () => navigateTab(location.hash.slice(1), false));
+window.addEventListener('online', loadData);
+window.addEventListener('resize', closeSourceMenu);
+window.addEventListener('scroll', closeSourceMenu, { passive: true });
+
+if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); S.pwa = e; $('installBtn').hidden = false; if (!store.get('pwa_dismissed')) $('pwaBanner').hidden = false; });
+
+(function init() {
+  paintIcons();
+  setTheme(document.documentElement.dataset.theme || 'dark');
+  $('relevantOnly').checked = store.get('rel_only', '1') === '1';
+  $('sortBy').value = store.get('sort', 'rel');
+  navigateTab(location.hash.slice(1) || 'opps', false);
+  loadData();
+  setInterval(() => { if (!document.hidden && !S.sheet && !pollT && !signingIn) loadData(); }, 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !pollT && !signingIn) loadData(); });
+})();
+</script>
+</body>
+</html>

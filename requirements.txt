@@ -1,0 +1,16 @@
+# Python 3.10+.  CPU works; a CUDA GPU is used automatically if present.
+# CPU-only PyTorch (smaller):  pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+torch>=2.1
+torchvision>=0.16
+numpy
+pillow
+onnxruntime>=1.16
+# PARSeq member of the ensemble (its code is bundled in third_party/parseq)
+timm>=0.9
+pytorch-lightning>=2.0
+pyyaml
+nltk
+# HTTP API (server.py)
+fastapi>=0.100
+uvicorn>=0.23
+python-multipart

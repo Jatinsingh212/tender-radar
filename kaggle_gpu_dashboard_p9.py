@@ -1,0 +1,18 @@
+# Part 9 of 10: JS helpers + chart function.
+J_A = "<script>var $=function(id){return document.getElementById(id)};"
+J_B = "var FIN=['COMPLETE','ERROR','CANCEL_ACKNOWLEDGED','CANCEL_REQUESTED'];"
+J_C = "function esc(s){return String(s).replace(/[&<>]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;'}[c]})}"
+J_D = "function hms(s){s=Math.max(0,Math.round(s||0));var h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;"
+J_E = "var t=String(m);if(t.length<2)t='0'+t;var u=String(x);if(u.length<2)u='0'+u;"
+J_F = "return (h?String(h)+':':'')+t+':'+u}"
+J_G = "function chart(svg,pts,opt){opt=opt||{};if(!pts.length){svg.innerHTML='';return}"
+J_H = "var W=560,H=180,L=44,R=10,T=10,B=24;"
+J_I = "var lo=pts[0][1],hi=pts[0][1],i;for(i=1;i<pts.length;i++){lo=Math.min(lo,pts[i][1]);hi=Math.max(hi,pts[i][1])}"
+J_J = "if(opt.min!=null)lo=Math.min(lo,opt.min);if(opt.max!=null)hi=Math.max(hi,opt.max);"
+J_K = "if(opt.log){var q=[];for(i=0;i<pts.length;i++){q.push([pts[i][0],Math.log(Math.max(pts[i][1],0.0001))/Math.LN10])}pts=q;"
+J_L = "lo=Math.log(Math.max(lo,0.0001))/Math.LN10;hi=Math.log(Math.max(hi,0.0001))/Math.LN10}"
+J_M = "if(hi-lo<0.000001){hi+=1;lo-=1}"
+J_N = "var n=pts[pts.length-1][0]||1,c=opt.color||'#5b8cff';"
+J_O = "function X(e){return L+(e-1)/Math.max(n-1,1)*(W-L-R)}"
+J_P = "function Y(v){return T+(1-(v-lo)/(hi-lo))*(H-T-B)}"
+END_P9 = True

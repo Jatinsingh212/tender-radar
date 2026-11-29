@@ -1,0 +1,16 @@
+# local data and secrets - never commit or deploy
+tenders.db
+tenders.db-wal
+tenders.db-shm
+inbox/
+.env
+__pycache__/
+*.pyc
+.vercel
+generate_pwa_assets.py
+make_seed.py
+.env*
+api/
+
+# Cloudflare Pages proxy (deployed separately with wrangler)
+cloudflare/

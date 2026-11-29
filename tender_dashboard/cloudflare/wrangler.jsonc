@@ -1,0 +1,14 @@
+{
+  // Cloudflare Pages hosting for Tender Radar: https://tender-radar-3lq.pages.dev (project "tender-radar";
+  // Cloudflare added "-3lq" because tender-radar.pages.dev was taken). (Pages, not a workers.dev Worker, so the URL carries the app name only, not the account's workers.dev subdomain.)
+  // Cloudflare serves the dashboard page and its public files (build.mjs copies them into dist/); dist/_worker.js
+  // (from worker.js) forwards the API to the app on Vercel (APP_ORIGIN): the Python backend, its database in
+  // Vercel Blob, the daily cron and phone alerts all stay on Vercel. Each site keeps its own sign-in cookie.
+  // Deploy: `npm run deploy` in this folder after any change to dashboard.html, sw.js, icons or this folder.
+  "name": "tender-radar",
+  "pages_build_output_dir": "./dist",
+  "compatibility_date": "2026-11-01",
+  "vars": {
+    "APP_ORIGIN": "https://tender-radar-tau.vercel.app"
+  }
+}

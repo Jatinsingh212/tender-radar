@@ -1,0 +1,20 @@
+{
+ "members": [
+  "models/crnn_v3.pt",
+  "models/parseq_v5.pt",
+  "models/rescrnn_v10.pt",
+  "models/rescrnn_v6.pt"
+ ],
+ "params": {
+  "w": [
+   1.0,
+   0.7018188782653939,
+   0.7587530849907698,
+   0.8343445011240322
+  ],
+  "alpha": 3.0,
+  "beta": 2.5215141156060565,
+  "charvote": true
+ },
+ "final_macro_accuracy": 0.9216765805487365
+}

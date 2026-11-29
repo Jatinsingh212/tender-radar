@@ -1,0 +1,13 @@
+# Part 14 of 14: poll loop + assembly + server main.
+O_A = "$('svRows').querySelector('tbody').innerHTML=svh;"
+O_B = "$('svHint').textContent=upc+'/2 services up';"
+O_C = "if(d.verify){$('verifyCard').style.display='block';"
+O_D = "var vh='';for(var k in d.verify){if(k==='when')continue;"
+O_E = "var vv=d.verify[k];vh+='<tr><td class=mut>'+esc(k)+'</td><td class=mono>'+esc(typeof vv==='object'?JSON.stringify(vv):String(vv))+'</td></tr>'}"
+O_F = "$('vfRows').querySelector('tbody').innerHTML=vh}}"
+O_G = "function poll(){fetch('/data',{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){render(d)}).catch("
+O_H = "function(e){$('pillTxt').textContent='dashboard offline';$('pill').className='pill err'})}"
+O_I = "poll();setInterval(poll,3000);"
+O_J = "</scr"
+O_K = "ipt></body></html>"
+O_L = "MAIN_OK = True"

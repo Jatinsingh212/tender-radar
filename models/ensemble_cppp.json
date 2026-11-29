@@ -1,0 +1,18 @@
+{
+ "members": [
+  "models/rescrnn_cppp.onnx",
+  "models/rescrnn_cppp_a.onnx",
+  "models/rescrnn_cppp_b.onnx"
+ ],
+ "params": {
+  "w": [
+   1.0,
+   1.0,
+   1.0
+  ],
+  "alpha": 1.0,
+  "beta": 1.0,
+  "charvote": true
+ },
+ "note": "CPPP specialist vote: v2 + A(10ep/3e-4) + B(12ep/2e-4), all fine-tuned from rescrnn_v10 on 60k captchas. Equal weights beat DE-tuned weights on the final halves; rotated final-half 96.5% vs 95.8% best single."
+}

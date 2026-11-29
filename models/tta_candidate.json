@@ -1,0 +1,51 @@
+{
+ "voters": [
+  "crnn_v3__orig",
+  "crnn_v3__shrink",
+  "crnn_v3__contrast",
+  "crnn_v3__shift",
+  "crnn_v3__smooth",
+  "parseq_v5__orig",
+  "parseq_v5__shrink",
+  "parseq_v5__contrast",
+  "parseq_v5__shift",
+  "parseq_v5__smooth",
+  "rescrnn_v10__orig",
+  "rescrnn_v10__shrink",
+  "rescrnn_v10__contrast",
+  "rescrnn_v10__shift",
+  "rescrnn_v10__smooth",
+  "rescrnn_v6__orig",
+  "rescrnn_v6__shrink",
+  "rescrnn_v6__contrast",
+  "rescrnn_v6__shift",
+  "rescrnn_v6__smooth"
+ ],
+ "params": {
+  "w": [
+   0.019731424840030622,
+   0.0,
+   1.0,
+   0.38014304906674307,
+   0.26879107422533655,
+   0.0,
+   1.0,
+   0.9612737696434042,
+   0.0,
+   0.18218770049540287,
+   0.830432192506588,
+   0.0,
+   1.0,
+   1.0,
+   0.0,
+   0.4008939069051915,
+   0.040251715023752244,
+   0.0,
+   0.2568412801084953,
+   0.18593550905925801
+  ],
+  "alpha": 0.439048882871031,
+  "beta": 3.0,
+  "charvote": false
+ }
+}

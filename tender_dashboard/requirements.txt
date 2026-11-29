@@ -1,0 +1,16 @@
+fastapi>=0.110.0
+uvicorn>=0.28.0
+requests>=2.31.0
+# TLS-fingerprinting client: defeats Akamai/Cloudflare bot walls (DPIIT/MSME/FIEO), works serverless
+curl_cffi>=0.11.0
+openpyxl>=3.1.2
+# PDF text extraction for document enrichment (pure python, serverless-safe)
+pypdf>=5.0.0
+python-multipart>=0.0.9
+croniter>=2.0.0
+pywebpush>=2.0.0
+win11toast>=0.35; sys_platform == "win32"
+# inline captcha solver for serverless (bundled int8 model in models_quant/)
+onnxruntime>=1.17; platform_system == "Linux"
+# only needed to regenerate the app icons (python generate_pwa_assets.py)
+Pillow>=10.0.0

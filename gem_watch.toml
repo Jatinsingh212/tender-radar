@@ -1,0 +1,35 @@
+# GeM bid & news watcher settings. Edit, save, and restart gem_watch.py.
+
+# How often to check, in minutes. GeM itself says new bids take up to 15 min to appear.
+interval_minutes = 15
+
+[gem]
+# A bid is matched if its item name / department contains any of these (case-insensitive,
+# GeM full-text search). Put the products/services you supply here.
+keywords = ["printer", "toner cartridge", "laptop"]
+
+# Skip bids whose item name contains any of these.
+exclude = ["amc", "repair"]
+
+# Only these departments/ministries (substring match). Empty = all.
+departments = []
+
+# How many result pages (10 bids each, newest first) to scan per keyword per check.
+pages_per_keyword = 3
+
+# Remind me when a matched bid is this many hours from closing.
+closing_reminders_hours = [24, 3]
+
+[news]
+# Google News searches. Leave empty to disable.
+queries = ["GeM portal", "Government e-Marketplace tender"]
+language = "en-IN"   # hl
+country = "IN"       # gl
+
+[notify]
+desktop = true
+
+# Telegram (optional): create a bot with @BotFather, send it a message, then get your
+# chat id from https://api.telegram.org/bot<TOKEN>/getUpdates
+telegram_bot_token = ""
+telegram_chat_id = ""

@@ -1,0 +1,21 @@
+{
+ "members": [
+  "models/crnn_v3.onnx",
+  "models/rescrnn_v10.onnx",
+  "models/rescrnn_v11.onnx",
+  "models/rescrnn_cppp.onnx"
+ ],
+ "params": {
+  "w": [
+   0.715,
+   0.694,
+   0.816,
+   0.7416666666666666
+  ],
+  "alpha": 0.8279475937027418,
+  "beta": 2.9813814108670096,
+  "charvote": true
+ },
+ "final_macro_accuracy": 0.9055082687009931,
+ "note": "lean 3-model ensemble (no PARSeq), ONNX members; chosen by differential evolution with 5 candidates; + rescrnn_cppp fine-tuned on CPPP-style data."
+}

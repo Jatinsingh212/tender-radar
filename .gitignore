@@ -1,0 +1,54 @@
+# Tender Radar - local repository ignore rules (plan Phase 0). Root folders are anchored with a leading "/".
+
+# --- credentials: never commit (see TENDER_RADAR_ENGINEERING_MEMORY.md section 5) ---
+.env
+.env.*
+*.token
+*_token
+.vercel_deploy_token
+*.pem
+kaggle.json
+gem_session.json
+.claude/settings.local.json
+# config.toml holds push_key until the manager-approved move (plan 9.3). config.example.toml is the redacted copy.
+/tender_dashboard/config.toml
+config.local.toml
+
+# --- databases, backups, document store ---
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+/backups/
+/doc_store/
+
+# --- large data, model weights and archives: integrity is tracked in engineering/asset_manifest.sha256 ---
+/data/
+/kaggle/
+/kaggle_out_*/
+/kaggle_output_*/
+/models/*
+!/models/*.json
+/feedback/
+*.zip
+*.pt
+*.pth
+*.ckpt
+
+# --- logs, caches, environments, build output ---
+*.log
+*.err
+__pycache__/
+*.pyc
+.pytest_cache/
+/.venv/
+node_modules/
+.vercel/
+.wrangler/
+/tender_dashboard/cloudflare/dist/
+/tender_dashboard/inbox/
+
+# --- raw portal captures that carry session tokens (scrubbed copies live in tests/fixtures/) ---
+/tender_dashboard/stategep_*.html
+/tender_dashboard/manual_result.html
+/tender_dashboard/answer.txt
