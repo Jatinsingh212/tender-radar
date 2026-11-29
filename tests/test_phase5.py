@@ -211,7 +211,7 @@ def test_push_accepts_stale(client, monkeypatch):
 # ------------------------------------------------------------------ alerts (D17, item 8)
 def test_alerts_skip_overseas_and_sales(tmp_db, monkeypatch):
     sent = []
-    monkeypatch.setattr(T, "_notify_chunks", lambda cfg, title, lines, con: sent.extend(lines))
+    monkeypatch.setattr(T, "_notify_chunks", lambda cfg, title, lines, con, **k: sent.extend(lines) or len(lines))
     con = T.db()
     soon = L.today_ist()
     T.upsert(con, _item("in", deadline=soon))

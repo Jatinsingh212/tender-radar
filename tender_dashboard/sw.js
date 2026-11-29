@@ -107,12 +107,18 @@ self.addEventListener('push', (event) => {
 // Notification click: focus window or open URL
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl = (event.notification.data && event.notification.data.url) || '/';
+  // the alert's link (/#opp=<id> or /#inbox, FE-17), made absolute on this site only
+  let targetUrl = new URL('/', self.location.origin).href;
+  try {
+    const u = new URL((event.notification.data && event.notification.data.url) || '/', self.location.origin);
+    if (u.origin === self.location.origin) targetUrl = u.href;
+  } catch (e) {}
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+      // reuse an open app window: show it and move it to the alert's link (the page opens the tender)
       for (const client of clientList) {
-        if (client.url === targetUrl && 'focus' in client) {
-          return client.focus();
+        if (new URL(client.url).origin === self.location.origin && 'focus' in client) {
+          return client.focus().then((c) => (c && 'navigate' in c ? c.navigate(targetUrl) : c)).catch(() => client);
         }
       }
       if (clients.openWindow) {

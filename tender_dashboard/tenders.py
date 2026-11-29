@@ -1649,7 +1649,7 @@ def send_push(con, title, body, url="/", device=None):
     return [("push", not failed, f"{sent} sent, {len(failed)} failed: {', '.join(failed[:3])}" if failed else "")]
 
 
-def notify(cfg, title, body, con=None, desktop=None, telegram=None, push=None):
+def notify(cfg, title, body, con=None, desktop=None, telegram=None, push=None, url="/"):
     """Send desktop, Telegram and phone push notifications and log the outcome. Returns [(channel, ok, error)].
 
     Every alert is always written to the in-app inbox (channel "app") so the notification is never lost when
@@ -1678,11 +1678,11 @@ def notify(cfg, title, body, con=None, desktop=None, telegram=None, push=None):
     own = con is None
     con = con or db()
     if VAPID_PRIVATE and (push is None or push):
-        results += send_push(con, title, body)
+        results += send_push(con, title, body, url=url)
     try:
         for ch, ok, err in results:
             con.execute("INSERT INTO notify_log (at, channel, title, body, ok) VALUES (?, ?, ?, ?, ?)",
-                        (time.time(), ch, title, (body if ok else f"{body}\n[failed: {err}]")[:500], 1 if ok else 0))
+                        (time.time(), ch, title, (body if ok else f"{body}\n[failed: {err}]")[:8000], 1 if ok else 0))
         con.commit()
     finally:
         if own:
@@ -1690,21 +1690,38 @@ def notify(cfg, title, body, con=None, desktop=None, telegram=None, push=None):
     return results
 
 
-def _notify_chunks(cfg, title, lines, con, size=20, max_lines=80):
-    """Send a digest in readable chunks instead of silently dropping everything after the first ten rows."""
+PUSH_BODY_LIMIT = 1400  # send_push cuts a body at 1,500 characters; Telegram allows 4,096
+
+
+def _notify_chunks(cfg, title, lines, con, size=20, max_lines=80, ids=None):
+    """Send a digest in readable chunks; returns how many lines were delivered.
+
+    Today's rule shows the first max_lines lines and says how many more there are. With [notify] deliver_all on
+    (plan Phase 6 item 4, after the manager's sign-off) every line is delivered, in chunks of at most `size` lines
+    and PUSH_BODY_LIMIT characters, so nothing is cut. A tap on the phone alert opens the tender when the digest has
+    one, else the alerts inbox (FE-17)."""
     lines = [ln for ln in lines if ln]
     if not lines:
         return 0
+    deliver_all = bool((cfg.get("notify", {}) or {}).get("deliver_all", False))
     total = len(lines)
-    shown = lines[:max_lines]
-    chunks = [shown[i:i + size] for i in range(0, len(shown), size)]
+    shown = lines if deliver_all else lines[:max_lines]
+    chunks, cur = [], []
+    for ln in shown:
+        if cur and (len(cur) >= size or (deliver_all and len("\n".join(cur + [ln])) > PUSH_BODY_LIMIT)):
+            chunks.append(cur)
+            cur = []
+        cur.append(ln)
+    if cur:
+        chunks.append(cur)
+    url = f"/#opp={urllib.parse.quote(ids[0], safe='')}" if ids and len(ids) == 1 else "/#inbox"
     for i, chunk in enumerate(chunks):
         suffix = f" ({i + 1}/{len(chunks)})" if len(chunks) > 1 else ""
         tail = ""
         if i == len(chunks) - 1 and total > len(shown):
             tail = f"\n...and {total - len(shown)} more - open Tender Radar for the full list."
-        notify(cfg, title + suffix, "\n".join(chunk) + tail, con=con)
-    return total
+        notify(cfg, title + suffix, "\n".join(chunk) + tail, con=con, url=url)
+    return len(shown)
 
 
 def alert_worthy(cfg, row):
@@ -1719,50 +1736,150 @@ def alert_worthy(cfg, row):
     return not lifecycle.is_overseas(r.get("source") or "", r.get("location") or "", text)
 
 
+# ---------------------------------------------------------------- alert policies (plan Phase 6)
+# Who gets alerted. The default stays P1 (today's rule); switching needs the manager's sign-off after the preview and
+# a week of shadow comparison (decision D9). Definitions as in engineering/baseline-2026-11-28/notes/changes.md (d).
+POLICIES = ("P1", "P2", "P3", "P4", "P5")
+POLICY_TEXT = {
+    "P1": "every open tender",
+    "P2": "tenders scoring {min} or more",
+    "P3": "tenders scoring {min} or more without a works or goods word",
+    "P4": "tenders scoring {min} or more without a works or goods word, unless clearly consultancy",
+    "P5": "as P4, plus World Bank consultancy (CS) and UNDP RFP notices that are not for goods",
+}
+GOODS_NEGATIVE = ["supply of", "supply and installation", "procurement of goods", "hardware", "printing", "books"]
+P5_KINDS = {"CS", "RFP - Request for proposal"}
+ALERT_COLUMNS = "id,title,deadline,relevance,alerted_deadline,source,location,scope,authority,kind,first_seen"
+
+
+def policy_eligible(row, policy, min_rel=25):
+    """Whether a tender passes an alert policy (P1..P5). Text is title + scope + authority, as scored."""
+    if policy == "P1":
+        return True
+    r = dict(row)
+    p2 = int(r.get("relevance") or 0) >= int(min_rel)
+    if policy == "P2":
+        return p2
+    text = scored_text(r.get("title"), r.get("scope"), r.get("authority")).lower()
+    neg = _has(text, NEGATIVE)
+    if policy == "P3":
+        return p2 and not neg
+    p4 = p2 and (not neg or _has(text, STRONG_CONSULTING))
+    if policy == "P4":
+        return p4
+    return p4 or ((r.get("kind") or "") in P5_KINDS and not _has(text, GOODS_NEGATIVE))
+
+
+def alert_policy(cfg, what="reminders"):
+    """(policy, min_relevance) in force for "new" bids or "reminders". [notify] policy (default P1). With P1 the
+    legacy switches still apply: [notify] include_all = false (new bids) or [notify.deadlines] include_all = false
+    (reminders) means P2."""
+    n = (cfg or {}).get("notify", {}) or {}
+    d = n.get("deadlines", {}) or {}
+    min_rel = int(d.get("min_relevance", 25))
+    policy = str(n.get("policy", "P1")).strip().upper()
+    if policy not in POLICIES:
+        policy = "P1"
+    if policy == "P1" and not bool((n if what == "new" else d).get("include_all", True)):
+        policy = "P2"
+    return policy, min_rel
+
+
+def policy_text(cfg, what="reminders"):
+    policy, min_rel = alert_policy(cfg, what)
+    return POLICY_TEXT[policy].format(min=min_rel)
+
+
+def select_new_bids(con, cfg, new_ids, policy=None):
+    """The new tenders a new-bid digest includes: open, alert-worthy (alert_worthy) and passing the policy; closing
+    soonest first. Shared by refresh(), the preview and the shadow log (plan Phase 6 item 1)."""
+    if not new_ids:
+        return []
+    pol, min_rel = alert_policy(cfg, "new")
+    pol = policy or pol
+    rows = con.execute(f"SELECT {ALERT_COLUMNS} FROM opp WHERE id IN ({','.join('?' * len(new_ids))}) "
+                       "AND status='open' ORDER BY (deadline=''), deadline, relevance DESC", list(new_ids)).fetchall()
+    return [r for r in rows if alert_worthy(cfg, r) and policy_eligible(r, pol, min_rel)]
+
+
+def select_deadline_due(con, cfg, today=None, policy=None, honour_alerted=True):
+    """[(days left, row, bucket)] for the deadline-reminder digest: open, alert-worthy, passing the policy, inside a
+    days_before bucket and (honour_alerted) not yet reminded at that bucket. Shared by check_deadlines(), the preview
+    and the shadow log (plan Phase 6 item 1)."""
+    dcfg = (cfg or {}).get("notify", {}).get("deadlines", {}) or {}
+    buckets = sorted(int(x) for x in dcfg.get("days_before", [7, 3, 1])) or [3]
+    pol, min_rel = alert_policy(cfg)
+    pol = policy or pol
+    day = date.fromisoformat(today or today_ist())
+    due = []
+    for row in con.execute(f"SELECT {ALERT_COLUMNS} FROM opp WHERE status='open' AND deadline!=''").fetchall():
+        if not alert_worthy(cfg, row) or not policy_eligible(row, pol, min_rel):
+            continue
+        try:
+            left = (datetime.strptime(row["deadline"], "%Y-%m-%d").date() - day).days
+        except ValueError:
+            continue
+        bucket = next((b for b in buckets if 0 <= left <= b), None)
+        if bucket is None:
+            continue
+        if honour_alerted and row["alerted_deadline"] and bucket >= row["alerted_deadline"]:
+            continue
+        due.append((left, dict(row), bucket))
+    due.sort(key=lambda x: (x[0], -int(x[1]["relevance"] or 0)))
+    return due
+
+
+def reminder_line(left, r):
+    return f"{'TODAY' if left == 0 else str(left) + 'd'} | {r['deadline']} | {r['title'][:95]} ({r['relevance']})"
+
+
+def new_bid_line(r):
+    return f"{r['deadline'] or 'no date'} | {r['source']} | {r['title'][:95]} ({r['relevance']})"
+
+
 def check_deadlines(cfg, con=None):
     """One reminder per threshold in [notify.deadlines] days_before (e.g. 7, 3 and 1 days out), sent as a digest.
 
     alerted_deadline stores the smallest threshold already reminded (0 = none) and resets when the deadline changes.
     Missed days are caught up: a tender 2 days out that was never reminded still gets the 3-day reminder.
-    By default every open tender is included (not only relevance>=25); set include_all=false to filter."""
+    Who is included follows the alert policy (alert_policy; P1 by default: every open tender). With [notify]
+    deliver_all on, every line is delivered and only delivered tenders count as reminded (plan Phase 6 item 4,
+    off until the manager signs off: today the digest shows 80 lines and the rest count as reminded, CHG-1)."""
     dcfg = cfg.get("notify", {}).get("deadlines", {})
     if not dcfg.get("enabled", True):
         return 0
-    buckets = sorted(int(d) for d in dcfg.get("days_before", [7, 3, 1])) or [3]
-    min_rel = int(dcfg.get("min_relevance", 25))
-    include_all = bool(dcfg.get("include_all", True))
     own = con is None
     con = con or db()
     try:
-        today = date.fromisoformat(today_ist())
-        due = []
-        sql = ("SELECT id,title,deadline,relevance,alerted_deadline,source,location,scope,authority,kind FROM opp "
-               "WHERE status='open' AND deadline!=''" + ("" if include_all else " AND relevance>=?"))
-        params = () if include_all else (min_rel,)
-        for row in con.execute(sql, params).fetchall():
-            if not alert_worthy(cfg, row):
-                continue
-            try:
-                left = (datetime.strptime(row["deadline"], "%Y-%m-%d").date() - today).days
-            except ValueError:
-                continue
-            bucket = next((b for b in buckets if 0 <= left <= b), None)
-            if bucket is not None and (not row["alerted_deadline"] or bucket < row["alerted_deadline"]):
-                due.append((left, dict(row), bucket))
+        due = select_deadline_due(con, cfg)
         if not due:
             return 0
-        due.sort(key=lambda x: (x[0], -x[1]["relevance"]))
-        lines = [f"{'TODAY' if left == 0 else str(left) + 'd'} | {r['deadline']} | "
-                 f"{r['title'][:95]} ({r['relevance']})" for left, r, _ in due]
         urgent = any(left <= 1 for left, _, _ in due)
-        _notify_chunks(cfg, f"{'URGENT: ' if urgent else ''}{len(due)} tender deadline(s) approaching",
-                       lines, con)
-        con.executemany("UPDATE opp SET alerted_deadline=? WHERE id=?", [(b, r["id"]) for _, r, b in due])
+        shown = _notify_chunks(cfg, f"{'URGENT: ' if urgent else ''}{len(due)} tender deadline(s) approaching",
+                               [reminder_line(left, r) for left, r, _ in due], con, ids=[r["id"] for _, r, _ in due])
+        marked = due[:shown] if (cfg.get("notify", {}) or {}).get("deliver_all", False) else due
+        con.executemany("UPDATE opp SET alerted_deadline=? WHERE id=?", [(b, r["id"]) for _, r, b in marked])
         con.commit()
         return len(due)
     finally:
         if own:
             con.close()
+
+
+def record_shadow(con, cfg, new_ids, keep=60):
+    """Before this run's alerts are sent: how many lines every policy would send (meta "notify_shadow", the last
+    `keep` runs), for the week of side-by-side comparison before a policy switch (decision D9). Nothing is sent."""
+    entry = {"at": time.time(), "policy": {"new": alert_policy(cfg, "new")[0], "reminders": alert_policy(cfg)[0]},
+             "new": {p: len(select_new_bids(con, cfg, new_ids, p)) for p in POLICIES},
+             "reminders": {p: len(select_deadline_due(con, cfg, policy=p)) for p in POLICIES}}
+    row = con.execute("SELECT v FROM meta WHERE k='notify_shadow'").fetchone()
+    try:
+        hist = json.loads(row["v"]) if row else []
+    except ValueError:
+        hist = []
+    hist = (hist if isinstance(hist, list) else [])[-(keep - 1):] + [entry]
+    con.execute("INSERT OR REPLACE INTO meta VALUES ('notify_shadow', ?)", (json.dumps(hist),))
+    return entry
 
 
 def _doc_section(text, starts, stops=(), maxlen=700):
@@ -2180,6 +2297,14 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
     # sources like UNIDO/ITC/ADB never run serverless, so without this they go stale)
     import tls
     tls.configure(cfg)
+    # [notify] reminders_first (plan Phase 6 item 6, after the manager's sign-off): deadline reminders go out before
+    # the portals are read, so a long or timed-out run cannot delay or drop them
+    reminders_first = bool((cfg.get("notify", {}) or {}).get("reminders_first", False))
+    if reminders_first:
+        try:
+            check_deadlines(cfg, con)
+        except Exception as e:
+            errors.append(f"Notifications: {type(e).__name__}: {e}"[:200])
     automation = captcha_automation(cfg)
     rotation = load_rotation(con)
     cursors = {group: {"start": rotation.get(group, 0)} for group in ROTATION_GROUPS.values()}
@@ -2306,23 +2431,19 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
         except Exception as e:
             errors.append(f"Health push to live: {type(e).__name__}: {e}"[:200])
     try:
+        record_shadow(con, cfg, new_ids if notify_new else [])  # what every policy would send (decision D9)
+        con.commit()
+    except Exception as e:
+        errors.append(f"Alert shadow log: {type(e).__name__}: {e}"[:200])
+    try:
         if notify_new and new_ids:
-            dcfg = cfg.get("notify", {}).get("deadlines", {})
-            min_rel = int(dcfg.get("min_relevance", 25))
-            include_all = bool(cfg.get("notify", {}).get("include_all", True))
-            placeholders = ','.join('?' * len(new_ids))
-            # Every new open bid, closing soon first so the digest leads with what matters
-            sql = (f"SELECT id,title,deadline,relevance,source,first_seen,location,scope,authority,kind FROM opp "
-                   f"WHERE id IN ({placeholders}) "
-                   "AND status='open'" + ("" if include_all else " AND relevance>=?") +
-                   " ORDER BY (deadline=''), deadline, relevance DESC")
-            params = list(new_ids) + ([] if include_all else [min_rel])
-            latest = [h for h in con.execute(sql, params).fetchall() if alert_worthy(cfg, h)]
+            # every new bid the alert policy lets through, closing soonest first
+            latest = select_new_bids(con, cfg, new_ids)
             if latest:
-                lines = [f"{h['deadline'] or 'no date'} | {h['source']} | {h['title'][:95]} ({h['relevance']})"
-                         for h in latest]
-                _notify_chunks(cfg, f"Tender Radar: {len(latest)} new bid{'s' if len(latest) != 1 else ''}", lines, con)
-        check_deadlines(cfg, con)
+                _notify_chunks(cfg, f"Tender Radar: {len(latest)} new bid{'s' if len(latest) != 1 else ''}",
+                               [new_bid_line(h) for h in latest], con, ids=[h["id"] for h in latest])
+        if not reminders_first:
+            check_deadlines(cfg, con)
     except Exception as e:
         errors.append(f"Notifications: {type(e).__name__}: {e}")
     con.execute("INSERT OR REPLACE INTO meta VALUES ('last_refresh', ?)",
@@ -2333,93 +2454,55 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
     return summary, errors
 
 
-def notify_preview(cfg, con=None):
-    """Preview which notifications would be sent, without actually sending.
+def notify_preview(cfg, con=None, today=None, compare="P5", fresh=False):
+    """What the alerts would contain under every policy, without sending anything (plan Phase 6 items 1 and 3).
 
-    Returns a dict with current-config and relevance-filtered counts and samples.
-    Used to evaluate notification relevance before changing production settings.
-    """
+    Reminders: the digest the next refresh would send on `today` (India date by default), honouring what was already
+    reminded unless fresh. New bids: the last refresh's new tenders. compare: the policy whose lines are listed
+    against the one in force (what it would drop and add). shadow: the per-run counts of the last runs."""
     own = con is None
     con = con or db()
     try:
-        dcfg = cfg.get("notify", {})
-        deadlines_cfg = dcfg.get("deadlines", {})
-        min_rel = int(deadlines_cfg.get("min_relevance", 25))
-        include_all = bool(dcfg.get("include_all", True))
-
-        # New bid notifications (from the most recent refresh)
-        meta = con.execute("SELECT v FROM meta WHERE k='last_refresh'").fetchone()
-        new_ids = []
-        if meta:
-            try:
-                mv = json.loads(meta["v"])
-                new_ids = mv.get("summary", {}).get("new_ids", [])
-            except Exception:
-                pass
-
-        # Count what would be notified under current config
-        if include_all:
-            sql_cur = "SELECT id,title,deadline,relevance,source FROM opp WHERE status='open' AND id IN (%s)" % ",".join("?" * len(new_ids)) if new_ids else "SELECT id,title,deadline,relevance,source FROM opp WHERE 1=0"
-            params_cur = list(new_ids) if new_ids else []
-        else:
-            sql_cur = "SELECT id,title,deadline,relevance,source FROM opp WHERE status='open' AND relevance>=? AND id IN (%s)" % ",".join("?" * len(new_ids)) if new_ids else "SELECT id,title,deadline,relevance,source FROM opp WHERE 1=0"
-            params_cur = [min_rel] + list(new_ids) if new_ids else [min_rel]
-
-        cur_rows = con.execute(sql_cur, params_cur).fetchall() if new_ids or min_rel else []
-        cur_count = len(cur_rows)
-
-        # Count what would be notified under relevance-filtered config
-        sql_filt = "SELECT id,title,deadline,relevance,source FROM opp WHERE status='open' AND relevance>=? AND id IN (%s)" % ",".join("?" * len(new_ids)) if new_ids else "SELECT id,title,deadline,relevance,source FROM opp WHERE 1=0"
-        params_filt = [min_rel] + list(new_ids) if new_ids else [min_rel]
-        filt_rows = con.execute(sql_filt, params_filt).fetchall() if new_ids else []
-        filt_count = len(filt_rows)
-
-        # Deadline reminders
-        today = date.fromisoformat(today_ist())
-        buckets = sorted(int(d) for d in deadlines_cfg.get("days_before", [7, 3, 1])) or [3]
-        deadline_cur = con.execute(
-            "SELECT id,title,deadline,relevance FROM opp WHERE status='open' AND deadline!=''"
-        ).fetchall()
-        deadline_filt = con.execute(
-            "SELECT id,title,deadline,relevance FROM opp WHERE status='open' AND deadline!='' AND relevance>=?",
-            (min_rel,)
-        ).fetchall()
-
-        def count_due(rows):
-            due = 0
-            for r in rows:
-                try:
-                    left = (datetime.strptime(r["deadline"], "%Y-%m-%d").date() - today).days
-                except ValueError:
-                    continue
-                if any(0 <= left <= b for b in buckets):
-                    due += 1
-            return due
-
-        deadline_cur_count = count_due(deadline_cur)
-        deadline_filt_count = count_due(deadline_filt)
-
+        row = con.execute("SELECT v FROM meta WHERE k='last_refresh'").fetchone()
+        try:
+            last = json.loads(row["v"]) if row else {}
+        except ValueError:
+            last = {}
+        new_ids = (last.get("summary") or {}).get("new_ids") or []
+        cur_new, min_rel = alert_policy(cfg, "new")
+        cur_rem, _ = alert_policy(cfg)
+        compare = compare if compare in POLICIES else "P5"
+        due_by, new_by, policies = {}, {}, {}
+        for p in POLICIES:
+            due_by[p] = select_deadline_due(con, cfg, today=today, policy=p, honour_alerted=not fresh)
+            new_by[p] = select_new_bids(con, cfg, new_ids, p)
+            buckets = {}
+            for _, _, b in due_by[p]:
+                buckets[str(b)] = buckets.get(str(b), 0) + 1
+            policies[p] = {"text": POLICY_TEXT[p].format(min=min_rel), "reminders": len(due_by[p]),
+                           "by_bucket": buckets, "new_bids": len(new_by[p])}
+        rem_ids = {p: {r["id"] for _, r, _ in due_by[p]} for p in (cur_rem, compare)}
+        new_ids_by = {p: {r["id"] for r in new_by[p]} for p in (cur_new, compare)}
+        hist = con.execute("SELECT v FROM meta WHERE k='notify_shadow'").fetchone()
+        try:
+            shadow = json.loads(hist["v"])[-14:] if hist else []
+        except ValueError:
+            shadow = []
         return {
-            "current_config": {
-                "include_all": include_all,
-                "min_relevance": min_rel,
-                "new_bid_notifications": cur_count,
-                "deadline_reminders": deadline_cur_count,
-                "new_bid_samples": [dict(r) for r in cur_rows[:10]],
+            "today": today or today_ist(), "min_relevance": min_rel, "honours_already_reminded": not fresh,
+            "policy": {"new": cur_new, "reminders": cur_rem},
+            "rule": {"new": policy_text(cfg, "new"), "reminders": policy_text(cfg)},
+            "deliver_all": bool((cfg.get("notify", {}) or {}).get("deliver_all", False)), "max_lines": 80,
+            "new_bids_from": last.get("at"), "policies": policies,
+            "compare": {
+                "policy": compare, "reminders_against": cur_rem, "new_against": cur_new,
+                "reminders_dropped": [reminder_line(l, r) for l, r, _ in due_by[cur_rem] if r["id"] not in rem_ids[compare]][:50],
+                "reminders_added": [reminder_line(l, r) for l, r, _ in due_by[compare] if r["id"] not in rem_ids[cur_rem]][:50],
+                "reminders_kept": [reminder_line(l, r) for l, r, _ in due_by[compare] if r["id"] in rem_ids[cur_rem]][:50],
+                "new_dropped": [new_bid_line(r) for r in new_by[cur_new] if r["id"] not in new_ids_by[compare]][:50],
+                "new_added": [new_bid_line(r) for r in new_by[compare] if r["id"] not in new_ids_by[cur_new]][:50],
             },
-            "relevance_filtered": {
-                "include_all": False,
-                "min_relevance": min_rel,
-                "new_bid_notifications": filt_count,
-                "deadline_reminders": deadline_filt_count,
-                "new_bid_samples": [dict(r) for r in filt_rows[:10]],
-            },
-            "recommendation": (
-                "Set include_all=false to filter notifications by relevance (>=%d). "
-                "This would reduce new-bid notifications from %d to %d "
-                "and deadline reminders from %d to %d."
-                % (min_rel, cur_count, filt_count, deadline_cur_count, deadline_filt_count)
-            ),
+            "shadow": shadow,
         }
     finally:
         if own:

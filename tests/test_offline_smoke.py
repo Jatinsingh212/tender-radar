@@ -174,20 +174,21 @@ def test_notify_preview_counts(tmp_db):
     con.commit()
     res = T.notify_preview({"notify": {"include_all": True, "deadlines": {"min_relevance": 25, "days_before": [7, 3, 1]}}}, con)
     con.close()
-    assert res["current_config"]["new_bid_notifications"] == 2
-    assert res["relevance_filtered"]["new_bid_notifications"] == 1
-    assert res["current_config"]["deadline_reminders"] == 2 and res["relevance_filtered"]["deadline_reminders"] == 1
+    assert res["policy"] == {"new": "P1", "reminders": "P1"}
+    assert res["policies"]["P1"]["new_bids"] == 2 and res["policies"]["P2"]["new_bids"] == 1
+    assert res["policies"]["P1"]["reminders"] == 2 and res["policies"]["P2"]["reminders"] == 1
+    assert res["compare"]["policy"] == "P5" and any("gel pens" in ln for ln in res["compare"]["reminders_dropped"])
 
 
-@pytest.mark.xfail(strict=True, reason="TD-7/CHG-10: include_all=false and no new_ids binds 1 parameter to 'WHERE 1=0' (tenders.py:1631-1634)")
 def test_notify_preview_filtered_config_without_new_ids(tmp_db):
+    """TD-7/CHG-10 (fixed in Phase 6): include_all=false with no new tenders used to crash the preview."""
     import tenders as T
     con = T.db()
     try:
         res = T.notify_preview({"notify": {"include_all": False, "deadlines": {"min_relevance": 25}}}, con)
     finally:
         con.close()
-    assert res["current_config"]["new_bid_notifications"] == 0
+    assert res["policy"]["new"] == "P2" and res["policies"]["P1"]["new_bids"] == 0
 
 
 # ------------------------------------------------------------------ app through the in-process ASGI client

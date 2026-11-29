@@ -626,7 +626,9 @@ def data():
                          "desktop_enabled": bool(CFG.get("notify", {}).get("desktop", True)),
                          "push": bool(T.VAPID_PUBLIC and T.VAPID_PRIVATE), "push_devices": push_devices},
             "deadline_days": CFG.get("notify", {}).get("deadlines", {}).get("days_before", [7, 3, 1]),
-            "serverless": T.SERVERLESS, "auth_required": AUTH_ON, "health": health}
+            "serverless": T.SERVERLESS, "auth_required": AUTH_ON, "health": health,
+            "notify_rule": {"new": T.policy_text(CFG, "new"), "reminders": T.policy_text(CFG),
+                            "policy": T.alert_policy(CFG)[0]}}
 
 
 def _health_block(con):
@@ -917,15 +919,32 @@ def get_notify_log():
         return {"log": [dict(r) for r in con.execute("SELECT * FROM notify_log ORDER BY at DESC LIMIT 50")]}
 
 @app.get("/api/notify/preview", dependencies=[Depends(require_token)])
-def notify_preview_endpoint():
-    """Preview which notifications would be sent, without actually sending.
-    
-    Shows current-config vs relevance-filtered counts and samples,
-    so the operator can evaluate notification relevance before
-    changing production settings.
-    """
+def notify_preview_endpoint(today: str = "", compare: str = "P5", fresh: bool = False):
+    """What alerts would contain under every policy (P1-P5), without sending anything (plan Phase 6 items 1 and 3):
+    the next reminder digest on `today` (India date by default; fresh=1 ignores what was already reminded), the last
+    refresh's new bids, the lines `compare` would drop or add against the policy in force, and the shadow counts of
+    the last runs."""
+    if today and not dates.is_iso(today):
+        raise HTTPException(400, "today must be a date (YYYY-MM-DD)")
     with closing(T.db()) as con:
-        return T.notify_preview(CFG, con)
+        return T.notify_preview(CFG, con, today=today or None, compare=compare.upper(), fresh=fresh)
+
+
+@app.get("/api/notify/channels", dependencies=[Depends(require_token)])
+def notify_channels():
+    """Which alert channels this server can use: yes or no per channel, never a token or a chat id (plan Phase 6
+    item 5, decision D10). The cloud is the single sender of phone alerts."""
+    tg_token, tg_chat = T.telegram_settings(CFG)
+    try:
+        import win11toast  # noqa: F401
+        desktop = not T.SERVERLESS and bool(CFG.get("notify", {}).get("desktop", True))
+    except ImportError:
+        desktop = False
+    with closing(T.db()) as con:
+        devices = con.execute("SELECT COUNT(*) FROM push_sub").fetchone()[0]
+    return {"server": "cloud" if T.SERVERLESS else "pc", "telegram": bool(tg_token and tg_chat), "desktop": desktop,
+            "push": bool(T.VAPID_PUBLIC and T.VAPID_PRIVATE), "push_devices": devices,
+            "policy": {"new": T.alert_policy(CFG, "new")[0], "reminders": T.alert_policy(CFG)[0]}}
 
 
 

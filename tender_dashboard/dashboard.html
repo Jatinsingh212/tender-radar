@@ -1143,6 +1143,11 @@ details.more > summary::-webkit-details-marker { display: none; }
               <div style="overflow-x:auto"><table class="simple" id="sourceTable"></table></div>
             </div>
             <div class="panel">
+              <div class="panel-head"><h3>Alert preview</h3><button class="btn sm" data-action="alert-preview">Preview</button></div>
+              <p class="desc">Who would be alerted under each rule, from the data on this server. Nothing is sent from here. The rule in force changes only in <span class="mono">config.toml</span> <span class="mono">[notify] policy</span>, after the manager's sign-off.</p>
+              <div id="alertPreview"></div>
+            </div>
+            <div class="panel">
               <div class="panel-head"><h3>Source health</h3><button class="btn sm" data-action="health-all" id="healthAllBtn" hidden>Show all</button></div>
               <p class="desc" id="healthSummary">Loading…</p>
               <div style="overflow-x:auto"><table class="simple" id="healthTable"></table></div>
@@ -1470,9 +1475,11 @@ function dueHTML(o) { const d = dueInfo(o); return `<span class="due ${d.cls}" t
 /* ── data & render ─────────────────────────────────────── */
 async function loadData() {
   try {
+    const first = !S.data;
     S.data = await api('/api/data');
     $('offlineBanner').hidden = true;
     render();
+    if (first && /^#(opp=|inbox$)/.test(location.hash)) routeHash();
     maybeShowPushBanner();
     preparePush();
     if (S.data.progress?.running) startPolling();
@@ -1820,7 +1827,7 @@ function renderAutomation() {
       <div class="small muted" id="pushText">${!ch.push ? 'Not set up on the server' : pd.length ? `On for ${pd.length} device${pd.length > 1 ? 's' : ''}: ${esc(pd.map(x => x.device).join(', '))}` : 'Off — turn it on for each phone or computer'}</div></div>
       ${ch.push ? '<button class="btn sm" id="pushBtn" data-action="push-on">Turn on here</button>' : ''}</div>
     <div class="channel"><span class="status-dot ${ch.desktop && ch.desktop_enabled ? '' : 'off'}"></span><div><b>Desktop</b><div class="small muted">${ch.desktop ? (ch.desktop_enabled ? 'On' : 'Off in config.toml') : d.serverless ? 'Not available in the cloud version' : 'Needs: pip install win11toast'}</div></div></div>
-    <div class="channel"><span data-icon="clock" data-cls="sm"></span><div class="small muted">Deadline reminders ${esc((d.deadline_days || []).join(', '))} days before, for matches scoring ${REL_MIN}+.</div></div>`;
+    <div class="channel"><span data-icon="clock" data-cls="sm"></span><div class="small muted">Deadline reminders ${esc((d.deadline_days || []).join(', '))} days before, for ${esc((d.notify_rule || {}).reminders || 'every open tender')}. New-bid alerts: ${esc((d.notify_rule || {}).new || 'every open tender')}.</div></div>`;
   paintIcons($('channelStatus'));
   refreshPushButton();
   const log = d.notifications || [];
@@ -2193,6 +2200,21 @@ const ACTIONS = {
     if (item.link && !/^https?:\/\//i.test(item.link)) return toast('The link must start with http:// or https://');
     try { await api('/api/opp', { method: 'POST', json: item }); ['addTitle', 'addAuthority', 'addDeadline', 'addLink', 'addRef', 'addNotes'].forEach(id => { $(id).value = ''; });
       toast('Tender added'); await loadData(); } catch (e) { toast('Could not add: ' + e.message); } },
+  'alert-preview': async () => {
+    $('alertPreview').innerHTML = '<div class="small dim">Loading…</div>';
+    try {
+      const r = await api('/api/notify/preview?compare=P5');
+      const cur = r.policy || {}, cmp = r.compare || {};
+      const list = (title, lines) => lines && lines.length ? `<div class="small" style="margin-top:10px"><b>${esc(title)}</b> (${lines.length}${lines.length >= 50 ? '+' : ''})<div class="mono dim" style="white-space:pre-wrap;max-height:180px;overflow:auto;margin-top:4px">${esc(lines.join('\n'))}</div></div>` : '';
+      const pol = Object.entries(r.policies || {}).map(([p, v]) => `<tr${p === cur.reminders ? ' style="font-weight:700"' : ''}><td>${p}${p === cur.reminders ? ' (in force)' : ''}</td><td class="small">${esc(v.text)}</td><td class="mono">${v.reminders}</td><td class="mono">${v.new_bids}</td></tr>`).join('');
+      const sh = (r.shadow || []).slice(-7).reverse().map(x => `<tr><td class="small">${esc(when(x.at))}</td><td class="mono">${(x.reminders || {})[x.policy?.reminders] ?? '—'} / ${(x.reminders || {}).P5 ?? '—'}</td><td class="mono">${(x.new || {})[x.policy?.new] ?? '—'} / ${(x.new || {}).P5 ?? '—'}</td></tr>`).join('');
+      $('alertPreview').innerHTML = `<div style="overflow-x:auto"><table class="simple"><tr><th>Rule</th><th></th><th>Reminders next run</th><th>New bids last run</th></tr>${pol}</table></div>
+        <div class="small muted" style="margin-top:6px">Reminders for ${esc(r.today)}${r.honours_already_reminded ? ', leaving out those already sent' : ''}. ${r.deliver_all ? 'Every line is delivered.' : `A digest shows at most ${r.max_lines} lines today.`}</div>
+        ${list(`${cmp.policy} would drop these reminders`, cmp.reminders_dropped)}${list(`${cmp.policy} would add these reminders`, cmp.reminders_added)}
+        ${list(`${cmp.policy} would drop these new bids`, cmp.new_dropped)}${list(`${cmp.policy} would add these new bids`, cmp.new_added)}
+        ${sh ? `<div style="overflow-x:auto;margin-top:10px"><table class="simple"><tr><th>Run</th><th>Reminders: sent rule / P5</th><th>New bids: sent rule / P5</th></tr>${sh}</table></div>` : '<div class="small dim" style="margin-top:8px">The run-by-run comparison fills in from the next refresh.</div>'}`;
+    } catch (e) { $('alertPreview').innerHTML = `<div class="small" style="color:var(--bad-text)">Could not load the preview: ${esc(e.message)}</div>`; }
+  },
   'save-notes': async () => { const o = S.sheet; if (!o) return; const notes = $('notesBox').value;
     try { await api('/api/notes', { method: 'POST', json: { id: o.id, notes } }); o.notes = notes; toast('Notes saved'); } catch (e) { toast('Could not save: ' + e.message); } },
   'test-notify': async () => { try { const r = await api('/api/test_notify', { method: 'POST' });
@@ -2234,7 +2256,14 @@ $('stateFilter').addEventListener('change', e => { S.state = e.target.value; S.l
 $('sortBy').addEventListener('change', e => { store.set('sort', e.target.value); renderFeed(); });
 $('relevantOnly').addEventListener('change', e => { store.set('rel_only', e.target.checked ? '1' : '0'); S.limit = PAGE; render(); });
 $('cronPreset').addEventListener('change', e => $('cronCustom').hidden = e.target.value !== 'custom');
-window.addEventListener('hashchange', () => navigateTab(location.hash.slice(1), false));
+// a tap on a phone alert opens #opp=<id> (that tender) or #inbox (the alerts inbox) (FE-17)
+function routeHash() {
+  const h = location.hash.slice(1);
+  if (h.startsWith('opp=')) { navigateTab('opps', false); if (S.data) { const id = decodeURIComponent(h.slice(4)); if (byId(id)) openDrawer(id); else toast('That tender is no longer in the list'); history.replaceState(null, '', '#opps'); } return; }
+  if (h === 'inbox') { navigateTab('opps', false); if (S.data) { openNotif(); history.replaceState(null, '', '#opps'); } return; }
+  navigateTab(h, false);
+}
+window.addEventListener('hashchange', routeHash);
 window.addEventListener('online', loadData);
 window.addEventListener('resize', closeSourceMenu);
 window.addEventListener('scroll', closeSourceMenu, { passive: true });
@@ -2247,7 +2276,7 @@ window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); S.pwa 
   setTheme(document.documentElement.dataset.theme || 'dark');
   $('relevantOnly').checked = store.get('rel_only', '1') === '1';
   $('sortBy').value = store.get('sort', 'rel');
-  navigateTab(location.hash.slice(1) || 'opps', false);
+  routeHash();
   loadData();
   setInterval(() => { if (!document.hidden && !S.sheet && !pollT && !signingIn) loadData(); }, 60000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !pollT && !signingIn) loadData(); });
