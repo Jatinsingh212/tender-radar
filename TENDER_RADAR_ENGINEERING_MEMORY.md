@@ -138,7 +138,7 @@ Line numbers refer to the code as of 2026-11-28 17:57.
   - DPIIT, `chrome124` against Akamai (`fetch_static.py:1957-1972`);
   - serverless GeP, `chrome124` (`fetch_stategep.py:271`).
   Pending decision D19; never extend it.
-- **CAPTCHA automation is gated by `[captcha] automation`** (off by default since Phase 1). The gate sits in
+- **CAPTCHA automation is gated by `[captcha] automation`** (on by default: the owner's decision of 2026-11-29; "off" pauses it). The gate sits in
   `tenders.refresh()`; CPPP and GeP must only ever be reached through it. A new entry point that calls
   `fetch_cppp` or `fetch_stategep_*` directly would bypass D7.
 - **`python app.py` is not a safe way to look at the page.** It opens the real database and starts the scheduler,
@@ -194,10 +194,10 @@ Recorded as they are made. Plan section 5 lists D1-D18 with their defaults.
 | D3 | Redact the audit's secret values | Done, value-blind; the original is in `backups/` | 2026-11-29 |
 | D4 | `/api/doc` host policy | Config allowlist of observed hosts **plus** a public-IP check on every hop | 2026-11-29 |
 | D6 | First-deploy scope | Phase 1 plus the seed guard, daily Blob backups and failed-upload detection | 2026-11-29 |
-| D7 | CAPTCHA automation | (b) human verification. A code switch keeps automated solving off. | 2026-11-29 |
+| D7 | CAPTCHA automation | **Revised by the owner the same day: automated solving stays on; it is the app's purpose.** `[captcha] automation = "off"` pauses it. (The first answer was (b) human verification.) | 2026-11-29 |
 | D15 | Session lifetime | 45-day sliding sessions, after you confirm the `TENDER_LOGIN_*` names exist in Vercel | 2026-11-29 |
 | D19 | Bot-protection workarounds | Stop impersonation in the Phase 2 deploy; no new impersonation | 2026-11-29 |
-| D20 | SEC-1 contingency | Worker-only hotfix plus coordinated session revocation if advisory 5 shows exposure | 2026-11-29 |
+| D20 | SEC-1 contingency | Worker-only hotfix (done) and session revocation: **done 2026-11-29**, `TENDER_SESSION_EPOCH` in Vercel Production | 2026-11-29 |
 | D27 | Worker forwarding scope | Only `/api/*` and the known static paths | 2026-11-29 |
 | D5, D8 | Portal contact (TLS probe, diagnostics) | **Not approved.** Each needs an explicit per-session yes. | 2026-11-29 |
 | Deploys | How changes ship | Commit on `main`, no branches or worktrees; deploy each phase directly after the tests pass, then report the deploy and smoke test (owner: "don't make any new branch and all, direct deployements") | 2026-11-29 |

@@ -15,8 +15,10 @@ contains their values.
   `Service-Worker-Allowed` was passed through.
 - On 2026-11-29 a cookie-free request for `//example.com/` returned the Example Domain page with HTTP 200.
 - **Fixed the same day:** commit `b3def83`, Cloudflare deployment `2417d427`. The same request now gets a 404.
-- It is unknown whether the hole was ever used. Recommended (decision D20): revoke all sessions and clear site data
-  on the manager's devices ([DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md) section 8).
+- It is unknown whether the hole was ever used. **All sessions were revoked on 2026-11-29** (decision D20:
+  `TENDER_SESSION_EPOCH` set, Vercel deployment `tender-radar-bzrlqmb9p`), so every device signs in again. Clearing
+  site data for the Cloudflare site removes any service worker planted through the hole
+  ([DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md) section 8).
 
 ## 2. Fixed in Phase 1
 
@@ -39,7 +41,7 @@ contains their values.
 | SEC-15 | Push subscriptions accepted any https endpoint | Known push services only (FCM, Mozilla, WNS, Apple) | Parametrised test |
 | SEC-16 | CSV/XLSX formula injection | Formula-leading values neutralised in CSV and stored as text in XLSX | Export tests |
 | SEC-9, TD-9, REV-3 (partly) | Push key read from the deployed file; tokens and debug files in the bundle | The key is read from `TENDER_PUSH_KEY` or `config.local.toml` before `config.toml` (no value change); `.vercelignore` excludes local secrets, token files and debug captures | Code review; bundle list |
-| REV-2 | CAPTCHA automation configured on without authorisation | `[captcha] automation` is off by default; CPPP and NIC-GeP are not searched and say so | `tests/test_refresh_phase1.py` |
+| REV-2 | CAPTCHA automation configured on without a recorded authorisation | **Owner's decision (2026-11-29): automated solving stays on; it is the app's purpose** (`521105f`). `[captcha] automation = "off"` pauses CPPP and NIC-GeP, which then say so. No portal-side authorisation document is on file | `tests/test_refresh_phase1.py` (on by default; the switch pauses both) |
 | FE-2, DOC-10 (page) | A refused or failed document gave a silent "failed download"; card buttons named every file `NIC_2025_Final.pdf`; the reused drawer buttons kept the NIC attributes | Document buttons fetch through `/api/doc` and save with the server's file name; a failure shows the reason and an **Open the notice page** button; attributes are reset for every tender; only the exact id `nic:2025` maps to the bundled PDF | Browser check on a throwaway database (`tools/preview_safe.py`): refused, served and unsafe-link rows |
 | FE-4 | Signed-out or expired devices kept the offline copy and kept getting alerts | Sign-out turns off this device's alerts (server and browser) before signing out; any 401 removes the offline `/api/data` copy (page and service worker, cache `v8`) | Browser check: cache entry removed, app shell kept |
 | FE-14 (links) | Scraped links were not scheme-checked (`javascript:` would run on tap) | `safeUrl()`: only absolute http(s) links become links, everywhere a scraped or configured URL is shown | Browser check: a `javascript:` notice link renders no link |
@@ -54,14 +56,14 @@ bypass.
 | ID | Item | Phase |
 |---|---|---|
 | REV-1, D19 | Browser-fingerprint impersonation used to get past bot protection: ADB (Cloudflare), DPIIT (Akamai), serverless GeP | 2 |
-| SEC-12, TD-14 | Solver API key optional; `/recent` unguarded; Dockerfile binds 0.0.0.0. The solver is not used while automation is off. | 4 |
+| SEC-12, TD-14 | Solver API key optional; `/recent` unguarded; Dockerfile binds 0.0.0.0. The solver runs only on the PC (`127.0.0.1:8000`). | 4 |
 | FE-14 (CSP) | A page Content-Security-Policy needs script hashes for the single 146 KB page; a wrong one blanks the dashboard | 12 |
 | SEC-10 (rest) | The login limiter cannot tell visitors of the Cloudflare copy apart; the worker should send a client address signed with a shared secret | 2 |
 | TD-8 | Dependencies are unpinned; a constraints file of the known-good versions needs decision D24 | 1 / 4 (D24) |
 | D25 | Backups are never deleted; a retention policy needs the manager | 10 (D25) |
 | SYNC-1 | Whole-database uploads are last-write-wins. Vercel Blob supports a conditional `x-if-match` PUT (GAP3-1). | 5 |
 | DNS rebinding | DNS can change between the address check and the connection; each redirect hop is re-checked | Accepted risk |
-| D20 | Revoke all sessions after the SEC-1 exposure (section 1): needs a moment agreed with the manager | With the manager |
+| Weak sign-in password | The sign-in ID and password are identical, and they were shared in chat on 2026-11-29. A stronger password, set in Vercel with the manager, also signs every device out | With the owner and manager |
 | Credentials | Moving `push_key` out of the deployed `config.toml` (plan 9.3 step 2) needs the manager | With the manager |
 
 ## 4. Credential handling

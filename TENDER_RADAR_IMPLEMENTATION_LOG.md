@@ -5,6 +5,32 @@ it back.
 
 ---
 
+## 2026-11-29: Sessions revoked; CAPTCHA automation kept on (the owner's decisions)
+
+**Owner's instructions.** "revoke and start with next phases", and "don't off the automation that's the sole purpose of
+this app".
+
+**Done.**
+1. **Session revocation (D20).** `TENDER_SESSION_EPOCH` was added to Vercel Production and deployed as
+   `tender-radar-bzrlqmb9p` (from `ea73af1`). Every device signs in again. Health was unchanged afterwards
+   (`last_refresh_at` 1795921968), and the variable is listed for Production.
+2. **CAPTCHA automation on by default (D7 revised).** `captcha_automation()` is on unless `[captcha] automation = "off"`
+   (commit `521105f`, deployment `tender-radar-l2oz5cwai`). Tests: 187 passed, 3 expected xfails. CPPP and NIC-GeP
+   are searched again from the next refresh; they have produced no rows since October, and Phase 3 repairs them.
+3. **Sign-in details** offered in chat were not stored or used: passwords for live sites are not handled. Recommended:
+   a stronger password (the ID and the password are identical), set in Vercel together with the manager.
+
+**Found.** CPPP (`tenders.py` `solve_captcha`) and GeP (`fetch_stategep._solve`) submit the solver's answer without
+checking its `accepted` confidence flag. The brief forbids submitting unaccepted predictions; this is a Phase 4 item.
+
+**Process note.** The deploy script's test check matched the word "xfailed" as a failure, so the automation change
+was stashed while the revocation deployed, then committed and deployed on its own.
+
+**Rollback.** Automation: `[captcha] automation = "off"` and a Vercel redeploy, or `git revert 521105f`. The
+revocation is not meant to be undone.
+
+---
+
 ## 2026-11-29: Phase 1, security (deployed to Vercel and Cloudflare)
 
 **Approval.** The section 5.1 defaults (D4, D6, D7 b, D15, D20, D27) cover the content. Mid-phase, the owner said

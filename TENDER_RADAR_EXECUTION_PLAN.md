@@ -3,7 +3,8 @@
 Status: **Phase 1 deployed (2026-11-29)**: Vercel `tender-radar-5z4h62xkn` and Cloudflare `e4337061`, from
 commit `3a81615` on `main`. Phase 0 is complete. The section 5.1 defaults are approved; D5 and D8 are not. Deploys
 now go straight from `main` after the tests (owner's instruction, 2026-11-29). No credential value was changed.
-Moved out of Phase 1: SEC-12/TD-14 to Phase 4, TD-8 waits for D24, the page CSP stays in Phase 12. Next: Phase 2.
+Moved out of Phase 1: SEC-12/TD-14 to Phase 4, TD-8 waits for D24, the page CSP stays in Phase 12. Sessions were revoked (D20) and the owner kept CAPTCHA automation on (D7 revised), both on 2026-11-29. Phase 2 is in
+progress.
 Baseline taken 2026-11-28 (read-only) · plan v2 written 2026-11-29, after an independent three-lens review covering
 factual accuracy, safety and completeness · owner: Claude (principal engineer) · approvals: you and the manager.
 

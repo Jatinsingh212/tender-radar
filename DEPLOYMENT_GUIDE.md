@@ -124,6 +124,9 @@ Each one needs a Vercel redeploy to take effect.
 
 ## 8. Revoke all sessions (decision D20)
 
+**Done on 2026-11-29** (Vercel deployment `tender-radar-bzrlqmb9p`). Repeat these steps with a new value whenever every
+device must sign in again.
+
 The Cloudflare worker hole (SEC-1) was live until 2026-11-29. A session cookie could have been sent to another site
 through a crafted link. To invalidate every session:
 
@@ -154,3 +157,5 @@ through a crafted link. To invalidate every session:
 | 2026-11-29 | SEC-1 worker fix (Cloudflare only) | `b3def83` | Cloudflare `2417d427` | `//example.com/` 404; page, API, `sw.js`, icons, favicon and NIC PDF 200 |
 | 2026-11-29 07:29 | Phase 1 server changes and review fixes (Vercel) | `07aba0f` | Vercel `tender-radar-iu7omjd08` (previous: `tender-radar-24q7bwbqn`) | Health 200 on both sites, `last_refresh_at` unchanged (1795921968, no seed fallback); `/api/data`, `/api/stats`, `/api/export.csv` and other ids on `/api/doc` 401; NIC PDF 200; headers present; no runtime errors |
 | 2026-11-29 07:54 | Phase 1b: browser TLS policy, page fixes FE-2/FE-4/FE-14, service worker `v8` (both sites) | `3a81615` | Vercel `tender-radar-5z4h62xkn`; Cloudflare `e4337061` | Both sites serve the new page and `sw.js` `v8`; `last_refresh_at` unchanged; `/api/data` 401; NIC PDF 200; `/docs` and `/openapi.json` 404; `//example.com/` 404; no runtime errors |
+| 2026-11-29 | Session revocation (D20): `TENDER_SESSION_EPOCH` added to Production | `ea73af1` | Vercel `tender-radar-bzrlqmb9p` | Health 200 on both sites, `last_refresh_at` unchanged; the variable is listed for Production |
+| 2026-11-29 | CAPTCHA automation on by default (owner's decision, D7 revised) | `521105f` | Vercel `tender-radar-l2oz5cwai` | Health 200 on both sites, `last_refresh_at` unchanged; tests 187 passed |
