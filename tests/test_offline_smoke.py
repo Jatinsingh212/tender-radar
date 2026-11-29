@@ -48,12 +48,14 @@ def test_gep_extract_docs_synthetic():
     assert d["bid"].startswith("https://tntenders.gov.in/nicgep/") and d["rfp"].endswith("rfp_scope.pdf")
 
 
-@pytest.mark.xfail(strict=True, raises=NameError,
-                   reason="TD-12: fetch_stategep.py:336 uses tomllib, imported only under __main__ (line 365)")
 def test_gep_fetch_all_without_cfg_reads_config(monkeypatch):
+    """TD-12 (fixed in Phase 2): without a cfg the pass reads the app's configuration (tenders.load_config)."""
     import fetch_stategep as G
+    import tenders as T
     monkeypatch.setattr(G, "fetch_portal", lambda *a, **k: [])  # belt and braces: no browser can start
-    G.fetch_stategep_all(cfg=None)
+    assert G.fetch_stategep_all(cfg=None) == []
+    names = [p["name"] for p in G.enabled_portals(T.load_config())]
+    assert sorted(G.LAST_RUN) == sorted(names)  # one record per configured portal (none in the test config)
 
 
 # ------------------------------------------------------------------ static registry

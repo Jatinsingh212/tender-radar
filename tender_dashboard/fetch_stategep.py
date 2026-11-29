@@ -23,10 +23,72 @@ from datetime import date, datetime
 
 import requests
 
+import outcomes
+import rotation
 import tls
 
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126 Safari/537.36"
 HERE = os.path.dirname(os.path.abspath(__file__))
+CAPTCHA_MIN_BYTES = 1500  # both paths treat a smaller CAPTCHA image as a placeholder (STATEGEP-1, plan Phase 3)
+# portal name -> {"outcome", "reason", "ran", "count", "error", "secs", "ids"} for the portals of the last
+# fetch_stategep_all() / fetch_stategep_serverless_all() call; refresh() turns them into "GeP: <portal>" rows
+LAST_RUN = {}
+
+
+class _Visit:
+    """What happened while searching one portal, so an empty result says why (plan Phase 2 item 2.2, STATEGEP-5).
+    The fetchers' requests, attempts and pauses do not change; each failed attempt is noted here."""
+
+    def __init__(self):
+        self.fails = []    # (outcome, reason, message), in order
+        self.listed = None  # rows on the accepted results page; None while no search was accepted
+
+    def fail(self, outcome, reason, message):
+        self.fails.append((outcome, reason, str(message)[:200]))
+
+    def error(self, exc):
+        self.fail(*outcomes.failure_of(exc))
+
+    def accepted(self, html):
+        self.listed = _listing_rows(html)
+
+    def record(self, items, secs):
+        """The portal's LAST_RUN record for this visit."""
+        error = ""
+        if items:
+            outcome, reason = "SUCCESS_WITH_RESULTS", ""
+        elif self.listed:
+            outcome, reason = "PARSE_FAILURE", ""
+            error = f"the results page shows {self.listed} tender rows, but none could be read"
+        elif self.listed is not None:
+            outcome, reason = "SUCCESS_EMPTY", ""
+        elif self.fails:
+            outcome, reason, error = outcomes.dominant_failure(self.fails)
+            if len(self.fails) > 1:
+                error = f"{len(self.fails)} attempts failed; {error}"
+        else:
+            outcome, reason, error = "INTEGRATION_ERROR", "", "no search was attempted"
+        return {"outcome": outcome, "reason": reason, "ran": outcomes.ran_for(reason), "count": len(items),
+                "error": error[:300], "secs": round(secs, 1),
+                "ids": [it["id"] for it in items if isinstance(it, dict) and it.get("id")]}
+
+
+def _listing_rows(html):
+    """How many tender rows (six cells or more) the Active Tenders results table shows."""
+    i = html.find("S.No")
+    if i == -1:
+        return 0
+    rows = re.findall(r'<tr[^>]*class="(?:odd|even)"[^>]*>(.*?)</tr>', html[i:i + 60000], re.S | re.I)
+    return sum(1 for row in rows if len(re.findall(r"<td[^>]*>", row, re.I)) >= 6)
+
+
+def _answer_failure(visit, html, portal_name):
+    """Note why a submitted search did not give the results page."""
+    if "Invalid Captcha" in html:
+        visit.fail("CAPTCHA_UNAVAILABLE", "captcha_rejected", f"{portal_name} rejected the CAPTCHA answer")
+    else:
+        visit.fail("INTEGRATION_ERROR", "unexpected_answer",
+                   f"{portal_name}: the answer page has neither results nor 'Invalid Captcha'")
 
 
 def _solver_modes(solver_url):
@@ -42,7 +104,7 @@ def _solve(png, solver_url, mode):
     return r.json().get("text", "")
 
 
-def _get_captcha_png(page, portal_name="", progress=lambda m, f: None, timeout_ms=15000):
+def _get_captcha_png(page, portal_name="", progress=lambda m, f: None, timeout_ms=15000, visit=None):
     """Read a REAL captcha image (Tapestry serves a tiny placeholder until it renders).
 
     The page initially carries an ~800-byte blank that always fails; submitting
@@ -61,11 +123,14 @@ def _get_captcha_png(page, portal_name="", progress=lambda m, f: None, timeout_m
                 png = base64.b64decode(data.split(",", 1)[1])
             except Exception:
                 png = b""
-            if len(png) > 1500:
+            if len(png) > CAPTCHA_MIN_BYTES:
                 return png
             last_len = len(png)
         page.wait_for_timeout(700)
     progress(f"{portal_name}: captcha image never rendered (last {last_len}b)", 0)
+    if visit is not None:
+        visit.fail("CAPTCHA_UNAVAILABLE", "captcha_blank",
+                   f"the CAPTCHA image never passed the {CAPTCHA_MIN_BYTES}-byte check (last {last_len} bytes)")
     return b""
 
 
@@ -149,8 +214,10 @@ def _parse_listing(html, portal):
     return items
 
 
-def fetch_portal(portal, progress=lambda m, f: None, solver_url="http://127.0.0.1:8000", attempts=8):
-    """One captcha'd search pass over one NIC GeP portal -> opportunity dicts."""
+def fetch_portal(portal, progress=lambda m, f: None, solver_url="http://127.0.0.1:8000", attempts=8, visit=None):
+    """One captcha'd search pass over one NIC GeP portal -> opportunity dicts. visit (a _Visit) collects why
+    attempts failed."""
+    visit = visit if visit is not None else _Visit()
     base = portal["base"].rstrip("/")
     modes = _solver_modes(solver_url)
     mode = "stategep" if "stategep" in modes else ("fast" if "fast" in modes else "cppp")
@@ -164,12 +231,19 @@ def fetch_portal(portal, progress=lambda m, f: None, solver_url="http://127.0.0.
         page.wait_for_timeout(1500)
         for attempt in range(attempts):
             try:
-                png = _get_captcha_png(page, portal["name"], progress)
+                png = _get_captcha_png(page, portal["name"], progress, visit=visit)
                 if not png:
                     page.goto(active, timeout=60000)
                     page.wait_for_timeout(1200)
                     continue
-                text = _solve(png, solver_url, mode)
+                try:
+                    text = _solve(png, solver_url, mode)
+                except Exception as e:
+                    visit.fail("CAPTCHA_UNAVAILABLE", "solver_unavailable",
+                               f"the CAPTCHA solver failed: {type(e).__name__}: {e}")
+                    progress(f"{portal['name']}: {type(e).__name__}", attempt / attempts)
+                    time.sleep(2)
+                    continue
                 progress(f"{portal['name']}: captcha attempt {attempt + 1} ({mode})", attempt / attempts)
                 page.fill("#captchaText", text.upper())
                 page.locator("#Submit").click()
@@ -177,9 +251,11 @@ def fetch_portal(portal, progress=lambda m, f: None, solver_url="http://127.0.0.
                 page.wait_for_timeout(2200)
                 html = page.content()
                 if "Invalid Captcha" in html or html.find("S.No") == -1:
+                    _answer_failure(visit, html, portal["name"])
                     page.goto(active, timeout=60000)
                     page.wait_for_timeout(1200)
                     continue
+                visit.accepted(html)
                 items = _parse_listing(html, portal)
                 # server-side document capture: visit each detail page (capped)
                 # so the bid popup can offer RFP + bid-doc downloads via /api/doc.
@@ -201,6 +277,7 @@ def fetch_portal(portal, progress=lambda m, f: None, solver_url="http://127.0.0.
                     pass
                 break
             except Exception as e:
+                visit.error(e)
                 progress(f"{portal['name']}: {type(e).__name__}", attempt / attempts)
                 time.sleep(2)
         browser.close()
@@ -246,29 +323,34 @@ def _parse_tapestry_form(html):
     return data, True
 
 
-def fetch_portal_serverless(portal, progress=lambda m, f: None, attempts=4, max_docs=5):
+def fetch_portal_serverless(portal, progress=lambda m, f: None, attempts=4, max_docs=5, visit=None):
     """One NIC GeP portal without a browser: plain-HTTP Tapestry form flow.
 
     Proven 2026-10: with a Chrome TLS fingerprint the session is accepted
     (wrong codes get "Invalid Captcha", not "session expired"). Needs
     curl_cffi + onnxruntime; returns [] where captchas come back blank
-    (IP-blocked network) instead of burning attempts.
+    (IP-blocked network) instead of burning attempts. visit (a _Visit) collects why attempts failed.
     """
+    visit = visit if visit is not None else _Visit()
     base = portal["base"].rstrip("/")
     active = f"{base}/nicgep/app?page=FrontEndLatestActiveTenders&service=page"
     try:
         from curl_cffi import requests as cr
     except ImportError:
+        visit.fail("INTEGRATION_ERROR", "missing_dependency", "curl_cffi is not installed here")
         return []
     try:
         solver = _inline_gep_solver()
     except Exception as e:
         progress(f"{portal['name']}: no inline solver ({type(e).__name__})", 0)
+        visit.fail("CAPTCHA_UNAVAILABLE", "solver_unavailable",
+                   f"the bundled GeP solver could not be loaded: {type(e).__name__}: {e}")
         return []
     try:
         from PIL import Image
         import io as _io
     except ImportError:
+        visit.fail("INTEGRATION_ERROR", "missing_dependency", "Pillow is not installed here")
         return []
     s = cr.Session(impersonate="chrome124", verify=True)
     s.headers["User-Agent"] = UA
@@ -277,21 +359,26 @@ def fetch_portal_serverless(portal, progress=lambda m, f: None, attempts=4, max_
         try:
             html = s.get(active, timeout=35).text
             png = _parse_captcha_png(html)
-            if len(png) < 1500:
+            if len(png) < CAPTCHA_MIN_BYTES:
                 progress(f"{portal['name']}: blank captcha ({len(png)}b) - network blocked", 0)
+                visit.fail("CAPTCHA_UNAVAILABLE", "captcha_blank",
+                           f"the CAPTCHA image is {len(png)} bytes, below the {CAPTCHA_MIN_BYTES}-byte check")
                 return []
             img = Image.open(_io.BytesIO(png)).convert("RGB")
             text = solver.solve([img])[0]
             t0 = text[0] if isinstance(text, (list, tuple)) else text
             data, ok = _parse_tapestry_form(html)
             if not ok:
+                visit.fail("INTEGRATION_ERROR", "no_search_form", "the Active Tenders search form was not on the page")
                 continue
             data["captchaText"] = (t0 or "").upper()
             html2 = s.post(f"{base}/nicgep/app", data=data, timeout=40).text
             if "Invalid Captcha" in html2 or html2.find("S.No") == -1:
+                _answer_failure(visit, html2, portal["name"])
                 progress(f"{portal['name']}: captcha rejected (attempt {attempt + 1})",
                          attempt / attempts)
                 continue
+            visit.accepted(html2)
             items = _parse_listing(html2, portal)
             import json as _json
             for it in items[:max_docs]:
@@ -306,25 +393,33 @@ def fetch_portal_serverless(portal, progress=lambda m, f: None, attempts=4, max_
                     pass
             break
         except Exception as e:
+            visit.error(e)
             progress(f"{portal['name']}: {type(e).__name__}", attempt / attempts)
             time.sleep(2)
     return items
 
 
-def fetch_stategep_serverless_all(progress=lambda m, f: None, cfg=None, per_run=2):
-    """Rotate a small slice of GeP portals per serverless run (day-of-year)."""
+def _run_portal(fetch, portal, progress):
+    """Search one portal with fetch(portal, progress, visit=...) and leave its record in LAST_RUN; never raises."""
+    visit, t0, items = _Visit(), time.time(), []
+    try:
+        items = fetch(portal, progress, visit=visit) or []
+    except Exception as e:  # portal down / flow changed / no browser here: keep the rest
+        visit.error(e)
+    LAST_RUN[portal["name"]] = visit.record(items, time.time() - t0)
+    return items
+
+
+def fetch_stategep_serverless_all(progress=lambda m, f: None, cfg=None, per_run=2, cursor=None):
+    """A small slice of GeP portals per serverless run: from cursor["start"] when refresh() gives a cursor dict (the
+    next run continues after this slice, plan Phase 2 item 6), else from the day of the year."""
     cfg = cfg or {}
-    portals = enabled_portals(cfg)
-    if per_run < len(portals):
-        start = date.today().timetuple().tm_yday % len(portals)
-        portals = (portals[start:] + portals[:start])[:per_run]
+    LAST_RUN.clear()
+    portals = rotation.rotate_slice(enabled_portals(cfg), per_run, cursor)
     items = []
     for i, portal in enumerate(portals):
         progress(f"State portals: {portal['name']} (serverless)", i / max(len(portals), 1))
-        try:
-            items += fetch_portal_serverless(portal, progress)
-        except Exception:
-            pass
+        items += _run_portal(fetch_portal_serverless, portal, progress)
     return items
 
 
@@ -332,24 +427,27 @@ def enabled_portals(cfg):
     return [p for p in cfg.get("stategep", {}).get("portals", []) if p.get("enabled", True)]
 
 
-def fetch_stategep_all(progress=lambda m, f: None, cfg=None):
+def _app_config():
+    """The app's configuration (tenders.load_config(), which honours tenders.CONFIG), for calls without a cfg (TD-12:
+    this used to read config.toml through a tomllib imported only under __main__, a NameError)."""
+    import tenders
+    return tenders.load_config()
+
+
+def fetch_stategep_all(progress=lambda m, f: None, cfg=None, cursor=None):
     """Every enabled NIC GeP portal, one pass; also pushes results to the live app
-    when [push] live_url + push_key are configured (so the phone sees local scraping)."""
-    cfg = cfg or tomllib.load(open(os.path.join(HERE, "config.toml"), "rb"))
+    when [push] live_url + push_key are configured (so the phone sees local scraping).
+    With [stategep] per_run set, a slice per run, continued by the next run (cursor, plan Phase 2 item 6)."""
+    cfg = cfg or _app_config()
+    LAST_RUN.clear()
     items = []
     portals = enabled_portals(cfg)
-    # rotate a subset per run (daily rotation covers all portals across runs;
-    # a full 22-portal pass would exceed refresh budgets)
+    # rotate a subset per run (a full 22-portal pass would exceed refresh budgets)
     per_run = int(cfg.get("stategep", {}).get("per_run", 0) or len(portals))
-    if per_run < len(portals):
-        start = date.today().timetuple().tm_yday % len(portals)
-        portals = (portals[start:] + portals[:start])[:per_run]
+    portals = rotation.rotate_slice(portals, per_run, cursor)
     for i, portal in enumerate(portals):
         progress(f"State portals: {portal['name']}", i / max(len(portals), 1))
-        try:
-            items += fetch_portal(portal, progress)
-        except Exception:
-            pass  # portal down / flow changed: keep the rest
+        items += _run_portal(fetch_portal, portal, progress)
     push_cfg = cfg.get("push", {})
     if items and push_cfg.get("live_url") and push_cfg.get("push_key"):
         try:
@@ -364,8 +462,7 @@ def fetch_stategep_all(progress=lambda m, f: None, cfg=None):
 
 
 if __name__ == "__main__":
-    import tomllib
-    cfg = tomllib.load(open(os.path.join(HERE, "config.toml"), "rb"))
+    cfg = _app_config()
     for portal in enabled_portals(cfg):
         t0 = time.time()
         items = fetch_portal(portal)

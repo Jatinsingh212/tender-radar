@@ -20,6 +20,8 @@ from datetime import date
 
 import requests
 
+import outcomes
+import rotation
 import tls
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -247,7 +249,9 @@ def fetch_ntpc(session, cfg):
         t = session.get(base + "/Index/Search?Type=Reg&Region=1", headers=UA, timeout=30).text
     except Exception:
         return out
-    for row in re.findall(r"<tr[^>]*>(.*?)</tr>", t, re.S | re.I):
+    rows = re.findall(r"<tr[^>]*>(.*?)</tr>", t, re.S | re.I)
+    _signal_records(session, sum(1 for row in rows if re.search(r'href="/NITDetails/NITs/\d+"', row)), "NIT rows")
+    for row in rows:
         m = re.search(r'href="(/NITDetails/NITs/\d+)"', row)
         if not m:
             continue
@@ -285,7 +289,10 @@ def fetch_bpcl(session, cfg):
         t = session.get(base + "/Tenders/View-Tenders.aspx", headers=UA, timeout=30).text
     except Exception:
         return out
-    for row in re.findall(r"<tr[^>]*>(.*?)</tr>", t, re.S | re.I):
+    rows = re.findall(r"<tr[^>]*>(.*?)</tr>", t, re.S | re.I)
+    _signal_records(session, sum(1 for row in rows if re.search(r"view-tenders-details\.aspx\?id=\d+", row, re.I)),
+                    "tender rows")
+    for row in rows:
         m = re.search(r'href="([^"]*view-tenders-details\.aspx\?id=\d+[^"]*)"', row, re.I)
         if not m:
             continue
@@ -510,7 +517,6 @@ def _fetchers():
             "unido": fetch_unido, "itc": fetch_itc, "dpiit": fetch_dpiit}
 
 
-FETCHERS = {}
 
 
 def fetch_nabard(session, cfg):
@@ -1193,7 +1199,9 @@ def fetch_rec(session, cfg):
     except Exception:
         return out
     seen = set()
-    for row in re.findall(r'<tr id="c1row\d+"[^>]*>(.*?)</tr>', t, re.S | re.I):
+    rows = re.findall(r'<tr id="c1row\d+"[^>]*>(.*?)</tr>', t, re.S | re.I)
+    _signal_records(session, len(rows), "tender rows")
+    for row in rows:
         cells = [_clean(c) for c in re.findall(r"<td[^>]*>(.*?)</td>", row, re.S | re.I)]
         title = max(cells, key=len, default="")
         if len(title) < 15:
@@ -1636,7 +1644,11 @@ def fetch_sail(session, cfg):
             data = json.loads(payload)
         except Exception:
             continue
-        for rec in (data[0] if isinstance(data, list) and data and isinstance(data[0], list) else []):
+        records = data[0] if isinstance(data, list) and data and isinstance(data[0], list) else []
+        _signal_records(session, sum(1 for rec in records if isinstance(rec, dict)), "tender records")
+        for rec in records:
+            if not isinstance(rec, dict):
+                continue
             pid = str(rec.get("procurementId") or "").strip()
             title = _clean(rec.get("nameofWork") or "")
             if not pid or len(title) < 12 or pid in seen:
@@ -1670,6 +1682,7 @@ def fetch_eepc(session, cfg):
     rows = payload.get("data") if isinstance(payload, dict) else None
     if not isinstance(rows, list):
         return out
+    _signal_records(session, sum(1 for r in rows if isinstance(r, dict)), "tender records")
     recs = []
     for r in rows:
         if not isinstance(r, dict):
@@ -2042,7 +2055,8 @@ def _dedupe_docs(docs, title=""):
 class RecordingSession(requests.Session):
     """The session the static fetchers share. TLS verification follows tls.verify_for() (on for every host unless
     explicitly listed), and the outcome of every request is noted for the portal being fetched, because the
-    fetchers swallow their own errors."""
+    fetchers swallow their own errors. A fetcher can also say how many records the page shows (note_records), so an
+    empty result after a page full of records is PARSE_FAILURE, not an empty success."""
 
     def __init__(self):
         super().__init__()
@@ -2068,6 +2082,11 @@ class RecordingSession(requests.Session):
         """Record a failure for the portal being fetched, including one this session did not see (a browser page)."""
         self.events.setdefault(self.portal, []).append(("error", type(exc).__name__, tls.is_tls_error(exc), str(exc)[:160]))
 
+    def note_records(self, n, what="records"):
+        """Record that the page being parsed shows n records (rows, notices, JSON entries) (plan Phase 2 item 1)."""
+        if n:
+            self.events.setdefault(self.portal, []).append(("records", int(n), False, str(what)[:60]))
+
 
 def _browser_failed(session, exc):
     """The Playwright fetchers swallow their errors and return what they have. Tell the shared session, so a
@@ -2077,13 +2096,32 @@ def _browser_failed(session, exc):
         note(exc)
 
 
+def _signal_records(session, n, what):
+    """Tell the shared session how many records the page shows, before they are parsed: if none of them can be read,
+    classify_portal() reports PARSE_FAILURE. Use it only where every filter after it is a readability check (a title
+    of some length, a key present, a duplicate), never a business filter such as a keyword or a date. A plain
+    requests.Session (pushp.py, the __main__ block, tests) has no recorder, and nothing happens."""
+    note = getattr(session, "note_records", None)
+    if note and n:
+        note(n, what)
+
+
 def classify_portal(count, events, exc=None):
-    """(outcome, reason, error) for one portal from its item count and recorded requests (plan item 2.1).
-    An empty result is SUCCESS_EMPTY only when the portal actually answered; otherwise it is a failure."""
+    """(outcome, reason, error) for one portal from its item count and recorded requests (plan Phase 2 items 1, 2.1).
+
+    An empty result is SUCCESS_EMPTY only when the portal answered and showed no records. A page that showed records
+    (note_records) none of which could be parsed is PARSE_FAILURE. A fetcher may also raise outcomes.OutcomeError
+    (or ParseFailure) to state the outcome itself; any other exception it lets escape is mapped like a step's."""
     if count:
         return "SUCCESS_WITH_RESULTS", "", ""
+    if isinstance(exc, outcomes.OutcomeError):
+        return exc.outcome, exc.reason, str(exc)[:200]
     errs = [e for e in events if e[0] == "error"]
     statuses = [e[1] for e in events if e[0] == "status"]
+    signalled = [e for e in events if e[0] == "records"]
+    missing = next((e[3] for e in errs if any(m in e[3] for m in outcomes.BROWSER_MISSING_MARKERS)), "")
+    if missing:
+        return "INTEGRATION_ERROR", "missing_dependency", missing
     if any(e[2] for e in errs):
         return "NETWORK_FAILURE", "tls", next(e[3] for e in errs if e[2])
     if any("Timeout" in e[1] for e in errs):
@@ -2094,47 +2132,68 @@ def classify_portal(count, events, exc=None):
         return "ACCESS_RESTRICTED", f"http_{statuses[-1]}", ""
     if statuses and not any(200 <= s < 300 for s in statuses):
         return "NETWORK_FAILURE", f"http_{statuses[-1]}", ""
+    if signalled:
+        detail = f"the page shows {sum(e[1] for e in signalled)} {signalled[-1][3]}, but none could be read"
+        if exc is not None:
+            detail += f" ({type(exc).__name__}: {exc})"
+        return "PARSE_FAILURE", "", detail[:200]
     if exc is not None:
-        return "INTEGRATION_ERROR", "", f"{type(exc).__name__}: {exc}"[:200]
+        outcome, reason = outcomes.classify_exception(exc)
+        return outcome, reason, f"{type(exc).__name__}: {exc}"[:200]
     if not events:
         return "SUCCESS_EMPTY", "no_http_observed", ""  # browser/curl fetchers: not visible to this session
     return "SUCCESS_EMPTY", "", ""
 
 
-LAST_RUN = {}  # portal key -> {"outcome", "reason", "count", "error", "secs"} for the last fetch_static_all()
+# portal key -> {"outcome", "reason", "ran", "count", "error", "secs", "ids"} for the last fetch_static_all()
+LAST_RUN = {}
+PLAYWRIGHT_PORTALS = frozenset({"sidbi", "iift", "unido", "itc"})  # browser-rendered listings (Playwright)
 
 
-def fetch_static_all(progress=lambda m, f: None, cfg=None):
-    """Every enabled static portal, one pass -> opportunity dicts. Per-portal outcomes go to LAST_RUN."""
-    global FETCHERS
-    FETCHERS = _fetchers()
+def _browser_available():
+    """True when Playwright can be imported here. It never can on Vercel (not in requirements.txt)."""
+    return outcomes.module_available("playwright")
+
+
+def fetch_static_all(progress=lambda m, f: None, cfg=None, cursor=None):
+    """Every enabled static portal, one pass -> opportunity dicts. Per-portal outcomes go to LAST_RUN.
+
+    Serverless runs fetch a slice of serverless_per_run portals (default 6): from cursor["start"] when refresh() gives
+    a cursor dict (it then reads cursor["next"] and the next run continues there, plan Phase 2 item 6), else from the
+    day of the year. Browser portals (PLAYWRIGHT_PORTALS) are left out of that pool where Playwright is not installed
+    (always on Vercel), and the PC fetches them. On a machine without Playwright that is not serverless they are
+    recorded as not run (INTEGRATION_ERROR, reason missing_dependency) instead of as an empty success."""
+    fetchers = _fetchers()
     LAST_RUN.clear()
     cfg = cfg or {}
     if not cfg.get("static", {}).get("enabled", True):
         return []
-    want = [w.strip().lower() for w in cfg.get("static", {}).get("portals", list(FETCHERS))]
+    want = [w.strip().lower() for w in cfg.get("static", {}).get("portals", list(fetchers))]
     items = []
     session = RecordingSession()
-    enabled = [w for w in want if w in FETCHERS]
+    enabled = [w for w in want if w in fetchers]
+    browser = _browser_available() if PLAYWRIGHT_PORTALS.intersection(enabled) else True
     if os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME"):
-        # serverless cron must answer before the proxy times out: rotate a
-        # subset each day (6 portals) so the whole set is covered across runs
-        from datetime import date as _date
-        per = int(cfg.get("static", {}).get("serverless_per_run", 6))
-        if per < len(enabled):
-            start = _date.today().timetuple().tm_yday % len(enabled)
-            enabled = (enabled[start:] + enabled[:start])[:per]
+        # serverless cron must answer before the proxy times out: a slice per run, continued by the next run
+        pool = [w for w in enabled if browser or w not in PLAYWRIGHT_PORTALS]
+        enabled = rotation.rotate_slice(pool, int(cfg.get("static", {}).get("serverless_per_run", 6)), cursor)
     for i, name in enumerate(enabled):
         progress(f"Static portals: {name}", i / max(len(enabled), 1))
+        if name in PLAYWRIGHT_PORTALS and not browser:
+            LAST_RUN[name] = {"outcome": "INTEGRATION_ERROR", "reason": "missing_dependency", "ran": False,
+                              "count": 0, "error": "not fetched here: this portal needs a browser, and Playwright "
+                                                   "is not installed", "secs": 0.0, "ids": []}
+            continue
         session.portal = name
         t0, got, exc = time.time(), [], None
         try:
-            got = FETCHERS[name](session, cfg) or []
+            got = fetchers[name](session, cfg) or []
         except Exception as e:
             exc = e
         outcome, reason, error = classify_portal(len(got), session.events.get(name, []), exc)
-        LAST_RUN[name] = {"outcome": outcome, "reason": reason, "count": len(got), "error": error,
-                          "secs": round(time.time() - t0, 1)}
+        LAST_RUN[name] = {"outcome": outcome, "reason": reason, "ran": outcomes.ran_for(reason), "count": len(got),
+                          "error": error, "secs": round(time.time() - t0, 1),
+                          "ids": [it["id"] for it in got if isinstance(it, dict) and it.get("id")]}
         items += got
         time.sleep(1)
     return items

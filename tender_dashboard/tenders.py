@@ -13,6 +13,7 @@ import os
 import re
 import sqlite3
 import sys
+import threading
 import time
 import tomllib
 from datetime import date, datetime, timedelta
@@ -21,6 +22,11 @@ import requests
 import urllib3
 
 from docfetch import valid_doc_value  # module level: an import problem must fail loudly, never blank documents
+from outcomes import (FAILURE_OUTCOMES, PORTAL_GROUPS, OutcomeError, ParseFailure, Partial,  # noqa: F401
+                      aggregate_outcome, classify_exception, describe_exception, failure_of, health_view,
+                      http_failure, http_outcome, next_health, ran_for, require_module, run_ran, run_result,
+                      step_role)
+from rotation import rotate_slice  # noqa: F401  (plan Phase 2 item 6)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -45,6 +51,9 @@ def set_db_origin(origin):
         pass
 
 
+_COLD_START = threading.Lock()  # concurrent first requests on one instance restore the working copy once (SYNC-17)
+
+
 def get_db_path():
     """Returns writable SQLite path: TENDER_DB if set (e.g. a persistent volume), else local / serverless default."""
     global DB_ORIGIN
@@ -53,26 +62,9 @@ def get_db_path():
     if os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME"):
         tmp_db = SERVERLESS_DB
         if not os.path.exists(tmp_db):
-            # cold start: the saved copy from the private Blob store, else the public seed snapshot (make_seed.py)
-            origin = "absent"
-            try:
-                import cloudsync
-                if cloudsync.ENABLED:
-                    found = cloudsync.download(tmp_db)
-                    if not found:  # a 404 must repeat before the store counts as empty
-                        time.sleep(1)
-                        found = cloudsync.download(tmp_db)
-                    origin = "blob" if found else "absent"
-            except Exception:
-                origin = "seed-after-error"
-            orig_db = os.path.join(HERE, "seed.db")
-            if origin != "blob" and os.path.exists(orig_db):
-                import shutil
-                try:
-                    shutil.copy2(orig_db, tmp_db)
-                except Exception:
-                    pass
-            set_db_origin(origin)
+            with _COLD_START:
+                if not os.path.exists(tmp_db):  # another thread may have restored it while this one waited
+                    _restore_serverless_copy(tmp_db)
         elif not DB_ORIGIN:
             try:
                 with open(tmp_db + ".origin", encoding="utf-8") as f:
@@ -89,6 +81,29 @@ def get_db_path():
         except Exception:
             pass
     return local_db
+
+
+def _restore_serverless_copy(tmp_db):
+    """Cold start: the saved copy from the private Blob store, else the public seed snapshot (make_seed.py)."""
+    origin = "absent"
+    try:
+        import cloudsync
+        if cloudsync.ENABLED:
+            found = cloudsync.download(tmp_db)
+            if not found:  # a 404 must repeat before the store counts as empty
+                time.sleep(1)
+                found = cloudsync.download(tmp_db)
+            origin = "blob" if found else "absent"
+    except Exception:
+        origin = "seed-after-error"
+    orig_db = os.path.join(HERE, "seed.db")
+    if origin != "blob" and os.path.exists(orig_db):
+        import shutil
+        try:
+            shutil.copy2(orig_db, tmp_db)
+        except Exception:
+            pass
+    set_db_origin(origin)
 
 
 DB = get_db_path()
@@ -341,54 +356,30 @@ FIELDS = ["source", "title", "authority", "reference", "scope", "location", "pub
 TRACKED = ["title", "deadline", "prebid", "status", "value", "emd", "eligibility", "jv", "docs"]
 
 
+def _premigration_backup(path):
+    """The backup migrations.migrate() runs inside the write lock before migrating a file that holds data.
+
+    PC (and any TENDER_DB path): a copy in db_backups/ next to the database, and no migration if it cannot be written:
+    the PC's tenders.db holds rows that exist nowhere else. Serverless: none here. The working copy came from the
+    private Blob store, which keeps the pre-migration file until the first save, and the first save of each day writes
+    a dated backup there (cloudsync.backup_daily); the migrations are additive, so older code still reads the file."""
+    if os.path.abspath(path) == os.path.abspath(SERVERLESS_DB):
+        return None
+    import migrations
+    return lambda old_version: migrations.premigration_backup(path, old_version)
+
+
 def db():
-    con = sqlite3.connect(get_db_path(), timeout=15)
+    """A connection to the database, with the schema brought up to date (migrations.py; plan Phase 2 item 0)."""
+    import migrations
+    path = get_db_path()
+    con = sqlite3.connect(path, timeout=15)
     con.row_factory = sqlite3.Row
-    con.execute("PRAGMA journal_mode=WAL")  # the dashboard can read while a refresh writes
-    con.execute("""CREATE TABLE IF NOT EXISTS opp (
-        id TEXT PRIMARY KEY, source TEXT, title TEXT, authority TEXT, reference TEXT, scope TEXT, location TEXT,
-        published TEXT, deadline TEXT, prebid TEXT, value TEXT, emd TEXT, eligibility TEXT, jv TEXT, link TEXT,
-        kind TEXT, status TEXT, relevance INTEGER, themes TEXT, flags TEXT, changes TEXT,
-        first_seen REAL, last_seen REAL, last_changed REAL, reviewed_at REAL, notes TEXT, manual INTEGER DEFAULT 0)""")
-    for col in ("alerted_deadline INTEGER DEFAULT 0", "starred INTEGER DEFAULT 0", "docs TEXT DEFAULT ''"):
-        try:
-            con.execute(f"ALTER TABLE opp ADD COLUMN {col}")
-        except sqlite3.OperationalError:
-            pass
-    con.execute("CREATE TABLE IF NOT EXISTS portal_check (name TEXT PRIMARY KEY, checked_at REAL, note TEXT)")
-    con.execute("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)")
-    con.execute("""CREATE TABLE IF NOT EXISTS schedule (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        cron TEXT,
-        enabled INTEGER DEFAULT 1,
-        last_run REAL,
-        next_run REAL,
-        notify_telegram INTEGER DEFAULT 0,
-        notify_desktop INTEGER DEFAULT 1,
-        created_at REAL
-    )""")
-    con.execute("CREATE TABLE IF NOT EXISTS push_sub (endpoint TEXT PRIMARY KEY, sub TEXT, device TEXT, created REAL)")
-    con.execute("""CREATE TABLE IF NOT EXISTS notify_log (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        at REAL,
-        channel TEXT,
-        title TEXT,
-        body TEXT,
-        ok INTEGER
-    )""")
-    con.execute("""CREATE TABLE IF NOT EXISTS source_health (
-        name TEXT PRIMARY KEY,
-        outcome TEXT,
-        count INTEGER DEFAULT 0,
-        new INTEGER DEFAULT 0,
-        error TEXT DEFAULT '',
-        secs REAL DEFAULT 0,
-        last_attempted REAL DEFAULT 0,
-        last_successful REAL DEFAULT 0,
-        last_new_tender REAL DEFAULT 0,
-        consecutive_failures INTEGER DEFAULT 0,
-        consecutive_zero_results INTEGER DEFAULT 0
-    )""")
+    try:
+        migrations.ensure(con, backup=_premigration_backup(path))
+    except BaseException:
+        con.close()
+        raise
     return con
 
 
@@ -499,6 +490,11 @@ def _d(s):
 
 
 def fetch_worldbank(progress, days=60, max_pages=20):
+    """World Bank procurement notices for India from the official API, newest first, back to `days` ago.
+
+    A failure on the first page raises (nothing was fetched). A failure on a later page ends paging and returns the
+    notices already read as a Partial (SRC-18): kept, and never reported as a complete run. Reaching max_pages while
+    the date window is still open returns reason "budget". Requests are unchanged."""
     out, since = [], date.today() - timedelta(days=days)
     for page in range(max_pages):
         progress(f"World Bank API: page {page + 1}", page / max_pages)
@@ -509,7 +505,7 @@ def fetch_worldbank(progress, days=60, max_pages=20):
             pn = r.json().get("procnotices") or []
             items = list(pn.values()) if isinstance(pn, dict) else pn
             if not items:
-                break
+                return out
             stop = False
             for n in items:
                 pub = _d(n.get("noticedate"))
@@ -537,13 +533,14 @@ def fetch_worldbank(progress, days=60, max_pages=20):
                     "link": f"https://projects.worldbank.org/en/projects-operations/procurement-detail/{n.get('id')}",
                 })
             if stop:
-                break
+                return out
             time.sleep(1)
-        except Exception:
+        except Exception as e:
             if page == 0:
                 raise  # nothing fetched: report it instead of silently returning 0 notices
-            break
-    return out
+            return Partial(out, f"page {page + 1} failed, {len(out)} notices kept: {type(e).__name__}: {e}")
+    return Partial(out, f"stopped at the {max_pages}-page cap with {len(out)} notices; older notices of the "
+                        f"{days}-day window were not read", reason="budget")
 
 
 
@@ -557,30 +554,37 @@ def fetch_undp(progress, cfg=None):
     detail pages (ref, country, process, deadline, posted, title). Negotiation
     documents live in a SharePoint browser that needs interaction, so docs
     stay empty - the notice link carries the RFP. Runs on serverless too.
+
+    A failed search page raises (refresh() records NETWORK_FAILURE, TIMEOUT or ACCESS_RESTRICTED), and India notices
+    none of which has a readable title raise ParseFailure, so neither shows as an empty success (plan Phase 2 item 1,
+    SRC-1). A page without India notices is a real empty result.
     """
     UNDP = "https://procurement-notices.undp.org"
     out = []
-    try:
-        progress("UNDP: fetching search", 0)
-        r = requests.get(f"{UNDP}/search.cfm", headers=UA, timeout=60)
-        if r.status_code != 200 or not r.text:
-            return out
-        text = r.text
-    except Exception:
-        return out
+    progress("UNDP: fetching search", 0)
+    r = requests.get(f"{UNDP}/search.cfm", headers=UA, timeout=60)
+    if r.status_code != 200:
+        outcome, reason = http_outcome(r.status_code)
+        raise OutcomeError(outcome, reason, f"the UNDP search page answered HTTP {r.status_code}")
+    text = r.text
+    if not text:
+        raise OutcomeError("NETWORK_FAILURE", "", "the UNDP search page came back empty")
     marks = [(m.start(), m.group(1)) for m in
              re.finditer(r"(view_notice\.cfm\?notice_id=\d+|view_negotiation\.cfm\?nego_id=\d+)", text)]
     today = date.today().isoformat()
+    india = unreadable = 0
     for i, (pos, rel) in enumerate(marks):
         seg = text[pos:marks[i + 1][0] if i + 1 < len(marks) else pos + 4000]
         blob = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "|", seg))
         if "INDIA" not in blob.upper():
             continue
+        india += 1
         ref = re.search(r"Ref No\s*\|[\s|]*([^|]{3,40})", blob)
         ref = ref.group(1).strip(" |") if ref else ""
         title = re.search(r"Title\s*\|[\s|]*([^|]{8,220})", blob)
         title = title.group(1).strip(" |") if title else ""
         if len(title) < 8:
+            unreadable += 1
             continue
         proc = re.search(r"Process\s*\|[\s|]*([^|]{3,80})", blob)
         proc = proc.group(1).strip(" |") if proc else ""
@@ -611,6 +615,8 @@ def fetch_undp(progress, cfg=None):
         })
         if len(out) >= 120:
             break
+    if not out and india and unreadable == india:
+        raise ParseFailure(f"the UNDP search page lists {india} India notices, but none has a readable title")
     return out
 
 
@@ -720,8 +726,64 @@ def fetch_adb(progress, cfg=None):
     return out
 
 
+_GEM_CHASH = re.compile(r'id="chash"\s+value="([0-9a-f]+)"')  # the form GeM served when the fetcher was written
+_GEM_META = re.compile(r'name="csrf-token"\s+content="([^"]+)"')
+
+
+def _gem_token(page_html):
+    """The search token on GeM's all-bids page, or "" when there is none (a changed site or a check page).
+
+    SRC-13: today's exact patterns run first, so every page that worked still gives the same token. When they miss,
+    the page's tags are parsed: the hidden input with id "chash" or named "csrf_bd_gem_nk" (the field the search
+    posts), in any attribute order and with any value format, then the csrf-token meta tag."""
+    text = page_html or ""
+    m = _GEM_CHASH.search(text)
+    if m:
+        return m.group(1)
+    from html.parser import HTMLParser
+    found = {}
+
+    class _Tokens(HTMLParser):
+        def handle_starttag(self, tag, attrs):
+            a = {k: (v or "").strip() for k, v in attrs}
+            if tag == "input" and a.get("value"):
+                if a.get("id") == "chash":
+                    found.setdefault("chash", a["value"])
+                elif a.get("name") == "csrf_bd_gem_nk":
+                    found.setdefault("field", a["value"])
+            elif tag == "meta" and a.get("name", "").lower() == "csrf-token" and a.get("content"):
+                found.setdefault("meta", a["content"])
+
+    try:
+        parser = _Tokens(convert_charrefs=True)
+        parser.feed(text)
+        parser.close()
+    except Exception:
+        pass
+    if found.get("chash") or found.get("field"):
+        return found.get("chash") or found.get("field")
+    m = _GEM_META.search(text)
+    return m.group(1) if m else found.get("meta", "")
+
+
+def _gem_docs(data):
+    """The bid list of a GeM all-bids-data answer ({"response": {"response": {"docs": [...]}}}): [] when that block
+    has no docs, None when the answer does not have that shape (SRC-13: an API change must not read as "no bids")."""
+    inner = data.get("response") if isinstance(data, dict) else None
+    inner = inner.get("response") if isinstance(inner, dict) else None
+    if not isinstance(inner, dict):
+        return None
+    docs = inner.get("docs", [])
+    return docs if isinstance(docs, list) else None
+
+
 def fetch_gem(progress, cfg):
-    """Search GeM (bidplus.gem.gov.in) for consulting/study bids using the AJAX API."""
+    """Search GeM (bidplus.gem.gov.in) for consulting/study bids using the AJAX API.
+
+    Each keyword page is one search (two tries, the second with a fresh token). SRC-13: when no search works and no
+    bid was read, the run raises OutcomeError with the most common failure, so a GeM outage or API change is recorded
+    instead of SUCCESS_EMPTY; when some searches fail, the bids found are returned as a Partial. Requests and pacing
+    are unchanged for answers that worked; an HTTP error answer now gets the second try, as an HTML answer did."""
     GEM = "https://bidplus.gem.gov.in"
     gem_cfg = cfg.get("gem", {})
     if not gem_cfg.get("enabled", True):
@@ -733,21 +795,20 @@ def fetch_gem(progress, cfg):
     ])
     pages_per_kw = int(gem_cfg.get("pages_per_keyword", 2))
     out, seen = [], set()
+    searches_ok, failed = 0, []  # failed: (search, (outcome, reason, message))
 
     try:
         progress("GeM: connecting", 0)
         s = requests.Session()
         s.headers["User-Agent"] = "Mozilla/5.0 (tender-dashboard; bid alerts)"
-        page_html = s.get(f"{GEM}/all-bids", timeout=30).text
-        # Extract CSRF token (GeM uses a hidden 'chash' field)
-        m = re.search(r'id="chash"\s+value="([0-9a-f]+)"', page_html)
-        token = m.group(1) if m else ""
+        listing = s.get(f"{GEM}/all-bids", timeout=30)
+        token = _gem_token(listing.text)
         if not token:
-            # Fallback: try meta tag
-            m = re.search(r'name="csrf-token"\s+content="([^"]+)"', page_html)
-            token = m.group(1) if m else ""
-        if not token:
-            raise RuntimeError("GeM listing did not return a search token (site changed or check page shown) - skipped")
+            hit = http_failure(listing)
+            if hit:
+                raise OutcomeError(hit[0], hit[1], f"the GeM listing answered {hit[2]}")
+            raise OutcomeError("INTEGRATION_ERROR", "no_token",
+                               "GeM listing did not return a search token (site changed or check page shown) - skipped")
 
         for ki, kw in enumerate(kws):
             for page in range(1, pages_per_kw + 1):
@@ -758,25 +819,35 @@ def fetch_gem(progress, cfg):
                     "filter": {"bidStatusType": "ongoing_bids", "byType": "all", "highBidValue": "",
                                "byEndDate": {"from": "", "to": ""}, "sort": "Bid-Start-Date-Latest"},
                 }
-                docs = []
+                docs, fail = None, None
                 for attempt in range(2):
                     if not token:
                         try:
-                            p_html = s.get(f"{GEM}/all-bids", timeout=30).text
-                            m = re.search(r'id="chash"\s+value="([0-9a-f]+)"', p_html)
-                            token = m.group(1) if m else ""
-                        except Exception:
+                            token = _gem_token(s.get(f"{GEM}/all-bids", timeout=30).text)
+                        except Exception as e:
+                            fail = failure_of(e)
                             break
-                    if not token:
-                        break
+                        if not token:
+                            fail = ("INTEGRATION_ERROR", "no_token", "the GeM listing returned no search token")
+                            break
                     try:
                         r = s.post(f"{GEM}/all-bids-data", timeout=30,
                                    data={"payload": json.dumps(payload), "csrf_bd_gem_nk": token})
-                        data = r.json()
-                        docs = data.get("response", {}).get("response", {}).get("docs", [])
+                        hit = http_failure(r)
+                        if hit:
+                            raise OutcomeError(*hit)
+                        docs = _gem_docs(r.json())
+                        if docs is None:
+                            raise OutcomeError("INTEGRATION_ERROR", "unexpected_answer",
+                                               "the GeM search answer has no response.response block")
                         break
-                    except Exception:
+                    except Exception as e:
+                        fail, docs = failure_of(e), None
                         token = ""  # token expired; re-fetch on next attempt
+                if docs is None:
+                    failed.append((f"{kw} p{page}", fail or ("INTEGRATION_ERROR", "", "the GeM search failed")))
+                    continue
+                searches_ok += 1
                 if not docs:
                     continue
                 fresh = 0
@@ -811,10 +882,11 @@ def fetch_gem(progress, cfg):
                 if fresh == 0:
                     break  # newest-first: nothing new means stop paging
                 time.sleep(2)  # be polite to GeM
-    except Exception:
-        if not out:
-            raise  # report the failure; keep partial results otherwise
-    return out
+    except Exception as e:
+        if not out and not searches_ok:
+            raise  # nothing fetched: report the failure
+        failed.append(("run", failure_of(e)))  # keep what was fetched, and say why the run stopped early
+    return run_result(out, searches_ok, failed, what="GeM searches")
 
 
 def fetch_gem_docs_public(progress=lambda m, f: None, cfg=None):
@@ -963,10 +1035,30 @@ def _gem_first(d, key, default=""):
     return v[0] if isinstance(v, list) and v else (v if v != [] else default)
 
 
-def fetch_cppp(progress, cfg, solver_url="http://127.0.0.1:8000", deadline_ts=None):
+def fetch_cppp(progress, cfg, solver_url="http://127.0.0.1:8000", deadline_ts=None, cursor=None):
+    """CPPP (eprocure.gov.in) keyword searches behind an image CAPTCHA -> opportunity dicts.
+
+    Outcome contract (outcomes.py, plan Phase 2 item 3; CPPP-1 returned 0 rows for weeks while reporting OK):
+      * no search was accepted and no row was read -> raise OutcomeError: CAPTCHA_UNAVAILABLE with reason
+        captcha_rejected or solver_unavailable, INTEGRATION_ERROR / no_search_form (the form-token patterns missed),
+        ACCESS_RESTRICTED / http_4xx, NETWORK_FAILURE, TIMEOUT, or TIMEOUT / budget;
+      * some keyword searches failed -> Partial (reason "partial"); every row read is kept;
+      * the serverless time budget left keywords unsearched -> Partial (reason "budget");
+      * otherwise a plain list (empty when the accepted searches found nothing).
+    Requests, retries and pauses are unchanged, except in failure paths: a solver that raises, or gives no answer
+    three times in a row, ends the run with a recorded failure instead of more requests to the portal; an HTTP error
+    answer to a search is a failure (it used to count as an accepted search, and its CAPTCHA went to /feedback as a
+    verified label); and an empty keyword list no longer divides by zero.
+
+    With a time budget the keyword list is rotated: from cursor["start"] when a cursor dict is given (refresh() keeps
+    it in meta, so the next run continues after the last keyword this one reached, written to cursor["next"]), else
+    from the day of the year."""
     c = cfg.get("cppp", {})
     if not c.get("enabled", True):
         return []
+    if not captcha_automation(cfg):  # refresh() gates first; this also covers a direct call (D7)
+        raise OutcomeError("CAPTCHA_UNAVAILABLE", "switched_off",
+                           "automated CAPTCHA solving is switched off ([captcha] automation in config.toml)")
 
     solver = c.get("solver_url", solver_url)
     mode = c.get("mode", "cppp")   # cppp = the CPPP-fine-tuned model; the general fast ensemble outvotes it on cppp-style CAPTCHAs
@@ -974,10 +1066,11 @@ def fetch_cppp(progress, cfg, solver_url="http://127.0.0.1:8000", deadline_ts=No
     max_retries = c.get("max_retries", 8)
     fetch_details = c.get("fetch_details", True)   # server-side: resolve per-tender document links
     keywords = list(c.get("keywords", ["consultancy", "study", "research", "PMU", "evaluation", "MSME", "export promotion", "investment promotion", "industrial development"]))
-    if deadline_ts:
-        # serverless budget: rotate the starting keyword daily, so successive cron runs
-        # cover the whole list even when each run only fits a few keywords
-        start = date.today().timetuple().tm_yday % len(keywords)
+    start = 0
+    if deadline_ts and keywords:
+        # serverless budget: successive cron runs cover the whole list even when each run only fits a few keywords
+        start = (int(cursor.get("start") or 0) if isinstance(cursor, dict)
+                 else date.today().timetuple().tm_yday) % len(keywords)
         keywords = keywords[start:] + keywords[:start]
 
     # where to solve captchas: the local HTTP solver (fast 3-vote ensemble) when reachable,
@@ -1026,11 +1119,14 @@ def fetch_cppp(progress, cfg, solver_url="http://127.0.0.1:8000", deadline_ts=No
             pass
         return docs
 
+    searched, failed, skipped, reached = 0, [], 0, 0  # failed: (keyword, (outcome, reason, message))
     for kw_idx, kw in enumerate(keywords):
         if deadline_ts and time.time() > deadline_ts:
             progress("CPPP: time budget reached", kw_idx / max(len(keywords), 1))
+            skipped = len(keywords) - kw_idx
             break
         progress(f"CPPP: '{kw}'", kw_idx / max(len(keywords), 1))
+        fail, accepted, solver_broken, no_answer = None, False, False, 0
 
         for attempt in range(max_retries):
             if deadline_ts and time.time() > deadline_ts:
@@ -1038,33 +1134,43 @@ def fetch_cppp(progress, cfg, solver_url="http://127.0.0.1:8000", deadline_ts=No
             try:
                 session = requests.Session()
                 session.verify = True
-                
+
                 url = "https://eprocure.gov.in/cppp/latestactivetendersnew/cpppdata"
                 r = session.get(url, headers=UA, timeout=15)
                 html_text = r.text
-                
+
                 form_build_id = re.search(r'name="form_build_id"\s+value="([^"]+)"', html_text)
                 captcha_sid = re.search(r'name="captcha_sid"\s+value="([^"]+)"', html_text)
                 captcha_token = re.search(r'name="captcha_token"\s+value="([^"]+)"', html_text)
                 img_path = re.search(r'<img[^>]*src="(/cppp/image-captcha-generate/[^"]+)"', html_text)
-                
+
                 if not (form_build_id and captcha_sid and captcha_token and img_path):
+                    fail = http_failure(r) or ("INTEGRATION_ERROR", "no_search_form",
+                                               "the CPPP search form was not found (site changed or a check page)")
                     break
-                
+
                 img_url = "https://eprocure.gov.in" + img_path.group(1)
                 img_r = session.get(img_url, headers=UA, timeout=10)
-                
+
                 try:
                     # CPPP validates the answer CASE-SENSITIVELY (portal change 2026-10): it renders the code
                     # in uppercase, our model answers lowercase - submit uppercase
                     captcha_text = solve_captcha(img_r.content, session).upper()
-                except Exception:
-                    return out
-                
+                except Exception as e:
+                    fail = ("CAPTCHA_UNAVAILABLE", "solver_unavailable",
+                            f"the CAPTCHA solver failed: {type(e).__name__}: {e}")
+                    solver_broken = True
+                    break
+
                 if not captcha_text:
+                    fail = ("CAPTCHA_UNAVAILABLE", "solver_unavailable", "the CAPTCHA solver gave no answer")
+                    no_answer += 1
+                    if no_answer >= 3:  # the solver is down: stop instead of fetching more CAPTCHAs from the portal
+                        solver_broken = True
+                        break
                     time.sleep(2)
                     continue
-                
+
                 payload = {
                     "s_keyword": kw,
                     "s_state": "",
@@ -1076,11 +1182,16 @@ def fetch_cppp(progress, cfg, solver_url="http://127.0.0.1:8000", deadline_ts=No
                     "form_id": "latestactivetendersnew_form",
                     "op": "Search"
                 }
-                
+
                 res = session.post(url, data=payload, headers=UA, timeout=15)
                 if "the answer you entered for the captcha was not correct" in res.text.lower() or "math question" in res.text.lower():
+                    fail = ("CAPTCHA_UNAVAILABLE", "captcha_rejected", "CPPP rejected the CAPTCHA answer")
                     time.sleep(2)
                     continue
+                hit = http_failure(res)
+                if hit:  # an error page is not an accepted search, and its CAPTCHA answer is not a verified label
+                    fail = hit[:2] + (f"the CPPP search answered {hit[2]}",)
+                    break
 
                 # the portal accepted our answer, so (image, captcha_text) is REAL labelled
                 # training data - save it via the solver's /feedback for the next fine-tune
@@ -1141,12 +1252,29 @@ def fetch_cppp(progress, cfg, solver_url="http://127.0.0.1:8000", deadline_ts=No
                                 "docs": json.dumps(docs) if (docs["bid"] or docs["rfp"]) else "",
                                 "status": "open"
                             })
+                accepted = True
                 break
-            except Exception:
-                pass
-            
+            except Exception as e:
+                fail = failure_of(e)
+
             time.sleep(2)
-    return out
+
+        if accepted:
+            searched += 1
+            reached += 1
+        elif fail:
+            failed.append((kw, fail))
+            reached += 1
+        else:  # the budget ran out before this keyword's first attempt
+            skipped = len(keywords) - kw_idx
+            break
+        if solver_broken:  # every later keyword would fail the same way: record them, do not search them
+            failed += [(k, ("CAPTCHA_UNAVAILABLE", "solver_unavailable", f"not searched: {fail[2]}"))
+                       for k in keywords[kw_idx + 1:]]
+            break
+    if deadline_ts and isinstance(cursor, dict) and keywords:
+        cursor.update(start=start, next=(start + max(reached, 1)) % len(keywords))
+    return run_result(out, searched, failed, skipped, what="CPPP keyword searches")
 
 
 # ---------------------------------------------------------------- notifications and deadlines
@@ -1484,6 +1612,22 @@ def push_settings(cfg):
     return live, key
 
 
+def push_health_to_live(con, cfg):
+    """PC only: send this machine's source health to the live app (POST /api/push_health, plan Phase 2 item 12,
+    REV-4), so the cloud dashboard also shows the sources only the PC fetches (GeP through a browser, the browser
+    portals, GeM documents with a login). Does nothing when pushes are not set up. Raises on a failed push."""
+    live_url, push_key = push_settings(cfg)
+    if not live_url or not push_key:
+        return 0
+    rows = [health_view(r) for r in con.execute("SELECT * FROM source_health")]
+    import urllib.request as _url
+    req = _url.Request(live_url.rstrip("/") + "/api/push_health", data=json.dumps({"rows": rows}).encode(),
+                       headers={"Content-Type": "application/json", "X-Push-Key": push_key})
+    with _url.urlopen(req, timeout=60) as r:
+        json.load(r)
+    return len(rows)
+
+
 def mirror_all(con, cfg):
     """Push the complete local book of business to the live app.
 
@@ -1520,9 +1664,12 @@ def mirror_all(con, cfg):
     return totals
 
 
-# ---------------------------------------------------------------- source health (plan items 2.1 and 2.4)
-FAILURE_OUTCOMES = {"NETWORK_FAILURE", "TIMEOUT", "ACCESS_RESTRICTED", "INTEGRATION_ERROR", "PARSE_FAILURE",
-                    "CAPTCHA_UNAVAILABLE"}
+# ---------------------------------------------------------------- source health (plan Phase 2 items 1 and 4)
+# The vocabulary and the pure bookkeeping (FAILURE_OUTCOMES, next_health, health_view, ...) live in outcomes.py and are
+# imported at the top, so tenders.FAILURE_OUTCOMES and tenders.next_health keep working for existing callers.
+GEM_SESSION = os.path.join(HERE, "gem_session.json")  # a saved GeM login (gem_login.py) enables the login pass
+_HEALTH_COLUMNS = ("outcome", "count", "new", "error", "secs", "last_attempted", "last_successful",
+                   "last_new_tender", "consecutive_failures", "consecutive_zero_results")
 
 
 def captcha_automation(cfg):
@@ -1533,38 +1680,137 @@ def captcha_automation(cfg):
     return v not in ("off", "false", "no", "0")
 
 
-def next_health(prev, outcome, reason="", count=0, new=0, error="", secs=0.0, now=None):
-    """The next source_health record, from the previous one and this run's result. A pure function.
+def save_health(con, rows):
+    """Persist (name, record) pairs from next_health() into source_health, one UPSERT per row; the caller commits.
 
-    * last_successful is the last run that returned results, and last_new_tender the last run that added a tender.
-      Both carry forward otherwise (the 11-28 version reset them to 0 after any empty run).
-    * An empty run is not a failure, and not proof of health either: it extends consecutive_zero_results.
-    * Until a reason column exists (plan Phase 2), the reason is kept at the start of the error text."""
-    now = now or time.time()
-    prev = prev or {}
-    rec = {"outcome": outcome, "count": int(count or 0), "new": int(new or 0), "secs": float(secs or 0.0),
-           "error": ((f"[{reason}] " if reason else "") + (error or ""))[:300],
-           "last_attempted": now,
-           "last_successful": prev.get("last_successful") or 0,
-           "last_new_tender": prev.get("last_new_tender") or 0,
-           "consecutive_failures": int(prev.get("consecutive_failures") or 0),
-           "consecutive_zero_results": int(prev.get("consecutive_zero_results") or 0)}
-    if outcome == "SUCCESS_WITH_RESULTS":
-        rec.update(last_successful=now, consecutive_failures=0, consecutive_zero_results=0)
-    elif outcome == "SUCCESS_EMPTY":
-        rec.update(consecutive_failures=0, consecutive_zero_results=rec["consecutive_zero_results"] + 1)
+    Only these columns are written, so a column added later (by a migration or another phase) keeps its value.
+    reason and ran (migration 2) are written when the table has them. On a table without a reason column the reason
+    goes back to its Phase 1 place, a "[reason] " prefix of the error text, which outcomes.health_view() reads."""
+    have = {r[1] for r in con.execute("PRAGMA table_info(source_health)")}
+    cols = list(_HEALTH_COLUMNS) + [c for c in ("reason", "ran") if c in have]
+    names = ", ".join(f'"{c}"' for c in ["name"] + cols)
+    updates = ", ".join(f'"{c}"=excluded."{c}"' for c in cols)
+    sql = (f"INSERT INTO source_health ({names}) VALUES ({', '.join('?' * (len(cols) + 1))}) "
+           f"ON CONFLICT(name) DO UPDATE SET {updates}")
+    for name, h in rows:
+        rec = dict(h)
+        rec["reason"] = str(rec.get("reason") or "")
+        rec["ran"] = 1 if rec.get("ran", True) else 0
+        if "reason" not in have and rec["reason"]:
+            rec["error"] = f"[{rec['reason']}] {rec.get('error') or ''}"
+        rec["error"] = str(rec.get("error") or "")[:300]
+        con.execute(sql, [name] + [rec.get(c, 0) for c in cols])
+
+
+# ---------------------------------------------------------------- slice rotation (plan Phase 2 item 6; SRC-4, SYNC-5)
+# Serverless runs fetch a slice of the static portals, the GeP portals and the CPPP keywords. The slice used to start
+# at the day of the year, so both cron runs of a day fetched the same slice and a portal was fetched on a few days in
+# a row and then not for weeks. Now each run starts where the previous one stopped: meta "rotation" keeps one cursor
+# per group, and a fetcher that rotates reports where the next run should start (cursor["next"]).
+ROTATION_KEY = "rotation"
+ROTATION_GROUPS = {"Static portals": "static", "State portals (GeP)": "gep", "CPPP": "cppp"}
+
+
+def load_rotation(con):
+    """{group: next start index} from meta (empty when there is none or it cannot be read)."""
+    try:
+        row = con.execute("SELECT v FROM meta WHERE k=?", (ROTATION_KEY,)).fetchone()
+        data = json.loads(row[0]) if row else {}
+        return {k: int(v) for k, v in data.items() if isinstance(v, (int, float))} if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_rotation(con, rotation):
+    con.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (ROTATION_KEY, json.dumps(rotation, sort_keys=True)))
+
+
+def refresh_steps(cfg, cursors=None):
+    """The refresh steps as (name, enabled, fn) tuples. Names are unique: they are keys in meta.last_refresh and
+    source_health. fn(progress) returns opportunity dicts (a list or outcomes.Partial), or an int for steps that update
+    stored rows in place. cursors: {group: cursor dict} for the rotating steps (see rotate_slice)."""
+    cursors = cursors if cursors is not None else {}
+    gem_on = cfg.get("gem", {}).get("enabled", True)
+    cppp_budget = float(cfg.get("cppp", {}).get("serverless_budget", 35))
+    steps = [
+        ("World Bank", True, lambda p: fetch_worldbank(p, days=int(cfg.get("worldbank_days", 60)))),
+        ("ADB", True, lambda p: fetch_adb(p, cfg)),
+        ("UNDP", True, lambda p: fetch_undp(p, cfg)),
+        ("GeM", gem_on, lambda p: fetch_gem(p, cfg)),
+        ("GeM documents", gem_on, lambda p: fetch_gem_docs_public(p, cfg)),
+        ("Static portals", cfg.get("static", {}).get("enabled", True),
+         lambda p: __import__("fetch_static").fetch_static_all(p, cfg, cursor=cursors.get("static"))),
+        # serverless cron runs have a time budget: CPPP gets a share of it, and successive runs continue the keyword
+        # list where the last one stopped - local runs have no budget
+        ("CPPP", cfg.get("cppp", {}).get("enabled", True),
+         lambda p: fetch_cppp(p, cfg, deadline_ts=time.time() + cppp_budget, cursor=cursors.get("cppp"))
+         if SERVERLESS else fetch_cppp(p, cfg)),
+    ]
+    if not SERVERLESS:
+        # NIC GeP state portals: headless-browser + captcha-solver worker (local machine only)
+        steps.append(("State portals (GeP)", bool(cfg.get("stategep", {}).get("portals")),
+                      lambda p: __import__("fetch_stategep").fetch_stategep_all(p, cfg, cursor=cursors.get("gep"))))
+        # GeM bid documents (login-gated on GeM; needs a saved session via gem_login.py). It returns the number of
+        # rows it updated, which is the step's count (DOC-9: the count used to be thrown away)
+        steps.append(("GeM documents (login)", os.path.exists(GEM_SESSION),
+                      lambda p: __import__("fetch_gem_docs").fetch_gem_docs(p, cfg)))
     else:
-        rec["consecutive_failures"] += 1
-    if rec["new"] > 0:
-        rec["last_new_tender"] = now
-    return rec
+        # NIC GeP state portals, serverless edition: plain-HTTP Tapestry flow +
+        # bundled int8 GeP specialist (2 portals/run; local browser worker covers the rest)
+        steps.append(("State portals (GeP)", bool(cfg.get("stategep", {}).get("portals")),
+                      lambda p: __import__("fetch_stategep").fetch_stategep_serverless_all(
+                          p, cfg, cursor=cursors.get("gep"))))
+    # Document enrichment: pull eligibility/scope/JV from captured RFP/bid PDFs into empty tab fields (capped per run;
+    # filled rows are skipped next time). Without pypdf it is reported as not run, never as an empty success.
+    steps.append(("Document enrichment", True,
+                  lambda p: require_module("pypdf", "PDF text extraction") or enrich_from_docs(p, cfg)))
+    # Money fields: EMD/value scraped from notice pages into empty tab fields
+    steps.append(("Money fields", True, lambda p: enrich_money(p, cfg)))
+    return steps
+
+
+def _portal_runs(module):
+    """The per-portal records a fetch module left in its LAST_RUN dict for this run ({} if it keeps none)."""
+    runs = getattr(sys.modules.get(module), "LAST_RUN", None)
+    return {k: v for k, v in runs.items() if isinstance(v, dict)} if isinstance(runs, dict) else {}
+
+
+def _clear_portal_runs(module):
+    """Empty a fetch module's LAST_RUN before its step, so a step that fails early never reports the last run's
+    portals as this run's (warm serverless instances and the PC app keep module globals between refreshes)."""
+    runs = getattr(sys.modules.get(module), "LAST_RUN", None)
+    if isinstance(runs, dict):
+        runs.clear()
+
+
+def _portal_health_rows(prefix, runs, health, step_new):
+    """source_health rows for one step's portals ('Static: bhel', ...), from the fetch module's LAST_RUN records.
+
+    new is counted from each record's "ids" against the ids this step's upserts created. Returns (rows, failed,
+    attempted): failed lists "key (reason)" for portals that ran and failed; portals that did not run (no browser
+    here) are neither failures nor attempts."""
+    rows, failed, attempted = [], [], 0
+    for key, run in runs.items():
+        name = f"{prefix}{key}"
+        outcome, reason, ran = run.get("outcome") or "INTEGRATION_ERROR", run.get("reason") or "", run_ran(run)
+        new = sum(1 for i in (run.get("ids") or ()) if i in step_new)
+        rows.append((name, next_health(health.get(name), outcome, reason=reason, count=run.get("count", 0), new=new,
+                                       error=run.get("error", ""), secs=run.get("secs", 0.0), ran=ran)))
+        if ran:
+            attempted += 1
+            if outcome in FAILURE_OUTCOMES:
+                failed.append(f"{key} ({reason or outcome.lower()})")
+    return rows, failed, attempted
 
 
 # ---------------------------------------------------------------- refresh
 def refresh(progress=lambda msg, frac: None, notify_new=False):
     """Fetch every automated source, store changes, re-score, close expired items and send reminders.
 
-    Each source's outcome (count / new / error / duration) is recorded so the dashboard can show source health."""
+    Every enabled step, and every portal of a step that reports per portal, gets exactly one outcome (outcomes.py).
+    meta.last_refresh.sources keeps one entry per step with name/enabled/ok/count/new/secs/error, plus outcome,
+    reason, ran and role; source_health keeps the history per step and per portal (plan Phase 2 items 1 and 4).
+    A Partial with reason "partial" is listed in errors; reason "budget" is not (serverless slices are by design)."""
     cfg = load_config()
     con = db()
     summary, errors, sources, new_ids = {"new": 0, "updated": 0, "unchanged": 0}, [], [], []
@@ -1573,63 +1819,46 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
     import tls
     tls.configure(cfg)
     automation = captcha_automation(cfg)
-    steps = [
-        ("World Bank", True, lambda p: fetch_worldbank(p, days=int(cfg.get("worldbank_days", 60)))),
-        ("ADB", True, lambda p: fetch_adb(p, cfg)),
-        ("UNDP", True, lambda p: fetch_undp(p, cfg)),
-        ("GeM", cfg.get("gem", {}).get("enabled", True), lambda p: fetch_gem(p, cfg)),
-        ("GeM documents", cfg.get("gem", {}).get("enabled", True), lambda p: fetch_gem_docs_public(p, cfg)),
-        ("Static portals", cfg.get("static", {}).get("enabled", True),
-         lambda p: __import__("fetch_static").fetch_static_all(p, cfg)),
-        # serverless cron runs cap at ~60s: give CPPP a time budget (keywords rotate daily so
-        # the whole list gets covered across runs) - local runs have no budget
-        ("CPPP", cfg.get("cppp", {}).get("enabled", True),
-         lambda p: fetch_cppp(p, cfg, deadline_ts=time.time() + float(cfg.get("cppp", {}).get("serverless_budget", 35))) if SERVERLESS else fetch_cppp(p, cfg)),
-    ]
-    if not SERVERLESS:
-        # NIC GeP state portals: headless-browser + captcha-solver worker (local machine only)
-        steps.append(("State portals (GeP)", bool(cfg.get("stategep", {}).get("portals")),
-                      lambda p: __import__("fetch_stategep").fetch_stategep_all(p, cfg)))
-        # GeM bid documents (login-gated on GeM; needs a saved session via gem_login.py)
-        steps.append(("GeM documents (login)", os.path.exists(os.path.join(HERE, "gem_session.json")),
-                      lambda p: (__import__("fetch_gem_docs").fetch_gem_docs(p, cfg), [])[1]))
-    else:
-        # NIC GeP state portals, serverless edition: plain-HTTP Tapestry flow +
-        # bundled int8 GeP specialist (2 portals/run; local browser worker covers the rest)
-        steps.append(("State portals (GeP)", bool(cfg.get("stategep", {}).get("portals")),
-                      lambda p: __import__("fetch_stategep").fetch_stategep_serverless_all(p, cfg)))
-    # Document enrichment: pull eligibility/scope/JV from captured RFP/bid PDFs
-    # into empty tab fields (capped per run; filled rows are skipped next time)
-    steps.append(("Document enrichment", True, lambda p: enrich_from_docs(p, cfg)))
-    # Money fields: EMD/value scraped from notice pages into empty tab fields
-    steps.append(("Money fields", True, lambda p: enrich_money(p, cfg)))
+    rotation = load_rotation(con)
+    cursors = {group: {"start": rotation.get(group, 0)} for group in ROTATION_GROUPS.values()}
+    steps = refresh_steps(cfg, cursors)
     gated = {"CPPP", "State portals (GeP)"}  # portals behind a CAPTCHA (plan decision D7)
     try:
         health = {r["name"]: dict(r) for r in con.execute("SELECT * FROM source_health").fetchall()}
     except Exception:
         health = {}
-    health_rows = []  # (name, record) persisted below: one per step, plus one per static portal
+    health_rows = []  # (name, record) persisted below: one per step that took part, plus one per portal
 
     for i, (name, enabled, fn) in enumerate(steps):
-        rec = {"name": name, "enabled": bool(enabled), "ok": None, "count": 0, "new": 0, "error": "", "secs": 0.0}
+        rec = {"name": name, "enabled": bool(enabled), "ok": None, "count": 0, "new": 0, "error": "", "secs": 0.0,
+               "outcome": None, "reason": "", "ran": False, "role": step_role(name)}
         sources.append(rec)
         if not enabled:
+            # switched off in config.toml: no outcome, and no source_health write, so its row keeps the last real run
+            rec["reason"] = "disabled"
             continue
         if name in gated and not automation:
-            rec.update(ok=False, outcome="CAPTCHA_UNAVAILABLE",
+            rec.update(ok=False, outcome="CAPTCHA_UNAVAILABLE", reason="switched_off",
                        error="Not searched: automated CAPTCHA solving is switched off ([captcha] automation in "
                              "config.toml). Check this portal by hand.")
             health_rows.append((name, next_health(health.get(name), "CAPTCHA_UNAVAILABLE", reason="switched_off",
                                                   error=rec["error"])))
             continue
         sub = lambda msg, f, i=i: progress(msg, (i + min(max(f, 0), 1)) / len(steps))
+        group = PORTAL_GROUPS.get(name)  # (fetch module, row prefix) for the steps that report per portal
+        if group:
+            _clear_portal_runs(group[0])
+        step_new, raised = set(), False
         t0 = time.time()
         try:
-            items = fn(sub)
-            if isinstance(items, int):  # steps that update rows in place report how many they changed
-                count, items = items, []
+            result = fn(sub)
+            # an outcomes.Partial says why the run is incomplete; read it before "result or []" (an empty one is falsy)
+            reason = str(getattr(result, "reason", "") or "")
+            error = str(getattr(result, "error", "") or "")[:300]
+            if isinstance(result, int):  # steps that update rows in place report how many they changed
+                count, items = result, []
             else:
-                items = items or []
+                items = result or []
                 count = len(items)
             for it in items:
                 res = upsert(con, it)
@@ -1637,51 +1866,46 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
                 if res == "new":
                     rec["new"] += 1
                     new_ids.append(it["id"])
+                    step_new.add(it["id"])
                 if not SERVERLESS and res in ("new", "updated"):
                     changed_items.append(it)
             con.commit()
-            outcome = "SUCCESS_WITH_RESULTS" if count > 0 else "SUCCESS_EMPTY"
-            rec.update(outcome=outcome, count=count, ok=True, error="", secs=round(time.time() - t0, 1))
-            health_rows.append((name, next_health(health.get(name), outcome, count=count, new=rec["new"],
-                                                  secs=rec["secs"])))
+            rec["count"] = count
+            outcome, ran = ("SUCCESS_WITH_RESULTS" if count > 0 else "SUCCESS_EMPTY"), True
+            if reason == "partial" and error:  # "budget" is by design (serverless slices) and stays off the banner
+                errors.append(f"{name}: {error}")
         except Exception as e:
-            err_msg = f"{type(e).__name__}: {e}"[:300]
-            tls_error = tls.is_tls_error(e)
-            outcome = ("NETWORK_FAILURE" if tls_error else "TIMEOUT" if "Timeout" in type(e).__name__
-                       else "INTEGRATION_ERROR")
-            rec.update(outcome=outcome, ok=False, error=err_msg, secs=round(time.time() - t0, 1))
-            errors.append(f"{name}: {err_msg}")
-            health_rows.append((name, next_health(health.get(name), outcome, reason="tls" if tls_error else "",
-                                                  error=err_msg, secs=rec["secs"])))
-        if name == "Static portals":
-            # per-portal outcomes recorded by fetch_static_all (plan items 2.1-2.2): a failing portal is listed,
-            # never hidden inside an "OK" step
-            portal_runs = getattr(sys.modules.get("fetch_static"), "LAST_RUN", None) or {}  # no re-import outside the try
-            failed = []
-            for key, run in portal_runs.items():
-                pname = f"Static: {key}"
-                health_rows.append((pname, next_health(health.get(pname), run["outcome"], reason=run.get("reason", ""),
-                                                       count=run.get("count", 0), error=run.get("error", ""),
-                                                       secs=run.get("secs", 0.0))))
-                if run["outcome"] in FAILURE_OUTCOMES:
-                    failed.append(f"{key} ({run.get('reason') or run['outcome'].lower()})")
+            raised = True
+            outcome, reason = classify_exception(e)
+            error = describe_exception(e)
+            ran = ran_for(reason)
+            errors.append(f"{name}: {error}")
+        rec["secs"] = round(time.time() - t0, 1)
+        if group:
+            # per-portal outcomes left by the fetch module (plan items 1, 2.1-2.2): a failing portal is listed, never
+            # hidden inside an "OK" step, and the step's own outcome follows its portals
+            runs = _portal_runs(group[0])
+            rows, failed, attempted = _portal_health_rows(group[1], runs, health, step_new)
+            health_rows += rows
+            if runs and not raised:
+                outcome, reason, ran = aggregate_outcome(runs.values())
             if failed:
-                errors.append(f"Static portals: {len(failed)} of {len(portal_runs)} failed: {', '.join(failed)}"[:300])
-                rec["error"] = errors[-1]
+                errors.append(f"{name}: {len(failed)} of {attempted} failed: {', '.join(failed)}"[:300])
+                error = error or errors[-1]
+        rec.update(outcome=outcome, reason=reason, ran=ran, ok=outcome not in FAILURE_OUTCOMES, error=error)
+        health_rows.append((name, next_health(health.get(name), outcome, reason=reason, count=rec["count"],
+                                              new=rec["new"], error=error, secs=rec["secs"], ran=ran)))
+        rgroup = ROTATION_GROUPS.get(name)
+        if rgroup and "next" in cursors[rgroup]:  # the fetcher rotated: the next run continues after this slice
+            rotation[rgroup] = int(cursors[rgroup]["next"])
 
-    # Persist source health
+    # Persist source health and the rotation cursors
     try:
-        for hname, h in health_rows:
-            con.execute("""INSERT OR REPLACE INTO source_health
-                (name, outcome, count, new, error, secs, last_attempted, last_successful,
-                 last_new_tender, consecutive_failures, consecutive_zero_results)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
-                (hname, h["outcome"], h["count"], h["new"], h["error"], h["secs"], h["last_attempted"],
-                 h["last_successful"], h["last_new_tender"], h["consecutive_failures"], h["consecutive_zero_results"]))
+        save_health(con, health_rows)
+        save_rotation(con, rotation)
         con.commit()
     except Exception as e:
         errors.append(f"Source health persist: {type(e).__name__}: {e}"[:200])
-
 
     if not SERVERLESS and changed_items:
         live_url, push_key = push_settings(cfg)
@@ -1712,6 +1936,11 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
             mirror_all(con, cfg)
         except Exception as e:
             errors.append(f"Full mirror to live: {type(e).__name__}: {e}"[:200])
+    if not SERVERLESS:
+        try:
+            push_health_to_live(con, cfg)
+        except Exception as e:
+            errors.append(f"Health push to live: {type(e).__name__}: {e}"[:200])
     try:
         if notify_new and new_ids:
             dcfg = cfg.get("notify", {}).get("deadlines", {})

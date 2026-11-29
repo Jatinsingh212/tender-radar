@@ -36,6 +36,7 @@ from starlette.concurrency import run_in_threadpool
 
 import cloudsync
 import docfetch
+import sourcehealth
 import tenders as T
 import tls
 
@@ -182,7 +183,7 @@ def _trusted(request):
             request.headers.get("authorization", "").encode(), f"Bearer {secret}".encode()):
         return True
     key = os.environ.get("TENDER_PUSH_KEY", "")
-    if path == "/api/push_tenders" and key and hmac.compare_digest(request.headers.get("x-push-key", "").encode(), key.encode()):
+    if path in PUSH_PATHS and key and hmac.compare_digest(request.headers.get("x-push-key", "").encode(), key.encode()):
         return True
     return valid_session(request.cookies.get(COOKIE, ""))
 
@@ -214,7 +215,7 @@ async def cloud_sync(request, call_next):
     path = request.url.path
     if not (SYNC and path.startswith("/api/")):
         return await call_next(request)
-    T.get_db_path()  # cold start restores the saved copy
+    await run_in_threadpool(T.get_db_path)  # a cold start restores the saved copy, off the event loop (SYNC-17)
     if not _trusted(request):
         return await call_next(request)  # no Blob traffic for unauthenticated callers
     changed = request.method in ("POST", "DELETE") or path == "/api/cron"
@@ -277,7 +278,8 @@ async def cloud_sync(request, call_next):
             cloudsync.writer_finished()
 
 
-HEAVY_WRITERS = {"/api/cron", "/api/push_tenders"}
+HEAVY_WRITERS = {"/api/cron", "/api/push_tenders", "/api/push_health"}  # never run on a copy that was not checked
+PUSH_PATHS = {"/api/push_tenders", "/api/push_health"}  # machine-to-machine, authenticated with X-Push-Key
 
 
 SECURITY_HEADERS = {"X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin"}
@@ -580,6 +582,7 @@ def data():
         schedules = [dict(r) for r in con.execute("SELECT * FROM schedule ORDER BY id")]
         notifications = [dict(r) for r in con.execute("SELECT * FROM notify_log ORDER BY at DESC LIMIT 30")]
         push_devices = [dict(r) for r in con.execute("SELECT endpoint, device, created FROM push_sub ORDER BY created")]
+        health = _health_block(con)
     ports = T.portals(CFG)
     for p in ports:
         p["checked_at"] = checks.get(p["name"])
@@ -603,7 +606,21 @@ def data():
                          "desktop_enabled": bool(CFG.get("notify", {}).get("desktop", True)),
                          "push": bool(T.VAPID_PUBLIC and T.VAPID_PRIVATE), "push_devices": push_devices},
             "deadline_days": CFG.get("notify", {}).get("deadlines", {}).get("days_before", [7, 3, 1]),
-            "serverless": T.SERVERLESS, "auth_required": AUTH_ON}
+            "serverless": T.SERVERLESS, "auth_required": AUTH_ON, "health": health}
+
+
+def _health_block(con):
+    """The source-health block (sourcehealth.py) from this server's source_health rows and the PC's last push.
+    A problem here is reported inside the block and never breaks /api/data."""
+    try:
+        rows = [dict(r) for r in con.execute("SELECT * FROM source_health")]
+        pc = None
+        if T.SERVERLESS:
+            row = con.execute("SELECT v FROM meta WHERE k='pc_health'").fetchone()
+            pc = json.loads(row["v"]) if row else None
+        return sourcehealth.block(rows, "cloud" if T.SERVERLESS else "pc", pc)
+    except Exception as e:
+        return {"error": f"{type(e).__name__}: {e}"[:200], "sources": [], "counts": {}}
 
 
 @app.get("/api/progress", dependencies=[Depends(require_token)])
@@ -740,6 +757,26 @@ def push_tenders(request: Request, body: dict = Body(...)):
 
 
 PUSH_STATUSES = {"open", "closed", "awarded", "cancelled"}
+
+
+@app.post("/api/push_health")
+def push_health(request: Request, body: dict = Body(...)):
+    """The PC's source health, so the cloud dashboard also shows the sources only the PC can fetch (plan Phase 2 item
+    12, REV-4). Authenticated like /api/push_tenders (X-Push-Key). Replaces the previous push; the rows are validated
+    and trimmed (sourcehealth.clean_push_rows) and shown with origin "pc" and the time they arrived."""
+    key = os.environ.get("TENDER_PUSH_KEY", "")
+    given = request.headers.get("x-push-key", "")
+    if not key or not hmac.compare_digest(given.encode(), key.encode()):  # constant-time (SEC-8)
+        raise HTTPException(401, "invalid push key")
+    try:
+        rows = sourcehealth.clean_push_rows(body.get("rows"))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    with closing(T.db()) as con:
+        con.execute("INSERT OR REPLACE INTO meta VALUES ('pc_health', ?)",
+                    (json.dumps({"at": time.time(), "rows": rows}),))
+        con.commit()
+    return {"ok": True, "rows": len(rows)}
 
 
 @app.post("/api/portal_check", dependencies=[Depends(require_token)])

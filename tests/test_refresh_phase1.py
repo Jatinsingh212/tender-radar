@@ -1,4 +1,5 @@
-"""refresh() under Phase 1: CAPTCHA switch (D7), step counts, per-portal static health (items 2.1-2.2), next_health."""
+"""refresh() under Phase 1: CAPTCHA switch (D7), step counts, per-portal static health (items 2.1-2.2), next_health.
+Since Phase 2 the reason has its own column (migration 2) instead of a "[reason] " prefix of the error text."""
 import json
 
 import pytest
@@ -32,7 +33,7 @@ def fake_sources(monkeypatch, tmp_db):
     monkeypatch.setattr(fetch_stategep, "fetch_stategep_all", must_not_run)
     monkeypatch.setattr(fetch_stategep, "fetch_stategep_serverless_all", must_not_run)
 
-    def static_all(progress, cfg):
+    def static_all(progress, cfg, cursor=None):
         F.LAST_RUN.clear()
         F.LAST_RUN["bhel"] = {"outcome": "NETWORK_FAILURE", "reason": "tls", "count": 0, "error": "SSLError: bad chain", "secs": 0.1}
         F.LAST_RUN["nabard"] = {"outcome": "SUCCESS_WITH_RESULTS", "reason": "", "count": 1, "error": "", "secs": 0.1}
@@ -56,10 +57,12 @@ def test_refresh_gates_captcha_portals_and_records_health(fake_sources):
     for name in ("CPPP", "State portals (GeP)"):
         assert src[name]["ok"] is False and src[name]["outcome"] == "CAPTCHA_UNAVAILABLE"
         assert "switched off" in src[name]["error"]
-        assert health[name]["outcome"] == "CAPTCHA_UNAVAILABLE" and health[name]["error"].startswith("[switched_off]")
+        assert health[name]["outcome"] == "CAPTCHA_UNAVAILABLE" and health[name]["reason"] == "switched_off"
+        assert health[name]["ran"] == 0 and health[name]["error"].startswith("Not searched")
     assert src["GeM documents"]["count"] == 3 and src["Money fields"]["count"] == 2  # int counts, not 0
     assert "GeM documents (login)" in src and src["GeM documents (login)"]["enabled"] is False
-    assert health["Static: bhel"]["outcome"] == "NETWORK_FAILURE" and health["Static: bhel"]["error"].startswith("[tls]")
+    assert health["Static: bhel"]["outcome"] == "NETWORK_FAILURE" and health["Static: bhel"]["reason"] == "tls"
+    assert health["Static: bhel"]["error"] == "SSLError: bad chain"
     assert health["Static: nabard"]["outcome"] == "SUCCESS_WITH_RESULTS"
     assert any(e.startswith("Static portals: 1 of 2 failed: bhel (tls)") for e in errors)
     assert summary["new"] == 4

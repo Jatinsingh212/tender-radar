@@ -84,9 +84,33 @@ PREVIEW_ROWS = [
      "scope": "Preview row. Its notice link is a javascript: URL, which the page must not turn into a link.",
      "deadline": "2027-01-05", "link": "javascript:alert(document.cookie)", "status": "open", "docs": ""},
 ]
+# Source health as Phase 2 records it, so the Settings tables can be checked (fixed, invented preview values)
+_now = __import__("time").time()
+PREVIEW_HEALTH = [
+    ("World Bank", dict(outcome="SUCCESS_WITH_RESULTS", reason="partial", count=120, error="page 3 failed, 120 notices kept: ReadTimeout")),
+    ("GeM", dict(outcome="ACCESS_RESTRICTED", reason="http_403", error="the GeM listing answered HTTP 403")),
+    ("UNDP", dict(outcome="SUCCESS_EMPTY")),
+    ("CPPP", dict(outcome="CAPTCHA_UNAVAILABLE", reason="solver_unavailable", error="the CAPTCHA solver gave no answer")),
+    ("State portals (GeP)", dict(outcome="CAPTCHA_UNAVAILABLE", reason="captcha_blank", error="State portals (GeP): 2 of 2 failed")),
+    ("GeP: TN GeP", dict(outcome="CAPTCHA_UNAVAILABLE", reason="captcha_blank", error="the CAPTCHA image is 812 bytes, below the 1500-byte check")),
+    ("Static: sidbi", dict(outcome="INTEGRATION_ERROR", reason="missing_dependency", ran=False, error="not fetched here: this portal needs a browser")),
+    ("Static: bhel", dict(outcome="SUCCESS_WITH_RESULTS", count=8, new=1)),
+    ("Money fields", dict(outcome="SUCCESS_EMPTY")),
+]
 con = T.db()
 for item in PREVIEW_ROWS:
     T.upsert(con, item)
+T.save_health(con, [(name, T.next_health(None, now=_now - 3600, **rec)) for name, rec in PREVIEW_HEALTH])
+_sources = [{"name": n, "enabled": True, "ok": r["outcome"] not in T.FAILURE_OUTCOMES, "count": r.get("count", 0),
+             "new": r.get("new", 0), "error": r.get("error", ""), "secs": 1.0, "outcome": r["outcome"],
+             "reason": r.get("reason", ""), "ran": r.get("ran", True), "role": T.step_role(n)}
+            for n, r in PREVIEW_HEALTH if ":" not in n]
+_sources.append({"name": "ADB", "enabled": False, "ok": None, "count": 0, "new": 0, "error": "", "secs": 0.0,
+                 "outcome": None, "reason": "disabled", "ran": False, "role": "discovery"})
+con.execute("INSERT OR REPLACE INTO meta VALUES ('last_refresh', ?)", (json.dumps(
+    {"at": _now - 3600, "summary": {"new": 1, "updated": 0, "unchanged": 3, "new_ids": []},
+     "errors": ["World Bank: page 3 failed, 120 notices kept: ReadTimeout", "GeM: the GeM listing answered HTTP 403"],
+     "sources": _sources}),))
 con.commit()
 con.close()
 print(f"preview_safe: throwaway database {os.environ['TENDER_DB']}; network blocked; http://127.0.0.1:{port}/", flush=True)

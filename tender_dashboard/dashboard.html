@@ -89,6 +89,7 @@ svg.i.sm { width: 15px; height: 15px; } svg.i.xs { width: 13px; height: 13px; }
 .sync-box { font-size: 12px; color: var(--muted); padding: 0 6px; display: flex; align-items: center; gap: 8px; }
 .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--good); box-shadow: 0 0 0 3px var(--good-weak); flex-shrink: 0; }
 .status-dot.bad { background: var(--bad); box-shadow: 0 0 0 3px var(--bad-weak); } .status-dot.off { background: var(--dim); box-shadow: none; }
+.status-dot.warn { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-weak); }
 
 .main { min-width: 0; display: flex; flex-direction: column; }
 .topbar { position: sticky; top: 0; z-index: 60; background: color-mix(in srgb, var(--bg) 86%, transparent); backdrop-filter: saturate(160%) blur(14px); -webkit-backdrop-filter: saturate(160%) blur(14px);
@@ -1142,6 +1143,11 @@ details.more > summary::-webkit-details-marker { display: none; }
               <div style="overflow-x:auto"><table class="simple" id="sourceTable"></table></div>
             </div>
             <div class="panel">
+              <div class="panel-head"><h3>Source health</h3><button class="btn sm" data-action="health-all" id="healthAllBtn" hidden>Show all</button></div>
+              <p class="desc" id="healthSummary">Loading…</p>
+              <div style="overflow-x:auto"><table class="simple" id="healthTable"></table></div>
+            </div>
+            <div class="panel">
               <div class="panel-head"><h3>Schedule</h3></div>
               <p class="desc" id="scheduleHint"></p>
               <div style="overflow-x:auto"><table class="simple" id="scheduleTable"></table></div>
@@ -1324,7 +1330,7 @@ const THEME_LABELS = {
 const HIDDEN_SOURCES = new Set(['Mailbox', 'Alert files']);   // not shown in the app
 const SOURCE_OPTIONS = ['GeM', 'World Bank', 'ADB'];           // always offered in the source filter
 const inSource = (o, name) => name === 'ADB' ? /\bADB\b|Asian Development/i.test(`${o.source} ${o.authority} ${o.title}`) : o.source === name;
-const S = { data: null, tab: 'opps', theme: 'all', quick: 'open', state: '', rfpOnly: false, sources: new Set(), srcOpen: false, limit: PAGE, sheet: null, portalGroup: 'all', pwa: null };
+const S = { data: null, tab: 'opps', theme: 'all', quick: 'open', state: '', rfpOnly: false, sources: new Set(), srcOpen: false, limit: PAGE, sheet: null, portalGroup: 'all', pwa: null, healthAll: false };
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // Scraped links are untrusted: only absolute http(s) URLs become links (FE-14); anything else gives ''
@@ -1544,7 +1550,9 @@ function render() {
   const sync = lr ? `Updated ${ago(lr.at)}` : 'Not refreshed yet';
   $('syncText').textContent = sync + (d.next_run ? ` · next ${new Date(d.next_run * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : '');
   $('mSync').textContent = sync;
-  $('syncDot').className = 'status-dot' + (errs.length ? ' bad' : lr ? '' : ' off');
+  const late = lr && Date.now() / 1000 - lr.at > 13 * 3600;  // two refreshes a day: older than 13 h means one was missed
+  $('syncDot').className = 'status-dot' + (errs.length ? ' bad' : late ? ' warn' : lr ? '' : ' off');
+  $('syncDot').title = late ? 'The last refresh is more than 13 hours old' : '';
 
   const counts = {
     open: open.length,
@@ -1562,7 +1570,7 @@ function render() {
   renderSourceMenu();
   fillSelect('stateFilter', 'All states', d.regions || [], S.state);
   document.querySelectorAll('[data-auth-only]').forEach(el => el.hidden = !d.auth_required);
-  renderChips(); renderQuick(); renderBidStrips(); renderFeed(); renderDocs(); renderStates(); renderPortals(); renderAutomation();
+  renderChips(); renderQuick(); renderBidStrips(); renderFeed(); renderDocs(); renderStates(); renderPortals(); renderAutomation(); renderHealth();
   renderNotif(); updateNotifBadge();
 }
 function setBadge(id, n) { const el = $(id); el.hidden = !n; el.textContent = n > 99 ? '99+' : n; }
@@ -1773,7 +1781,7 @@ function renderAutomation() {
   $('autoSummary').innerHTML = lr ? `Last refresh <b>${esc(when(lr.at))}</b> (${esc(ago(lr.at))}): <b>${lr.summary.new}</b> new, <b>${lr.summary.updated}</b> changed, ${lr.summary.unchanged} unchanged.${d.next_run ? ` Next: <b>${esc(when(d.next_run))}</b>.` : ''}` : 'No refresh has run yet.';
   const src = ((lr && lr.sources) || []).filter(x => !HIDDEN_SOURCES.has(x.name));
   $('sourceTable').innerHTML = src.length ? '<tr><th>Source</th><th>Status</th><th>Items</th><th>New</th><th>Time</th></tr>' + src.map(s => `<tr><td><b>${esc(s.name)}</b></td>
-      <td>${!s.enabled ? '<span class="dim">Off</span>' : s.ok ? '<span class="ok-text">OK</span>' : `<span style="color:var(--bad-text)">${esc(s.error || 'Failed')}</span>`}</td>
+      <td>${stepStatusHTML(s)}</td>
       <td class="mono">${s.enabled ? s.count : '—'}</td><td class="mono">${s.enabled ? s.new : '—'}</td><td class="mono">${s.enabled ? s.secs + 's' : '—'}</td></tr>`).join('')
     : '<tr><td class="dim">Per-source status appears after the next refresh.</td></tr>';
   const sch = d.schedules || [];
@@ -1794,6 +1802,48 @@ function renderAutomation() {
   const log = d.notifications || [];
   $('notifyTable').innerHTML = log.length ? '<tr><th>When</th><th>Channel</th><th>Message</th></tr>' + log.map(n => `<tr><td style="white-space:nowrap">${esc(ago(n.at))}</td><td>${n.ok ? '' : '⚠ '}${esc(n.channel)}</td><td><b>${esc(n.title)}</b><div class="small muted" style="white-space:pre-wrap">${esc(n.body)}</div></td></tr>`).join('')
     : '<tr><td class="dim">Nothing sent yet.</td></tr>';
+}
+
+/* ── source health (plan Phase 2 item 5): what each source did on its last run ── */
+const OUTCOME_TEXT = { SUCCESS_WITH_RESULTS: 'Results', SUCCESS_EMPTY: 'No results', CAPTCHA_UNAVAILABLE: 'CAPTCHA not solved',
+  PARSE_FAILURE: 'Page not readable', NETWORK_FAILURE: 'Not reachable', TIMEOUT: 'Timed out', ACCESS_RESTRICTED: 'Access refused',
+  INTEGRATION_ERROR: 'Fetcher error' };
+const REASON_TEXT = { tls: 'certificate problem', connection: 'connection failed', partial: 'part of it failed', budget: 'part of the list this run',
+  captcha_blank: 'no CAPTCHA image', captcha_rejected: 'answers rejected', low_confidence: 'answers too unsure', solver_unavailable: 'solver unavailable',
+  switched_off: 'automation switched off', disabled: 'switched off', missing_dependency: 'not installed here', no_search_form: 'search form missing',
+  no_token: 'no search token', not_json: 'unexpected answer', unexpected_answer: 'unexpected answer', no_http_observed: 'not verified',
+  human_required: 'needs a person', human_timeout: 'nobody answered' };
+const LEVEL_BADGE = { ok: ['b-good', 'OK'], warn: ['b-warn', 'Check'], empty: ['b-info', 'No results'], off: ['b-warn', 'Not run'], fail: ['b-bad', 'Failed'] };
+function reasonText(r) { if (!r) return ''; const m = /^http_(\d{3})$/.exec(r); return m ? `HTTP ${m[1]}` : (REASON_TEXT[r] || r.replace(/_/g, ' ')); }
+function stepStatusHTML(s) {
+  if (!s.enabled) return '<span class="dim">Off</span>';
+  const why = reasonText(s.reason), err = s.error ? `<div class="small muted">${esc(s.error)}</div>` : '';
+  if (s.ran === false) return `<span class="warn-text">Not run${why ? ': ' + esc(why) : ''}</span>${err}`;
+  if (!s.ok) return `<span style="color:var(--bad-text)">${esc(OUTCOME_TEXT[s.outcome] || 'Failed')}${why ? ' (' + esc(why) + ')' : ''}</span>${err}`;
+  if (s.reason === 'partial') return `<span class="warn-text">Partly failed</span>${err}`;
+  if (s.outcome === 'SUCCESS_EMPTY' || (!s.outcome && !s.count)) return `<span class="dim">No results${s.role === 'maintenance' ? ' to update' : ''}</span>`;
+  return `<span class="ok-text">OK</span>${s.reason === 'budget' ? '<div class="small muted">Part of the list this run; the next run continues</div>' : ''}`;
+}
+function renderHealth() {
+  const h = S.data.health || {}, all = h.sources || [];
+  if (h.error) { $('healthSummary').textContent = `Source health could not be read: ${h.error}`; $('healthTable').innerHTML = ''; $('healthAllBtn').hidden = true; return; }
+  if (!all.length) { $('healthSummary').textContent = 'Per-source health appears after the next refresh.'; $('healthTable').innerHTML = ''; $('healthAllBtn').hidden = true; return; }
+  const c = h.counts || {}, bad = all.filter(v => v.level !== 'ok' && v.level !== 'empty');
+  const pc = h.pc_pushed_at ? ` PC rows last arrived ${esc(ago(h.pc_pushed_at))}.` : (h.own_origin === 'cloud' ? ' The PC has not sent its source health yet.' : '');
+  $('healthSummary').innerHTML = `${all.length} sources and portals: <b>${c.fail || 0}</b> failed, <b>${c.off || 0}</b> not run, <b>${c.warn || 0}</b> to check, ${c.empty || 0} with no results, ${c.ok || 0} OK.${pc}`;
+  const rows = S.healthAll ? all : bad;
+  $('healthAllBtn').hidden = !(all.length > bad.length || S.healthAll);
+  $('healthAllBtn').textContent = S.healthAll ? 'Only problems' : `Show all ${all.length}`;
+  $('healthTable').innerHTML = rows.length ? '<tr><th>Source</th><th>Last run</th><th>Where</th></tr>' + rows.map(v => {
+    const [cls, label] = LEVEL_BADGE[v.level] || ['b-info', v.level];
+    const why = reasonText(v.reason), out = OUTCOME_TEXT[v.outcome] || v.outcome;
+    const streak = v.consecutive_failures > 1 ? `Failed ${v.consecutive_failures} runs in a row. ` : v.consecutive_zero_results >= 3 && v.role === 'discovery' ? `No results ${v.consecutive_zero_results} runs in a row. ` : '';
+    return `<tr><td><b>${esc(v.name)}</b>${v.role === 'maintenance' ? '<div class="small dim">updates stored tenders</div>' : ''}</td>
+      <td><span class="badge ${cls}">${esc(label)}</span> <span class="small">${esc(out)}${why ? ' (' + esc(why) + ')' : ''}, ${esc(ago(v.last_attempted))}</span>
+        ${v.error ? `<div class="small muted">${esc(v.error)}</div>` : ''}
+        <div class="small dim">${esc(streak)}Last results: ${esc(ago(v.last_successful))}. Last new tender: ${esc(ago(v.last_new_tender))}.</div></td>
+      <td class="small">${v.origin === 'pc' ? 'PC' : 'Cloud'}${v.stale ? ' <span class="badge b-warn">stale</span>' : ''}</td></tr>`; }).join('')
+    : '<tr><td class="dim">No problems in the last runs.</td></tr>';
 }
 
 /* ── notification inbox: latest bids, closing soon, alert log ── */
@@ -2052,6 +2102,7 @@ const ACTIONS = {
     S.limit = PAGE; navigateTab('opps'); render(); },
   'theme-filter': el => { S.theme = S.theme === el.dataset.theme && el.dataset.theme !== 'all' ? 'all' : el.dataset.theme; S.limit = PAGE; navigateTab('opps'); renderChips(); renderFeed(); },
   'clear-state': () => { S.state = ''; render(); },
+  'health-all': () => { S.healthAll = !S.healthAll; renderHealth(); },
   reset: () => { $('searchQ').value = $('searchM').value = ''; S.theme = 'all'; S.quick = 'open'; S.state = ''; S.rfpOnly = false; S.sources.clear(); S.limit = PAGE; render(); },
   'rfp-only': () => { S.rfpOnly = !S.rfpOnly; S.limit = PAGE; render(); },
   more: () => { S.limit += PAGE; renderFeed(); },

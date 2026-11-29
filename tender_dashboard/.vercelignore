@@ -2,6 +2,7 @@
 tenders.db
 tenders.db-wal
 tenders.db-shm
+db_backups/
 inbox/
 .env
 __pycache__/

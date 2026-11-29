@@ -20,6 +20,7 @@ config.local.toml
 *.db-shm
 *.db-journal
 /backups/
+db_backups/
 /doc_store/
 
 # --- large data, model weights and archives: integrity is tracked in engineering/asset_manifest.sha256 ---

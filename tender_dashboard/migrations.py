@@ -1,0 +1,205 @@
+"""Versioned schema for the Tender Radar database (plan Phase 2 item 0; CHG-13, SYNC-17).
+
+The schema version lives in the database file itself (PRAGMA user_version), so it can never disagree with the file a
+connection has open: a copy swapped in by cloudsync, a restored backup or a test fixture is migrated on its first
+connection. ensure() costs two header reads on a current file and runs no DDL, where tenders.db() used to run seven
+CREATE TABLE and three ALTER TABLE statements on every connection.
+
+Rules for migrations:
+  * append only: never edit, reorder or remove a released step;
+  * additive only (new tables, new columns with defaults), so older code keeps working on a migrated file;
+  * all pending steps and the new version are written in one BEGIN IMMEDIATE transaction: a file is either untouched
+    or at LATEST, and a second connection waits for the lock and then finds the work done.
+
+Only the standard library is imported, so make_seed.py, tools and tests can use this module.
+"""
+import os
+import re
+import sqlite3
+import time
+
+# ---------------------------------------------------------------- migration 1: the DDL db() ran up to Phase 2
+# The statements of tenders.db() before this module, in the same order and with the same text, so a fresh file gets
+# the same schema and a file that already has them is only stamped.
+OPP_DDL = """CREATE TABLE IF NOT EXISTS opp (
+        id TEXT PRIMARY KEY, source TEXT, title TEXT, authority TEXT, reference TEXT, scope TEXT, location TEXT,
+        published TEXT, deadline TEXT, prebid TEXT, value TEXT, emd TEXT, eligibility TEXT, jv TEXT, link TEXT,
+        kind TEXT, status TEXT, relevance INTEGER, themes TEXT, flags TEXT, changes TEXT,
+        first_seen REAL, last_seen REAL, last_changed REAL, reviewed_at REAL, notes TEXT, manual INTEGER DEFAULT 0)"""
+OPP_ADDED_COLUMNS = ("alerted_deadline INTEGER DEFAULT 0", "starred INTEGER DEFAULT 0", "docs TEXT DEFAULT ''")
+BASELINE_TABLES = (
+    "CREATE TABLE IF NOT EXISTS portal_check (name TEXT PRIMARY KEY, checked_at REAL, note TEXT)",
+    "CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)",
+    """CREATE TABLE IF NOT EXISTS schedule (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        cron TEXT,
+        enabled INTEGER DEFAULT 1,
+        last_run REAL,
+        next_run REAL,
+        notify_telegram INTEGER DEFAULT 0,
+        notify_desktop INTEGER DEFAULT 1,
+        created_at REAL
+    )""",
+    "CREATE TABLE IF NOT EXISTS push_sub (endpoint TEXT PRIMARY KEY, sub TEXT, device TEXT, created REAL)",
+    """CREATE TABLE IF NOT EXISTS notify_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        at REAL,
+        channel TEXT,
+        title TEXT,
+        body TEXT,
+        ok INTEGER
+    )""",
+    """CREATE TABLE IF NOT EXISTS source_health (
+        name TEXT PRIMARY KEY,
+        outcome TEXT,
+        count INTEGER DEFAULT 0,
+        new INTEGER DEFAULT 0,
+        error TEXT DEFAULT '',
+        secs REAL DEFAULT 0,
+        last_attempted REAL DEFAULT 0,
+        last_successful REAL DEFAULT 0,
+        last_new_tender REAL DEFAULT 0,
+        consecutive_failures INTEGER DEFAULT 0,
+        consecutive_zero_results INTEGER DEFAULT 0
+    )""",
+)
+
+
+def columns(con, table):
+    """The column names of a table ([] when it does not exist)."""
+    return [r[1] for r in con.execute(f'PRAGMA table_info("{table}")')]
+
+
+def _m1_baseline(con):
+    con.execute(OPP_DDL)
+    have = set(columns(con, "opp"))
+    for col in OPP_ADDED_COLUMNS:
+        if col.split()[0] not in have:  # guarded, where db() used to swallow every OperationalError
+            con.execute(f"ALTER TABLE opp ADD COLUMN {col}")
+    for ddl in BASELINE_TABLES:
+        con.execute(ddl)
+
+
+# ---------------------------------------------------------------- migration 2: source_health.reason and .ran
+# Phase 1's next_health() kept the reason at the start of the error text as "[reason] ". Reasons are lowercase words
+# (tls, connection, http_403, no_http_observed, switched_off); real error texts never start with a bracketed
+# lowercase word followed by a space ("[Errno 110] ..." and "[SSL: ...]" do not match).
+LEGACY_REASON = re.compile(r"\[([a-z][a-z0-9_]{0,39})\] ")
+NOT_RUN_REASONS = ("switched_off", "disabled")  # the only not-run reasons Phase 1 wrote
+
+
+def split_legacy_reason(error):
+    """(reason, rest) for a Phase 1 error text with a "[reason] " prefix, else ("", error)."""
+    error = error or ""
+    m = LEGACY_REASON.match(error)
+    return (m.group(1), error[m.end():]) if m else ("", error)
+
+
+def _m2_health_reason(con):
+    have = set(columns(con, "source_health"))
+    if "reason" not in have:
+        con.execute("ALTER TABLE source_health ADD COLUMN reason TEXT DEFAULT ''")
+    if "ran" not in have:
+        con.execute("ALTER TABLE source_health ADD COLUMN ran INTEGER DEFAULT 1")
+    rows = con.execute("SELECT name, error FROM source_health WHERE COALESCE(reason, '') = ''").fetchall()
+    for name, error in rows:
+        reason, rest = split_legacy_reason(error)
+        if reason:
+            con.execute("UPDATE source_health SET reason=?, error=?, ran=? WHERE name=?",
+                        (reason, rest, 0 if reason in NOT_RUN_REASONS else 1, name))
+
+
+# (version, title, step): append only; never edit or reorder a released step
+MIGRATIONS = (
+    (1, "baseline: the tables db() created up to Phase 2", _m1_baseline),
+    (2, "source_health.reason and source_health.ran, backfilled from the Phase 1 error prefix", _m2_health_reason),
+)
+LATEST = MIGRATIONS[-1][0]
+_WARNED = set()
+
+
+def version(con):
+    return int(con.execute("PRAGMA user_version").fetchone()[0])
+
+
+def has_tables(con):
+    return con.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table'").fetchone()[0] > 0
+
+
+def migrate(con, target=LATEST, backup=None):
+    """Bring the file `con` has open to `target` in one transaction; returns (old version, new version).
+
+    backup(old_version), when given, runs inside the write lock before the first step, only when a step will run on
+    a file that already has tables; if it raises, nothing is migrated. Any failure rolls every step back."""
+    if con.in_transaction:
+        raise RuntimeError("migrate() needs a connection without an open transaction")
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        old = version(con)  # re-read under the lock: another connection may have migrated meanwhile
+        if old >= target:
+            con.rollback()
+            return old, old
+        if backup is not None and has_tables(con):
+            backup(old)
+        for v, _title, step in MIGRATIONS:
+            if old < v <= target:
+                step(con)
+        con.execute(f"PRAGMA user_version = {int(target)}")
+        con.commit()
+    except BaseException:
+        con.rollback()
+        raise
+    return old, target
+
+
+def ensure(con, backup=None):
+    """Make the file `con` has open current: WAL mode, and migrated to LATEST. Cheap on a current file."""
+    mode = str(con.execute("PRAGMA journal_mode").fetchone()[0]).lower()
+    if mode != "wal":
+        con.execute("PRAGMA journal_mode=WAL")  # the dashboard can read while a refresh writes
+    v = version(con)
+    if v < LATEST:
+        return migrate(con, LATEST, backup)
+    if v > LATEST and v not in _WARNED:  # newer code wrote this file, then was rolled back: steps are additive
+        _WARNED.add(v)
+        print(f"tender radar: database schema version {v} is newer than this code ({LATEST}); leaving it as it is")
+    return v, v
+
+
+# ---------------------------------------------------------------- backups
+def premigration_backup(db_path, old_version, reuse_secs=600, folder=None):
+    """Copy the database at db_path to <its folder>/db_backups/<stem>.v<old>-<YYYYmmdd-HHMMSS>.db before a migration;
+    returns the copy's path. Uses the SQLite backup API through a connection of its own (a backup through the
+    migrating connection would wait on its own lock forever), so the copy is consistent and includes WAL pages; the
+    copy is switched to DELETE mode, so it is one self-contained file. A copy of the same version made in the last
+    reuse_secs seconds is reused, so a failing migration does not write a new copy on every connection. Nothing is
+    ever deleted here: migrations are rare, and old copies are removed by hand if at all."""
+    folder = folder or os.path.join(os.path.dirname(os.path.abspath(db_path)), "db_backups")
+    os.makedirs(folder, exist_ok=True)
+    stem = os.path.splitext(os.path.basename(db_path))[0]
+    prefix = f"{stem}.v{int(old_version)}-"
+    recent = [f for f in os.listdir(folder) if f.startswith(prefix) and f.endswith(".db")
+              and time.time() - os.path.getmtime(os.path.join(folder, f)) < reuse_secs]
+    if recent:
+        return os.path.join(folder, sorted(recent)[-1])
+    dest = os.path.join(folder, prefix + time.strftime("%Y%m%d-%H%M%S") + ".db")
+    part = dest + ".part"
+    try:
+        src = sqlite3.connect(os.path.abspath(db_path), timeout=15)
+        try:
+            out = sqlite3.connect(part)
+            try:
+                src.backup(out)
+                out.execute("PRAGMA journal_mode=DELETE")
+                if out.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                    raise RuntimeError("the pre-migration copy failed its integrity check")
+            finally:
+                out.close()
+        finally:
+            src.close()
+        os.replace(part, dest)
+    except BaseException:
+        if os.path.exists(part):
+            os.remove(part)  # our own half-written temporary file, never a real copy
+        raise
+    return dest
