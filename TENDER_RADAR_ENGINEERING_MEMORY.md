@@ -187,6 +187,14 @@ Line numbers refer to the code as of 2026-11-28 17:57.
   `tenders.DIAG_DIR` at their temp folder.
 - **CPPP `/feedback` labels are written only after a verified results page** (a results table or "no records"). Keep
   it that way: an unverified label trains the model on a wrong answer.
+- **A CAPTCHA label needs a verdict and the solver key.** `server.py /feedback` is off without `API_KEY`. A label is
+  `portal_accepted`, `portal_rejected` (kept in `rejected/`) or `human_label`; model agreement is never a label. The
+  210 old files are `unverified_self_label` (`engineering/feedback_manifest.json`): never train or calibrate on
+  them.
+- **Answers are checked before submission** (`captcha_image.answer_problem`): 6 characters, letters and digits.
+  `min_confidence` stays 0 until a threshold is calibrated on independently labelled real CAPTCHAs.
+- **Model experiments run on copies in `experiments/`** (git-ignored). Quantising a file writes
+  `<input>-inferred.onnx` beside it. Run `tools/asset_manifest.py check` afterwards; it must report 0 changed.
 - **The preview server reads `dashboard.html` once.** Restart the `tender-preview-safe` entry after editing the page.
 - **`vercel --prod` can answer "Not authorized" once although the CLI is signed in.** Check `vercel whoami`, then
   retry with `vercel deploy --prod --yes --scope adinos`.
@@ -241,6 +249,8 @@ Recorded as they are made. Plan section 5 lists D1-D18 with their defaults.
 | Scan files for secrets | `python -B -I tools/secret_scan.py --files <paths>` |
 | Rebuild fixtures | `python -B -I tools/make_fixtures.py` |
 | Rebuild the config example | `python -B -I tools/make_config_example.py` |
+| Evaluate a CAPTCHA model | `python -B tools/captcha_eval.py --model <onnx or json> --set <folder> --provenance <independent_human\|portal_verified\|unverified_self_label\|synthetic> [--threshold t] [--limit n]` |
+| Feedback label manifest | `python -B -I tools/feedback_manifest.py` |
 | Look at the page safely | `python -B tools/preview_safe.py` (launch entry `tender-preview-safe`, http://127.0.0.1:8771; includes sample source health) |
 | Migrate a copy of a database | `python -B -c "import sys,sqlite3; sys.path.insert(0,'tender_dashboard'); import migrations as M; print(M.ensure(sqlite3.connect(sys.argv[1])))" <copy.db>` (only ever on a copy) |
 | Deploy, smoke test, roll back | `DEPLOYMENT_GUIDE.md` sections 3-5 (these do contact Vercel and Cloudflare) |

@@ -5,6 +5,68 @@ it back.
 
 ---
 
+## 2026-11-29: Phase 4, CAPTCHA integration quality, offline part (deployed to Vercel)
+
+**Owner's instruction.** "Start Phase 4". Built in this session with no workflows or subagents. No model was
+retrained, replaced or deleted. `thresholds.json` and the model JSON files were not changed. The asset check
+reports 317 recorded, 0 changed.
+
+**Changed** (commit `1ef49da` on `main`):
+1. **Answer check (item 7; CML-3, CPPP-6, STATEGEP-8).**
+   - `captcha_image.answer_problem()`: an empty answer, odd characters, or a length other than 6 is not submitted.
+     A new CAPTCHA is fetched, and the attempt counts as `low_confidence`.
+   - `[cppp]`/`[stategep] min_confidence` exists but is off until a threshold is calibrated on independently
+     labelled CAPTCHAs.
+   - The solvers now return (text, confidence).
+2. **Labels with provenance (items 2 and 8; CML-6, SEC-12).**
+   - CPPP and GeP send a CAPTCHA to the solver's `/feedback` only with its API key, and only for a portal verdict
+     (`portal_accepted` or `portal_rejected`), with source, mode, confidence and keyword or portal.
+   - `server.py`:
+     - `/feedback` is off without `API_KEY` and needs a verdict;
+     - negatives go to `rejected/`;
+     - each label gets a JSON sidecar with model hashes;
+     - `/recent` is guarded;
+     - images over 4 MP and decompression bombs are refused.
+   - `engineering/feedback_manifest.json` lists the 210 October labels as `unverified_self_label` (not moved).
+3. **Evaluation (item 3; CML-9).** `tools/captcha_eval.py` reports every figure with its set's provenance. Results and
+   the provenance corrections are in `engineering/captcha_evaluation.md`. The one portal-verified GeP label is in
+   `tests/fixtures/stategep/captchas/labels.json`.
+4. **Re-quantisation experiment (item 6; CML-4).** `tools/quantize_experiment.py` built Conv-preserving int8
+   candidates from copies, in `experiments/` (git-ignored). They gave the same answers as fp32 on 120 CPPP and 8 GeP
+   images. They take about 110 ms per image against about 2 s for the production int8 models, and are 37 MB each
+   (11.7 MB today). **Not shipped: that replaces two production models and needs the owner's approval.**
+5. **Reviews (items 4 and 5).** CTC greedy decoding is correct. The voting rule caps confidence at 0.667 with one
+   dissenter, and character voting can produce an answer no voter read (confidence 0). Changing the rule or adding
+   a character mask needs an independently labelled set (`engineering/captcha_evaluation.md`).
+
+**Evidence.**
+- Tests: 326 passed, 2 expected xfails (28 new).
+- Asset check: 317 recorded, 0 changed, 0 missing, 0 new.
+- No `-inferred.onnx` file was written in `models/`.
+
+**Deployed.**
+- Vercel `tender-radar-50mn8suw5`. Cloudflare was not redeployed: the page did not change.
+- Smoke test on both sites:
+  - `/api/health` 200, `last_refresh_at` unchanged;
+  - `/api/data` and `/api/push_health` 401 without credentials;
+  - page 200;
+  - no runtime errors.
+
+**Not done, with reasons.**
+- Calibration (item 9), the real labelled sets (item 10), the ensemble rule and the character mask: all need about
+  100 CPPP and 200 GeP CAPTCHAs labelled by a person (per-session approval).
+- TD-4 and CPPP-7 wait for D24.
+- Shipping the faster models waits for the owner's approval.
+
+**Operator steps** (not done here; credentials stay with the owner):
+- To keep CAPTCHA labels, set `API_KEY` on the solver server, and the same value as `CAPTCHA_API_KEY` (or
+  `config.local.toml` `[captcha] api_key`) for the app.
+- Without a key, the solver still answers, and no labels are saved.
+
+**Rollback.** `git revert 1ef49da`, or promote Vercel `tender-radar-8a0xwagbz`.
+
+---
+
 ## 2026-11-29: Phase 3, CPPP and NIC-GeP, offline part (deployed to Vercel and Cloudflare)
 
 **Owner's instruction.** "Start Phase 3". Built in this session with no workflows or subagents. Portal contact (D8)

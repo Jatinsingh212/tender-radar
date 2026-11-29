@@ -1,0 +1,170 @@
+{
+ "model": "models/rescrnn_cppp.onnx",
+ "set": "feedback",
+ "provenance": "unverified_self_label",
+ "measure": "agreement with the set's labels",
+ "n": 210,
+ "exact": 174,
+ "exact_rate": 0.8286,
+ "cer": 0.0302,
+ "latency_ms_p50": 396.7,
+ "latency_ms_p95": 489.4,
+ "threshold": 0.715,
+ "accept_rate": 0.8619,
+ "accepted_wrong": 19,
+ "accepted_wrong_rate": 0.105,
+ "reliability": [
+  {
+   "conf": "0.00-0.50",
+   "n": 12,
+   "exact_rate": 0.25
+  },
+  {
+   "conf": "0.50-0.70",
+   "n": 17,
+   "exact_rate": 0.5294
+  },
+  {
+   "conf": "0.70-0.80",
+   "n": 15,
+   "exact_rate": 0.6
+  },
+  {
+   "conf": "0.80-0.90",
+   "n": 12,
+   "exact_rate": 0.6667
+  },
+  {
+   "conf": "0.90-0.95",
+   "n": 14,
+   "exact_rate": 0.7857
+  },
+  {
+   "conf": "0.95-1.00",
+   "n": 140,
+   "exact_rate": 0.9571
+  }
+ ],
+ "wrong": [
+  {
+   "file": "feedback/2rnhn7_1791543372166.png",
+   "label": "2rnhn7",
+   "pred": "2rnhnn7",
+   "conf": 0.5025
+  },
+  {
+   "file": "feedback/437c4q_1791434694504.png",
+   "label": "437c4q",
+   "pred": "43tc4q",
+   "conf": 0.8428
+  },
+  {
+   "file": "feedback/4fh68n_1791434549687.png",
+   "label": "4fh68n",
+   "pred": "4th68n",
+   "conf": 0.7669
+  },
+  {
+   "file": "feedback/4gf8hg_1791978999013.png",
+   "label": "4gf8hg",
+   "pred": "4gf0hg",
+   "conf": 0.4762
+  },
+  {
+   "file": "feedback/4lxblf_1791434787815.png",
+   "label": "4lxblf",
+   "pred": "4lxblt",
+   "conf": 0.5852
+  },
+  {
+   "file": "feedback/552q27_1792038023236.png",
+   "label": "552q27",
+   "pred": "552q2t",
+   "conf": 0.9099
+  },
+  {
+   "file": "feedback/7l4qlr_1791181796014.png",
+   "label": "7l4qlr",
+   "pred": "tl4qlr",
+   "conf": 0.961
+  },
+  {
+   "file": "feedback/8fc8t4_1791543219418.png",
+   "label": "8fc8t4",
+   "pred": "8tc8t4",
+   "conf": 0.7502
+  },
+  {
+   "file": "feedback/ahsnl7_1791434687990.png",
+   "label": "ahsnl7",
+   "pred": "atsnl7",
+   "conf": 0.5637
+  },
+  {
+   "file": "feedback/b5bfle_1791275697862.png",
+   "label": "b5bfle",
+   "pred": "b5btle",
+   "conf": 0.785
+  },
+  {
+   "file": "feedback/bhzhl3_1791979046682.png",
+   "label": "bhzhl3",
+   "pred": "bhzhls",
+   "conf": 0.4914
+  },
+  {
+   "file": "feedback/c7snwg_1791820832351.png",
+   "label": "c7snwg",
+   "pred": "ctsnwg",
+   "conf": 0.9838
+  },
+  {
+   "file": "feedback/e3t7fe_1791784088362.png",
+   "label": "e3t7fe",
+   "pred": "e3tffe",
+   "conf": 0.5938
+  },
+  {
+   "file": "feedback/fb7kpl_1791458352754.png",
+   "label": "fb7kpl",
+   "pred": "fb71kpl",
+   "conf": 0.693
+  },
+  {
+   "file": "feedback/fgmafs_1791458201630.png",
+   "label": "fgmafs",
+   "pred": "fgafs",
+   "conf": 0.9852
+  },
+  {
+   "file": "feedback/ft4635_1791879503532.png",
+   "label": "ft4635",
+   "pred": "tt4635",
+   "conf": 0.9923
+  },
+  {
+   "file": "feedback/g7c2zg_1791820762958.png",
+   "label": "g7c2zg",
+   "pred": "gtc2zg",
+   "conf": 0.9403
+  },
+  {
+   "file": "feedback/h47ffp_1791855144821.png",
+   "label": "h47ffp",
+   "pred": "h4tffp",
+   "conf": 0.9964
+  },
+  {
+   "file": "feedback/h4ylpg_1791879855220.png",
+   "label": "h4ylpg",
+   "pred": "l4ylpg",
+   "conf": 0.4986
+  },
+  {
+   "file": "feedback/hnsrgs_1791458074741.png",
+   "label": "hnsrgs",
+   "pred": "hjnsrgs",
+   "conf": 0.3356
+  }
+ ]
+}

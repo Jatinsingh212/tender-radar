@@ -1,0 +1,56 @@
+{
+ "model": "models/rescrnn_gep.onnx",
+ "set": "tests/fixtures/stategep/captchas",
+ "provenance": "portal_verified",
+ "measure": "exact with the set's labels",
+ "n": 1,
+ "exact": 0,
+ "exact_rate": 0.0,
+ "cer": 0.3333,
+ "latency_ms_p50": 353.1,
+ "latency_ms_p95": 353.1,
+ "threshold": 0.8,
+ "accept_rate": 1.0,
+ "accepted_wrong": 1,
+ "accepted_wrong_rate": 1.0,
+ "reliability": [
+  {
+   "conf": "0.00-0.50",
+   "n": 0,
+   "exact_rate": null
+  },
+  {
+   "conf": "0.50-0.70",
+   "n": 0,
+   "exact_rate": null
+  },
+  {
+   "conf": "0.70-0.80",
+   "n": 0,
+   "exact_rate": null
+  },
+  {
+   "conf": "0.80-0.90",
+   "n": 1,
+   "exact_rate": 0.0
+  },
+  {
+   "conf": "0.90-0.95",
+   "n": 0,
+   "exact_rate": null
+  },
+  {
+   "conf": "0.95-1.00",
+   "n": 0,
+   "exact_rate": null
+  }
+ ],
+ "wrong": [
+  {
+   "file": "tests/fixtures/stategep/captchas/manual_captcha.png",
+   "label": "jkp3zp",
+   "pred": "kpbzp",
+   "conf": 0.8891
+  }
+ ]
+}

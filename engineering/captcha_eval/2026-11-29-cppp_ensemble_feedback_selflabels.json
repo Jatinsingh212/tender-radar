@@ -1,0 +1,49 @@
+{
+ "model": "models/ensemble_cppp.json",
+ "set": "feedback",
+ "provenance": "unverified_self_label",
+ "measure": "agreement with the set's labels",
+ "n": 210,
+ "exact": 210,
+ "exact_rate": 1.0,
+ "cer": 0.0,
+ "latency_ms_p50": 806.5,
+ "latency_ms_p95": 962.8,
+ "threshold": 0.715,
+ "accept_rate": 0.6381,
+ "accepted_wrong": 0,
+ "accepted_wrong_rate": 0.0,
+ "reliability": [
+  {
+   "conf": "0.00-0.50",
+   "n": 25,
+   "exact_rate": 1.0
+  },
+  {
+   "conf": "0.50-0.70",
+   "n": 51,
+   "exact_rate": 1.0
+  },
+  {
+   "conf": "0.70-0.80",
+   "n": 3,
+   "exact_rate": 1.0
+  },
+  {
+   "conf": "0.80-0.90",
+   "n": 14,
+   "exact_rate": 1.0
+  },
+  {
+   "conf": "0.90-0.95",
+   "n": 15,
+   "exact_rate": 1.0
+  },
+  {
+   "conf": "0.95-1.00",
+   "n": 102,
+   "exact_rate": 1.0
+  }
+ ],
+ "wrong": []
+}

@@ -1,0 +1,170 @@
+{
+ "model": "models/ensemble_cppp.json",
+ "set": "data/cppp_synth_holdout",
+ "provenance": "synthetic",
+ "measure": "exact with the set's labels (synthetic, not real-world)",
+ "n": 500,
+ "exact": 476,
+ "exact_rate": 0.952,
+ "cer": 0.0085,
+ "latency_ms_p50": 767.6,
+ "latency_ms_p95": 967.5,
+ "threshold": 0.715,
+ "accept_rate": 0.926,
+ "accepted_wrong": 5,
+ "accepted_wrong_rate": 0.0108,
+ "reliability": [
+  {
+   "conf": "0.00-0.50",
+   "n": 22,
+   "exact_rate": 0.4091
+  },
+  {
+   "conf": "0.50-0.70",
+   "n": 13,
+   "exact_rate": 0.6154
+  },
+  {
+   "conf": "0.70-0.80",
+   "n": 6,
+   "exact_rate": 0.3333
+  },
+  {
+   "conf": "0.80-0.90",
+   "n": 9,
+   "exact_rate": 0.8889
+  },
+  {
+   "conf": "0.90-0.95",
+   "n": 6,
+   "exact_rate": 0.8333
+  },
+  {
+   "conf": "0.95-1.00",
+   "n": 444,
+   "exact_rate": 1.0
+  }
+ ],
+ "wrong": [
+  {
+   "file": "data/cppp_synth_holdout/0p0l6j_161.png",
+   "label": "0p0l6j",
+   "pred": "op0l6j",
+   "conf": 0.8296
+  },
+  {
+   "file": "data/cppp_synth_holdout/1k9o4x_473.png",
+   "label": "1k9o4x",
+   "pred": "1k904x",
+   "conf": 0.7457
+  },
+  {
+   "file": "data/cppp_synth_holdout/a0wxs_435.png",
+   "label": "a0wxs",
+   "pred": "aowxs",
+   "conf": 0.4304
+  },
+  {
+   "file": "data/cppp_synth_holdout/dn2rnl_21.png",
+   "label": "dn2rnl",
+   "pred": "dn2rni",
+   "conf": 0.6061
+  },
+  {
+   "file": "data/cppp_synth_holdout/e4mot_309.png",
+   "label": "e4mot",
+   "pred": "e4m0t",
+   "conf": 0.3876
+  },
+  {
+   "file": "data/cppp_synth_holdout/enxlis_17.png",
+   "label": "enxlis",
+   "pred": "enxlls",
+   "conf": 0.3963
+  },
+  {
+   "file": "data/cppp_synth_holdout/i4muse_177.png",
+   "label": "i4muse",
+   "pred": "l4muse",
+   "conf": 0.3402
+  },
+  {
+   "file": "data/cppp_synth_holdout/iydg3l_256.png",
+   "label": "iydg3l",
+   "pred": "iydg3i",
+   "conf": 0.7378
+  },
+  {
+   "file": "data/cppp_synth_holdout/jtsie_443.png",
+   "label": "jtsie",
+   "pred": "jtsle",
+   "conf": 0.5342
+  },
+  {
+   "file": "data/cppp_synth_holdout/n0vqq_470.png",
+   "label": "n0vqq",
+   "pred": "novqq",
+   "conf": 0.6588
+  },
+  {
+   "file": "data/cppp_synth_holdout/nzbciu_337.png",
+   "label": "nzbciu",
+   "pred": "nzbclu",
+   "conf": 0.5012
+  },
+  {
+   "file": "data/cppp_synth_holdout/oa9c10_47.png",
+   "label": "oa9c10",
+   "pred": "0a9c10",
+   "conf": 0.4747
+  },
+  {
+   "file": "data/cppp_synth_holdout/ofokf_221.png",
+   "label": "ofokf",
+   "pred": "0fokf",
+   "conf": 0.9182
+  },
+  {
+   "file": "data/cppp_synth_holdout/ql9nr_371.png",
+   "label": "ql9nr",
+   "pred": "qi9nr",
+   "conf": 0.4561
+  },
+  {
+   "file": "data/cppp_synth_holdout/qoidqv_281.png",
+   "label": "qoidqv",
+   "pred": "qoldqv",
+   "conf": 0.3707
+  },
+  {
+   "file": "data/cppp_synth_holdout/rl6pfd_226.png",
+   "label": "rl6pfd",
+   "pred": "ri6pfd",
+   "conf": 0.7779
+  },
+  {
+   "file": "data/cppp_synth_holdout/rlf3l_206.png",
+   "label": "rlf3l",
+   "pred": "rlf3i",
+   "conf": 0.7008
+  },
+  {
+   "file": "data/cppp_synth_holdout/rpizpg_193.png",
+   "label": "rpizpg",
+   "pred": "rplzpg",
+   "conf": 0.3948
+  },
+  {
+   "file": "data/cppp_synth_holdout/slysrp_181.png",
+   "label": "slysrp",
+   "pred": "siysrp",
+   "conf": 0.4209
+  },
+  {
+   "file": "data/cppp_synth_holdout/tf2xl4_239.png",
+   "label": "tf2xl4",
+   "pred": "tf2xi4",
+   "conf": 0.4072
+  }
+ ]
+}
