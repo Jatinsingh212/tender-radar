@@ -14,7 +14,11 @@ items 2, 3, 4 and 5 (reviews), 6 (experiment, not shipped), 7 (answer check; thr
 item 10, which needs approval. The faster int8 models were shipped on the owner's approval (`789fdbb`, Vercel `tender-radar-kvz6owagh`).
 **Phase 5 deployed (2026-11-29):** Vercel `tender-radar-g3o3z9d9a` and Cloudflare `37fc241b`, from `e186fd6` and
 `3170277`. Done: items 3-8 and the offline part of item 2. D11 and D17 were approved. Item 1 waits for D23, and
-per-source extraction waits for D22. Next: Phase 6 (notification relevance).
+per-source extraction waits for D22.
+**Phase 6 deployed (2026-11-29):** Vercel `tender-radar-pth3nyz0a` and Cloudflare `6b0c8aa8`, from `3887874`. Done:
+items 1, 2 (default P1), 3, 5 and 8, plus the shadow log. Items 4 and 6 are built behind switches that stay off.
+Switching the policy, and turning those switches on, need the manager's sign-off after a week of shadow counts (D9).
+Next: Phase 7 (document versioning).
 (deadlines).
 Baseline taken 2026-11-28 (read-only) · plan v2 written 2026-11-29, after an independent three-lens review covering
 factual accuracy, safety and completeness · owner: Claude (principal engineer) · approvals: you and the manager.

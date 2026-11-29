@@ -166,17 +166,17 @@ How to read the table:
 
 | ID | Severity | Title | Category | Effort | Check | Note | Status |
 |---|---|---|---|---|---|---|---|
-| REL-1 | P1 | Notifications bypass relevance entirely | notifications | S | re-checked: confirmed |  | open |
-| CHG-1 | P1→P2 | Digest cap marks hidden reminders as sent; inbox shows ~4% of lines | notifications | S | re-checked: confirmed |  | open |
-| CHG-10 | P2 | notify_preview() (post-audit) crashes and overstates reminders | notifications | S | inspector |  | open |
-| CHG-11 | P2 | Reminders depend on a full refresh finishing | scheduling | S | inspector |  | open |
-| CHG-2 | P1→P2 | Alert filter is two include_all flags; relevance>=25 alone drops UNDP RFPs | notifications | S | re-checked: confirmed |  | open |
-| CHG-3 | P1→P2 | No verified push channel reaches the manager on Vercel | notifications | S | re-checked: partially confirmed |  | open |
-| FE-8 | P2 | Settings describes the reminder policy wrongly; no notification preferences | notifications | S | inspector |  | open |
-| REL-10 | P2 | UI says reminders go only to 25+ matches; the threshold is hard-coded | ux | S | inspector |  | open |
-| REL-11 | P2 | New notify_preview crashes and overstates reminders | notifications | S | inspector |  | open |
-| TD-7 | P2 | notify_preview (added today) crashes for the setting it recommends | notifications | S | inspector |  | open |
-| FE-17 | P3 | Tapping a push notification never focuses the app and cannot open a tender | notifications | S | inspector |  | open |
+| REL-1 | P1 | Notifications bypass relevance entirely | notifications | S | re-checked: confirmed |  | in progress: alert policies P1-P5 exist and are previewed on real data, with a shadow log per run (3887874, live 2026-11-29); the rule in force stays P1 until the manager signs off (decision D9) |
+| CHG-1 | P1→P2 | Digest cap marks hidden reminders as sent; inbox shows ~4% of lines | notifications | S | re-checked: confirmed |  | in progress: [notify] deliver_all delivers every line within the push limit and marks only delivered tenders as reminded; the inbox keeps 8,000 characters (3887874, live 2026-11-29); the switch is off until the manager signs off, because it changes what is sent |
+| CHG-10 | P2 | notify_preview() (post-audit) crashes and overstates reminders | notifications | S | inspector |  | fixed (3887874, live 2026-11-29): the preview uses the same selectors as the real alerts, honours what was already reminded and reports per policy and bucket; tests/test_phase6.py |
+| CHG-11 | P2 | Reminders depend on a full refresh finishing | scheduling | S | inspector |  | in progress: [notify] reminders_first sends reminders before the portals are read (3887874, live 2026-11-29); off until the manager signs off |
+| CHG-2 | P1→P2 | Alert filter is two include_all flags; relevance>=25 alone drops UNDP RFPs | notifications | S | re-checked: confirmed |  | in progress: [notify] policy (P1-P5) replaces the two include_all flags as the rule, which still mean P2 when false; P5 keeps the UNDP RFPs that 'relevance >= 25' drops (3887874, live 2026-11-29); switching waits for sign-off |
+| CHG-3 | P1→P2 | No verified push channel reaches the manager on Vercel | notifications | S | re-checked: partially confirmed |  | in progress: GET /api/notify/channels reports yes/no per channel and the subscribed device count (3887874, live 2026-11-29); which channel the manager actually receives is the owner's check (D10) |
+| FE-8 | P2 | Settings describes the reminder policy wrongly; no notification preferences | notifications | S | inspector |  | fixed (3887874, live 2026-11-29): Settings states the rule in force from the server, and Settings > Alert preview shows every policy |
+| REL-10 | P2 | UI says reminders go only to 25+ matches; the threshold is hard-coded | ux | S | inspector |  | fixed (3887874, live 2026-11-29): the hard-coded '25+' is gone; the page shows the configured rule |
+| REL-11 | P2 | New notify_preview crashes and overstates reminders | notifications | S | inspector |  | fixed (3887874, live 2026-11-29): with CHG-10 |
+| TD-7 | P2 | notify_preview (added today) crashes for the setting it recommends | notifications | S | inspector |  | fixed (3887874, live 2026-11-29): include_all=false with no new tenders no longer crashes the preview; the former strict xfail is a passing test |
+| FE-17 | P3 | Tapping a push notification never focuses the app and cannot open a tender | notifications | S | inspector |  | fixed (3887874, live 2026-11-29): a phone alert opens the tender (/#opp=<id>) or the alerts inbox (/#inbox); the service worker reuses an open window and only follows links on this site |
 
 ## Phase 7: Document versioning (11)
 

@@ -5,6 +5,71 @@ it back.
 
 ---
 
+## 2026-11-29: Phase 6, notification relevance (deployed to Vercel and Cloudflare)
+
+**Owner's instruction.** "Start Phase 6". Who is alerted did not change, so no decision was needed now:
+- D9: the rule stays P1. P5 runs only in shadow, and the switch needs the manager's sign-off after a week of
+  comparison.
+- D10: `/api/notify/channels` reports which channels the server can use; which one the manager receives is the
+  owner's check.
+
+**Changed** (commit `3887874` on `main`):
+1. **Policies** P1-P5, as defined in the baseline preview:
+   - `policy_eligible()`;
+   - `alert_policy()` with `[notify] policy`, default P1. The `include_all` switches still mean P2 when false.
+2. **Shared selectors.** `select_deadline_due()` and `select_new_bids()` serve the real alerts, the preview and the
+   shadow log. The preview no longer crashes (CHG-10, REL-11, TD-7).
+3. **Shadow log.** Each refresh stores how many lines every policy would send (`meta` `notify_shadow`, last 60 runs).
+4. **Preview.**
+   - `GET /api/notify/preview?today=&compare=&fresh=` gives counts per policy and per bucket, plus the lines the
+     compared policy would drop or add.
+   - Settings > Alert preview shows it, with the last runs side by side.
+5. **Channels.** `GET /api/notify/channels`: yes/no per channel and the device count, never a token.
+6. **The real rule.** Settings states the rule in force instead of a hard-coded "25+" (REL-10, FE-8).
+7. **Behind switches that stay off until sign-off** (they change what is sent):
+   - `[notify] deliver_all`: every line is delivered, in chunks within the push limit, and only delivered tenders
+     count as reminded (CHG-1);
+   - `[notify] reminders_first`: reminders go out before the portals are read (CHG-11).
+8. **Phone alerts open the tender** (`/#opp=<id>`) or the inbox (`/#inbox`) (FE-17). The inbox keeps 8,000
+   characters of a digest; it kept 500.
+
+**Evidence.**
+- Real-data preview on a copy of the phase-6 backup:
+
+  | Batch | P1 | P2 | P3 | P4 | P5 |
+  |---|---|---|---|---|---|
+  | Reminders, 26 Nov | 200 | 69 | 61 | 68 | 73 |
+  | Plan's figures | 218 | 76 | 68 | 75 | 80 |
+  | New bids, 26 Nov | 578 | 155 | 143 | 154 | 161 |
+  | Next run, today | 132 | 55 | 48 | 55 | 58 |
+
+  The plan's reminder figures predate Phase 5. That phase keeps overseas notices, sales and AIIB's false deadlines
+  out of alerts: 40 open dated tenders.
+- Tests: 365 passed, 1 expected xfail (CHG-19). 14 tests are new; the TD-7 xfail became a passing test.
+- Safe preview: the Alert preview panel, the rule text and an alert link that opens the tender all work, with no
+  console errors.
+
+**Deployed.**
+- Vercel `tender-radar-pth3nyz0a`. The CLI printed "fetch failed"; `vercel ls` and `vercel inspect` showed it Ready
+  and aliased.
+- Cloudflare `6b0c8aa8`.
+- Smoke test on both sites:
+  - health 200, `last_refresh_at` unchanged;
+  - `/api/data`, `/api/notify/preview` and `/api/notify/channels` 401 without sign-in;
+  - the Phase 6 page and service worker are served;
+  - no runtime errors.
+- Backup: `backups/local/tenders-20261129-223722-phase6.db`.
+
+**Waiting for sign-off.**
+- The policy switch (P5 recommended, after a week of shadow counts).
+- `deliver_all` and `reminders_first`.
+- A separate reminders cron, which depends on the plan tier (D23).
+
+**Rollback.** `git revert 3887874`, or promote Vercel `tender-radar-g3o3z9d9a`. The shadow entries in `meta` are
+harmless.
+
+---
+
 ## 2026-11-29: Phase 5, deadlines and the tender lifecycle (deployed to Vercel and Cloudflare)
 
 **Owner's decisions** (asked at the start of the phase):

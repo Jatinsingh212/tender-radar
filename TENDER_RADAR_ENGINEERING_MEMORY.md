@@ -205,6 +205,10 @@ Line numbers refer to the code as of 2026-11-28 17:57.
 - **`status` in API rows is the effective status.** An open tender past its deadline in India reads as closed;
   `stored_status` keeps the stored value. Open counts leave out `kind` sale/intel and overseas notices.
 - **Data migrations log every old value in `migration_log`** with a reverse script (`tools/reverse_migration_3.py`).
+- **Who is alerted changes only after the preview and the manager's sign-off** (plan Phase 6 item 7). Use
+  `select_deadline_due()` and `select_new_bids()` for any new alert path, and check
+  `/api/notify/preview?compare=<policy>` before changing `[notify] policy`, `deliver_all` or `reminders_first`.
+- **The service worker can serve an old page while a local server starts.** Reload once before checking the page.
 - **The preview server reads `dashboard.html` once.** Restart the `tender-preview-safe` entry after editing the page.
 - **`vercel --prod` can answer "Not authorized" once although the CLI is signed in.** Check `vercel whoami`, then
   retry with `vercel deploy --prod --yes --scope adinos`.
@@ -247,6 +251,7 @@ Recorded as they are made. Plan section 5 lists D1-D18 with their defaults.
 | D27 | Worker forwarding scope | Only `/api/*` and the known static paths | 2026-11-29 |
 | D11 | No-deadline rows unseen for 21+ days | **Approved as planned**: status `stale`, only on fully read listings (`lifecycle.LISTING_CAPS`), reversible | 2026-11-29 |
 | D17 | Non-India multilateral notices | **Approved as planned**: Overseas tag and filter (AIIB, UNIDO, ITC, ADB without an Indian location), out of alerts unless `[notify] include_overseas` | 2026-11-29 |
+| D9 | Manager's alert policy | Not switched: P1 stays in force; P5 runs in shadow (`meta` `notify_shadow`); the switch needs the manager's sign-off after a week | 2026-11-29 |
 | D23 | Conditional cloud writes | Deferred: manual edits ship on today's sync (owner, 2026-11-29); the owner checks Blob's conditional PUT on a separate store first | 2026-11-29 |
 | D5, D8 | Portal contact (TLS probe, diagnostics) | **Not approved.** Each needs an explicit per-session yes. | 2026-11-29 |
 | Deploys | How changes ship | Commit on `main`, no branches or worktrees; deploy each phase directly after the tests pass, then report the deploy and smoke test (owner: "don't make any new branch and all, direct deployements") | 2026-11-29 |
