@@ -200,6 +200,11 @@ Line numbers refer to the code as of 2026-11-28 17:57.
   `tools/asset_manifest.py build`, and check that the manifest diff only adds lines.
 - **`vercel deploy` can print "fetch failed" after "Building…" although the deployment succeeds.** Check it with
   `vercel inspect <deployment URL> --scope adinos` (Status Ready, Aliases) before retrying.
+- **Never store or show the sign-in user ID** (audit actors, logs): on this deployment it equals the password.
+  Use a fixed label ("signed-in user", "pc").
+- **`status` in API rows is the effective status.** An open tender past its deadline in India reads as closed;
+  `stored_status` keeps the stored value. Open counts leave out `kind` sale/intel and overseas notices.
+- **Data migrations log every old value in `migration_log`** with a reverse script (`tools/reverse_migration_3.py`).
 - **The preview server reads `dashboard.html` once.** Restart the `tender-preview-safe` entry after editing the page.
 - **`vercel --prod` can answer "Not authorized" once although the CLI is signed in.** Check `vercel whoami`, then
   retry with `vercel deploy --prod --yes --scope adinos`.
@@ -240,6 +245,9 @@ Recorded as they are made. Plan section 5 lists D1-D18 with their defaults.
 | D19 | Bot-protection workarounds | Stop impersonation in the Phase 2 deploy; no new impersonation | 2026-11-29 |
 | D20 | SEC-1 contingency | Worker-only hotfix (done) and session revocation: **done 2026-11-29**, `TENDER_SESSION_EPOCH` in Vercel Production | 2026-11-29 |
 | D27 | Worker forwarding scope | Only `/api/*` and the known static paths | 2026-11-29 |
+| D11 | No-deadline rows unseen for 21+ days | **Approved as planned**: status `stale`, only on fully read listings (`lifecycle.LISTING_CAPS`), reversible | 2026-11-29 |
+| D17 | Non-India multilateral notices | **Approved as planned**: Overseas tag and filter (AIIB, UNIDO, ITC, ADB without an Indian location), out of alerts unless `[notify] include_overseas` | 2026-11-29 |
+| D23 | Conditional cloud writes | Deferred: manual edits ship on today's sync (owner, 2026-11-29); the owner checks Blob's conditional PUT on a separate store first | 2026-11-29 |
 | D5, D8 | Portal contact (TLS probe, diagnostics) | **Not approved.** Each needs an explicit per-session yes. | 2026-11-29 |
 | Deploys | How changes ship | Commit on `main`, no branches or worktrees; deploy each phase directly after the tests pass, then report the deploy and smoke test (owner: "don't make any new branch and all, direct deployements") | 2026-11-29 |
 | Scope | SEC-12 / TD-14 (solver API key, `/recent`, Dockerfile bind) | Moved from Phase 1 to Phase 4: the solver is idle while CAPTCHA automation is off | 2026-11-29 |

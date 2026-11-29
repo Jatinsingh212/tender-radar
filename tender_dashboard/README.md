@@ -101,6 +101,8 @@ path is a static file or a 404. After changing the page, redeploy it: `npm run d
 | `migrations.py` | the database schema and its versioned migrations (see `DATABASE_SCHEMA.md`, one folder up) |
 | `rotation.py` | which slice of portals and keywords each cloud run fetches; the next run continues there |
 | `sourcehealth.py` | the Settings → Source health panel: this server's runs plus the PC's pushed health |
+| `lifecycle.py` | tender lifecycle: India dates, closed-after-deadline, stale, overseas notices, sales and notices, why a deadline is missing |
+| `dates.py` | reading portal dates into YYYY-MM-DD |
 | `dashboard.html` | the app (feed, World Bank/ADB, states, portal checklist, automation) |
 | `config.toml` | refresh interval, GeM keywords, portal lists, notification settings |
 | `manifest.json`, `sw.js`, `icons/`, `generate_pwa_assets.py` | installable app (PWA) |

@@ -149,18 +149,18 @@ How to read the table:
 
 | ID | Severity | Title | Category | Effort | Check | Note | Status |
 |---|---|---|---|---|---|---|---|
-| SRC-5 | P1 | Phantom open tenders: 440 open rows unseen in latest run | data_integrity | M | not re-checked |  | open |
-| SRC-6 | P1 | AIIB 'deadline' is the listing date; no India filter | deadlines | S | not re-checked |  | open |
-| SYNC-1 | P1 | Unconditional whole-DB PUT: concurrent writers silently overwrite each other | data_integrity | L | re-checked: confirmed | conditional writes at the start of Phase 5 | open |
-| CHG-5 | P2 | Status flip-flop: 2,355 closed->open history entries are noise | data_integrity | S | inspector |  | open |
-| CHG-9 | P2 | Status only re-evaluated inside refresh; absence from listing untracked | data_integrity | S | inspector |  | open |
-| FE-12 | P2 | No manual-entry form even though /api/opp exists | discovery | M | inspector |  | open |
-| FE-9 | P2 | Missing deadlines shown as a bare 'No date' | deadlines | S | audit-confirmed |  | open |
-| SRC-7 | P2 | Expired notices re-opened every run (status churn) | data_integrity | S | inspector |  | open |
-| SRC-8 | P2 | Deadlines present but not parsed; weak date parser | deadlines | M | inspector |  | open |
-| CHG-16 | P3 | Manual edit API overwrites source/status/notes and freezes the row | data_integrity | S | inspector |  | open |
-| CHG-17 | P3 | Dates use server timezone and drop closing times | deadlines | S | inspector |  | open |
-| FE-15 | P3 | Days-left uses the server date, and the cached date when offline | deadlines | S | inspector |  | open |
+| SRC-5 | P1 | Phantom open tenders: 440 open rows unseen in latest run | data_integrity | M | not re-checked |  | in progress: rows unseen for 21 days on a fully read portal become 'stale' (D11, e186fd6 and 3170277, live 2026-11-29); capped listings, keyword searches and APIs are excluded until pagination exists |
+| SRC-6 | P1 | AIIB 'deadline' is the listing date; no India filter | deadlines | S | not re-checked |  | fixed (e186fd6 and 3170277, live 2026-11-29): AIIB's listing date is stored as published and the deadline is cleared, for new rows and by migration 3 for the 84 stored rows (reverse: tools/reverse_migration_3.py); AIIB notices for other countries are tagged Overseas (D17) |
+| SYNC-1 | P1 | Unconditional whole-DB PUT: concurrent writers silently overwrite each other | data_integrity | L | re-checked: confirmed | conditional writes at the start of Phase 5 | open: conditional cloud writes wait for D23 (the owner checks Blob's conditional PUT on a separate store); manual edits ship on today's sync by the owner's decision of 2026-11-29 |
+| CHG-5 | P2 | Status flip-flop: 2,355 closed->open history entries are noise | data_integrity | S | inspector |  | fixed (e186fd6 and 3170277, live 2026-11-29): with SRC-7 no new closed->open flips are recorded for expired rows (two-run churn test); old history entries are kept as they are |
+| CHG-9 | P2 | Status only re-evaluated inside refresh; absence from listing untracked | data_integrity | S | inspector |  | in progress: the page and alerts use the effective status (an open tender past its deadline reads as closed at once), and absence from a fully read listing leads to 'stale' (e186fd6 and 3170277, live 2026-11-29) |
+| FE-12 | P2 | No manual-entry form even though /api/opp exists | discovery | M | inspector |  | fixed (e186fd6 and 3170277, live 2026-11-29): Settings has 'Add a tender by hand'; the drawer has 'Correct the deadline' with a reason and the audit trail |
+| FE-9 | P2 | Missing deadlines shown as a bare 'No date' | deadlines | S | audit-confirmed |  | fixed (e186fd6 and 3170277, live 2026-11-29): 'Deadline not captured: <why>' per source (in the RFP document, on the tender's page, not in the portal's list, ...) instead of a bare 'No date' |
+| SRC-7 | P2 | Expired notices re-opened every run (status churn) | data_integrity | S | inspector |  | fixed (e186fd6 and 3170277, live 2026-11-29): an expired tender is stored closed, so a portal that still lists it never re-opens it; a later deadline re-opens it as an extension; tests/test_phase5.py |
+| SRC-8 | P2 | Deadlines present but not parsed; weak date parser | deadlines | M | inspector |  | in progress: _dflex and _sail_dt use dates.parse_date, which reads the formats that failed (e186fd6 and 3170277, live 2026-11-29); per-source extraction (NTPC, BIS, BHEL, EXIM, NSIC, NABARD) needs captured pages (D22) |
+| CHG-16 | P3 | Manual edit API overwrites source/status/notes and freezes the row | data_integrity | S | inspector |  | fixed (e186fd6 and 3170277, live 2026-11-29): PATCH /api/opp/<id> changes only the given fields, keeps the scraped value, writes opp_override and the append-only opp_audit in one transaction; POST /api/opp no longer freezes portal rows |
+| CHG-17 | P3 | Dates use server timezone and drop closing times | deadlines | S | inspector |  | fixed (e186fd6 and 3170277, live 2026-11-29): close sweep, alerts and API 'today' use the date in India; CPPP and GeP closing times are kept as deadline_at (+05:30) |
+| FE-15 | P3 | Days-left uses the server date, and the cached date when offline | deadlines | S | inspector |  | fixed (e186fd6 and 3170277, live 2026-11-29): days-left is counted from the device's own date, also offline |
 
 ## Phase 6: Notification relevance (11)
 

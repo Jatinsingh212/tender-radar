@@ -5,6 +5,98 @@ it back.
 
 ---
 
+## 2026-11-29: Phase 5, deadlines and the tender lifecycle (deployed to Vercel and Cloudflare)
+
+**Owner's decisions** (asked at the start of the phase):
+- D11, `stale` after 21 days unseen: approved as planned.
+- D17, Overseas tag and filter, out of alerts: approved as planned.
+- Manual edits ship on today's sync. Conditional cloud writes (item 1, D23) come later.
+
+**Changed** (commits `e186fd6` and `3170277` on `main`):
+1. **Migration 3.**
+   - New `opp.deadline_at`, `deadline_source` and `deadline_reason` columns.
+   - New `opp_override` table and append-only `opp_audit` table.
+   - New `migration_log` table. The data fixes write their old values there, and
+     `tools/reverse_migration_3.py` restores them:
+     - AIIB's listing date moves from deadline to published (SRC-6);
+     - sales and auctions get kind `sale`; procurement plans and general, award or outreach notices get kind `intel`.
+2. **`lifecycle.py`:**
+   - today's date in India;
+   - effective status: an open tender past its deadline reads as closed at once;
+   - the non-tender kinds;
+   - overseas notices: AIIB, UNIDO, ITC and ADB with no Indian location (D17);
+   - why a deadline is missing, per source;
+   - the stale rule (D11).
+3. **`upsert`:**
+   - expired tenders are stored closed and never re-open; a later deadline re-opens a tender as an extension;
+   - deadline provenance and the closing time (CPPP and GeP, IST);
+   - manual values win until cleared, and scraped changes are still recorded in the audit trail.
+4. **Refresh:**
+   - the close sweep uses the date in India;
+   - stale sweep: open, no deadline, unseen for 21 days while the portal was read in the last 7, and only where the
+     last run returned fewer rows than the fetcher's cap;
+   - alerts skip sales and notices, and overseas notices unless `[notify] include_overseas` is on.
+5. **Dates:** `_dflex` and `_sail_dt` use `dates.parse_date` (SRC-8).
+6. **API:**
+   - `PATCH /api/opp/<id>`: a reason is required, and the changes and their audit rows are written in one
+     transaction;
+   - `GET /api/opp/<id>/audit`;
+   - `POST /api/opp` adds tenders by hand, and returns 409 for portal rows;
+   - rows carry effective status, overseas, non-tender, the missing-deadline note and the fields set by hand;
+   - exports gain the same columns;
+   - `stale` is accepted in pushes;
+   - the audit actor is a fixed label. It is never the sign-in ID, which on this deployment equals the password.
+7. **Page:**
+   - open counts leave out sales, notices and overseas notices, which have their own filters (Overseas, Sales &
+     notices, Not seen lately);
+   - badges;
+   - "Deadline not captured: <why>" and the closing time in IST;
+   - the drawer can correct the deadline (with a reason) and shows the audit trail;
+   - Settings can add a tender by hand;
+   - days-left counts from the device's date.
+
+**Evidence.**
+- Tests: 350 passed, 2 expected xfails (21 new).
+- Replay on a copy of the Phase 5 backup:
+
+  | | Before | After |
+  |---|---|---|
+  | Effective open | 1,234 | 1,170 |
+  | Open with a deadline | 392 | 392 |
+  | Stale | 0 | 65 (GIZ India 29, ONGC 18, APEDA 8, IIFT 5, Coffee Board 4, HPCL 1) |
+  | Sales and notices in the open count | 37 | 0 (own filter) |
+
+  All 84 AIIB rows were fixed, and the integrity check is ok.
+- Safe preview checked: correcting a deadline, the audit trail, clearing, adding a tender, and phone width. There
+  were no console errors.
+
+**Deployed.**
+- Vercel `tender-radar-mcoj55u2s`, then `tender-radar-g3o3z9d9a`, with the FE-15 fix.
+- Cloudflare `fd072911`, then `37fc241b`.
+- Smoke test on both sites:
+  - health 200, `last_refresh_at` unchanged;
+  - `/api/data` and `PATCH /api/opp` 401 without sign-in;
+  - the new page is served;
+  - no runtime errors.
+- Backup: `backups/local/tenders-20261129-221656-phase5.db`.
+
+**Not done, with reasons.**
+- Conditional cloud writes (item 1): D23.
+- Per-source deadline extraction (item 2, parts): needs the D22 captures.
+- Deadlines read from documents: Phase 7.
+
+**Watch.**
+- The manager will see 65 or so tenders move to "Not seen lately", and sales and notices leave the Open count.
+- Production migrates to schema version 3 on first use, and the Blob copy at its next save.
+- The PC needs a restart to run Phases 2-5.
+
+**Rollback.**
+- `git revert 3170277 e186fd6`, or promote Vercel `tender-radar-kvz6owagh`.
+- To restore the AIIB and kind values: `python -B tools/reverse_migration_3.py <db> --apply` on a backup-protected
+  copy.
+
+---
+
 ## 2026-11-29: Faster bundled CAPTCHA models shipped (owner-approved)
 
 **Owner's instruction.** "Yes, ship them" (the Conv-preserving int8 models from the Phase 4 experiment).
