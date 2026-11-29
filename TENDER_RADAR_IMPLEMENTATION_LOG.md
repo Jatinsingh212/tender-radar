@@ -5,6 +5,44 @@ it back.
 
 ---
 
+## 2026-11-29: Faster bundled CAPTCHA models shipped (owner-approved)
+
+**Owner's instruction.** "Yes, ship them" (the Conv-preserving int8 models from the Phase 4 experiment).
+
+**Changed** (commit `789fdbb`):
+- New files `tender_dashboard/models_quant/rescrnn_{cppp,gep}_int8_noconv.onnx`, 37 MB each, copied from
+  `experiments/quant-2026-11-29/` (sha256 checked after the copy).
+- `solver_inline` (CPPP) and `fetch_stategep` (GeP) use them, and fall back to the previous all-int8 files if
+  they are missing.
+- The previous files stay in the repository and on disk, unchanged. They are left out of the Vercel bundle
+  (`.vercelignore`).
+- The asset manifest records the two new files. Its diff is exactly those two lines; every existing entry is
+  unchanged (`check`: 319 recorded, 0 changed).
+
+**Evidence.**
+- Same answers as fp32 on 120 CPPP and 8 GeP images (`experiments/quant-2026-11-29/report.json`).
+- Same answers as the previous int8 models on the 7 real NIC fixtures (new parity test).
+- About 0.11 s per image at one thread, against about 2 s.
+- Tests: 329 passed, 2 expected xfails.
+
+**Deployed.**
+- Vercel `tender-radar-kvz6owagh`, function 109 MB.
+- The CLI reported a 307 MB bundle before Vercel's dependency optimisation, then lost its connection twice ("fetch
+  failed"). The second attempt had created the deployment, and `vercel inspect` showed it Ready and aliased to
+  production.
+- Smoke test on both sites:
+  - health 200, `last_refresh_at` unchanged;
+  - `/api/data` and `/api/push_health` 401 without credentials;
+  - page 200;
+  - no runtime errors.
+- The models first run in production at the next cloud refresh (02:30 UTC). The PC uses them after a restart.
+
+**Rollback.**
+- `git revert 789fdbb` and redeploy: that restores the old file names and `.vercelignore`.
+- Or promote Vercel `tender-radar-50mn8suw5`.
+
+---
+
 ## 2026-11-29: Phase 4, CAPTCHA integration quality, offline part (deployed to Vercel)
 
 **Owner's instruction.** "Start Phase 4". Built in this session with no workflows or subagents. No model was

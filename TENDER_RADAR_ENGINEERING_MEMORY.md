@@ -195,6 +195,11 @@ Line numbers refer to the code as of 2026-11-28 17:57.
   `min_confidence` stays 0 until a threshold is calibrated on independently labelled real CAPTCHAs.
 - **Model experiments run on copies in `experiments/`** (git-ignored). Quantising a file writes
   `<input>-inferred.onnx` beside it. Run `tools/asset_manifest.py check` afterwards; it must report 0 changed.
+- **The bundled CAPTCHA models are `models_quant/*_int8_noconv.onnx`** (Conv in fp32, about 0.1 s per image). The
+  older all-int8 files stay for rollback and are not deployed. Add a model as a new file, record it with
+  `tools/asset_manifest.py build`, and check that the manifest diff only adds lines.
+- **`vercel deploy` can print "fetch failed" after "Building…" although the deployment succeeds.** Check it with
+  `vercel inspect <deployment URL> --scope adinos` (Status Ready, Aliases) before retrying.
 - **The preview server reads `dashboard.html` once.** Restart the `tender-preview-safe` entry after editing the page.
 - **`vercel --prod` can answer "Not authorized" once although the CLI is signed in.** Check `vercel whoami`, then
   retry with `vercel deploy --prod --yes --scope adinos`.

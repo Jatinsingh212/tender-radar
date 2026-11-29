@@ -11,7 +11,8 @@ commit `7350849`. Done: items 2-7 and 10, without the live-check parts, plus B-a
 and 9 wait for D8. Items 8 and B-human were written for D7(b), which the owner replaced.
 **Phase 4, offline part, deployed (2026-11-29):** Vercel `tender-radar-50mn8suw5`, from commit `1ef49da`. Done:
 items 2, 3, 4 and 5 (reviews), 6 (experiment, not shipped), 7 (answer check; threshold off), and 8. Item 9 waits for
-item 10, which needs approval. Shipping the faster int8 models needs the owner's approval. Next: Phase 5
+item 10, which needs approval. The faster int8 models were shipped on the owner's approval (`789fdbb`, Vercel `tender-radar-kvz6owagh`). Next:
+Phase 5
 (deadlines).
 Baseline taken 2026-11-28 (read-only) · plan v2 written 2026-11-29, after an independent three-lens review covering
 factual accuracy, safety and completeness · owner: Claude (principal engineer) · approvals: you and the manager.

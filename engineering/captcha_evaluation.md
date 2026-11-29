@@ -77,8 +77,8 @@ Script: `tools/quantize_experiment.py`. Output: `experiments/quant-2026-11-29/` 
 The candidates give the same answers and are about 18-20 times faster. On Vercel each inline CAPTCHA solve would
 take about 0.1 s instead of 2 s, inside CPPP's 35-second budget and GeP's 45-second budget.
 
-Shipping them replaces two production model files. That is a model replacement, so it waits for the owner's
-explicit approval. If approved:
+**Shipped on the owner's approval** (2026-11-29, commit `789fdbb`, Vercel `tender-radar-kvz6owagh`). How it was
+done:
 - the candidates go in as **new files** next to the old ones (`models_quant/*_int8_noconv.onnx`);
 - `solver_inline.py` and `fetch_stategep.py` point at them;
 - the old files stay as they are;
