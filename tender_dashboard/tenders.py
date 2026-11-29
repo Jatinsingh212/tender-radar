@@ -30,6 +30,8 @@ from outcomes import (FAILURE_OUTCOMES, PORTAL_GROUPS, OutcomeError, ParseFailur
                       step_role)
 from rotation import rotate_slice  # noqa: F401  (plan Phase 2 item 6)
 from captcha_image import answer_problem  # plan Phase 4 item 7
+import lifecycle  # plan Phase 5
+from lifecycle import today_ist
 import dates  # plan Phase 3 item 3
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -356,7 +358,11 @@ def detect_region(*texts):
 
 # ---------------------------------------------------------------- storage
 FIELDS = ["source", "title", "authority", "reference", "scope", "location", "published", "deadline", "prebid",
-          "value", "emd", "eligibility", "jv", "link", "docs", "kind", "status"]
+          "value", "emd", "eligibility", "jv", "link", "docs", "kind", "status",
+          "deadline_at", "deadline_source", "deadline_reason"]  # the last three: plan Phase 5 item 3 (migration 3)
+ALWAYS_SET = {"deadline_reason", "deadline_at"}  # recomputed on every write; other fields keep their stored value when empty
+EDITABLE = ("deadline", "prebid", "value", "emd", "eligibility", "jv", "status", "title", "authority", "link")
+STATUSES = ("open", "closed", "awarded", "cancelled", "stale")
 TRACKED = ["title", "deadline", "prebid", "status", "value", "emd", "eligibility", "jv", "docs"]
 
 
@@ -423,13 +429,25 @@ def upsert(con, item, now=None):
                 item["docs"] = ""  # no empty {"bid": "", "rfp": ""} rows
     except Exception:
         item["docs"] = ""
+    item["kind"] = lifecycle.notice_kind(item["title"], item["reference"], item["kind"])  # sales and notices (5.8)
+    if item["status"] in ("", "open") and item["deadline"] and item["deadline"] < today_ist():
+        item["status"] = "closed"  # an expired tender is stored closed, so it never re-opens (SRC-7, CHG-5)
+    old = con.execute("SELECT * FROM opp WHERE id=?", (item["id"],)).fetchone()
+    _apply_overrides(con, item, now)
+    deadline = item["deadline"] or (old["deadline"] if old is not None else "")
+    if item["deadline"] and not item["deadline_source"]:
+        item["deadline_source"] = "listing"
+    at = item["deadline_at"] or (old["deadline_at"] if old is not None else "")
+    item["deadline_at"] = at if deadline and str(at or "").startswith(deadline) else ""  # a time only for this date
+    item["deadline_reason"] = lifecycle.deadline_reason(item["source"] or (old["source"] if old is not None else ""),
+                                                        item["kind"] or (old["kind"] if old is not None else ""),
+                                                        deadline)
     text = scored_text(item["title"], item["scope"], item["authority"])
     rel, themes = score(text, item.get("kind", ""))
     rel = _rfp_boost(rel, item.get("docs", ""))
     flags = sorted({v for k, v in FLAG_WORDS.items() if k in text.lower()})
     if not item["location"]:
         item["location"] = detect_region(item["title"], item["authority"], item["scope"])
-    old = con.execute("SELECT * FROM opp WHERE id=?", (item["id"],)).fetchone()
     if old is None:
         con.execute(f"INSERT INTO opp (id,{','.join(FIELDS)},relevance,themes,flags,changes,first_seen,last_seen,last_changed) "
                     f"VALUES (?,{','.join('?' * len(FIELDS))},?,?,?,?,?,?,?)",
@@ -461,11 +479,93 @@ def upsert(con, item, now=None):
     flags = sorted(set(flags) | set(json.loads(old["flags"] or "[]")))
     con.execute(f"UPDATE opp SET {','.join(f'{k}=?' for k in FIELDS)}, relevance=?, themes=?, flags=?, changes=?, last_seen=?"
                 + (", last_changed=?" if diff else "") + " WHERE id=?",
-                [item[k] or old[k] for k in FIELDS] + [rel, json.dumps(themes), json.dumps(flags), json.dumps(changes[-20:]), now]
+                [item[k] if k in ALWAYS_SET else (item[k] or old[k]) for k in FIELDS]
+                + [rel, json.dumps(themes), json.dumps(flags), json.dumps(changes[-20:]), now]
                 + ([now] if diff else []) + [item["id"]])
     if any(k == "deadline" for k, _, _ in diff):
         con.execute("UPDATE opp SET alerted_deadline=0 WHERE id=?", (item["id"],))  # new date -> new reminders
     return "updated" if diff else "unchanged"
+
+
+def _audit(con, opp_id, field, old, new, reason, actor, kind, now=None):
+    """Append one row to opp_audit (append-only: rows are never changed or deleted)."""
+    con.execute("INSERT INTO opp_audit (at, id, field, old, new, reason, actor, kind) VALUES (?,?,?,?,?,?,?,?)",
+                (now or time.time(), opp_id, field, str(old or ""), str(new or ""), str(reason or "")[:300],
+                 str(actor or "")[:60], kind))
+
+
+def _apply_overrides(con, item, now):
+    """A value a person set (opp_override) wins over the scraped one until it is cleared. The scraped value is still
+    recorded: in opp_override.scraped, and in opp_audit when it changes (plan Phase 5 item 7, CHG-16)."""
+    try:
+        rows = con.execute("SELECT field, value, scraped FROM opp_override WHERE id=?", (item["id"],)).fetchall()
+    except sqlite3.OperationalError:
+        return  # a database before migration 3
+    for r in rows:
+        f = r["field"]
+        if f not in item:
+            continue
+        scraped = item[f]
+        if scraped and scraped != (r["scraped"] or ""):
+            con.execute("UPDATE opp_override SET scraped=? WHERE id=? AND field=?", (scraped, item["id"], f))
+            _audit(con, item["id"], f, r["scraped"], scraped, "", "portal", "scraped", now)
+        item[f] = r["value"]
+        if f == "deadline":
+            item["deadline_source"], item["deadline_at"] = "manual", ""
+
+
+def set_override(con, opp_id, changes, reason, actor="manager", now=None):
+    """Set (value) or clear (None) manual values for one tender, in one transaction with their audit rows.
+
+    changes: {field: value or None}, fields from EDITABLE. Returns the fields changed. Raises ValueError for an
+    unknown tender, field or value; nothing is written then. The caller commits."""
+    now = now or time.time()
+    row = con.execute("SELECT * FROM opp WHERE id=?", (opp_id,)).fetchone()
+    if row is None:
+        raise ValueError("no such tender")
+    if not isinstance(changes, dict) or not changes:
+        raise ValueError("nothing to change")
+    done = []
+    for f, value in changes.items():
+        if f not in EDITABLE:
+            raise ValueError(f"{f} cannot be edited")
+        cur = con.execute("SELECT value, scraped FROM opp_override WHERE id=? AND field=?", (opp_id, f)).fetchone()
+        if value is None:  # clear: the scraped value comes back
+            if cur is None:
+                continue
+            back = cur["scraped"] or ""
+            con.execute("DELETE FROM opp_override WHERE id=? AND field=?", (opp_id, f))
+            con.execute(f'UPDATE opp SET "{f}"=? WHERE id=?', (back, opp_id))
+            _audit(con, opp_id, f, cur["value"], back, reason, actor, "manual_clear", now)
+        else:
+            value = str(value).strip()[:4000]
+            if f in ("deadline", "prebid") and value and not dates.is_iso(value):
+                raise ValueError(f"{f} must be a date (YYYY-MM-DD)")
+            if f == "status" and value not in STATUSES:
+                raise ValueError(f"status must be one of {', '.join(STATUSES)}")
+            if f == "link" and value and not re.match(r"(?i)https?://", value):
+                raise ValueError("link must be a web address")
+            scraped = cur["scraped"] if cur is not None else (row[f] or "")
+            con.execute("INSERT OR REPLACE INTO opp_override VALUES (?,?,?,?,?,?)",
+                        (opp_id, f, value, str(reason or "")[:300], now, scraped))
+            con.execute(f'UPDATE opp SET "{f}"=? WHERE id=?', (value, opp_id))
+            _audit(con, opp_id, f, row[f], value, reason, actor, "manual", now)
+        done.append(f)
+        if f == "deadline":
+            new = con.execute("SELECT deadline, source, kind FROM opp WHERE id=?", (opp_id,)).fetchone()
+            con.execute("UPDATE opp SET deadline_source=?, deadline_at='', deadline_reason=?, alerted_deadline=0 "
+                        "WHERE id=?", ("manual" if value else ("listing" if new["deadline"] else ""),
+                                       lifecycle.deadline_reason(new["source"], new["kind"], new["deadline"]), opp_id))
+    return done
+
+
+def overrides_for(con, opp_id):
+    return {r["field"]: dict(r) for r in con.execute("SELECT * FROM opp_override WHERE id=?", (opp_id,))}
+
+
+def audit_for(con, opp_id, limit=100):
+    return [dict(r) for r in con.execute("SELECT * FROM opp_audit WHERE id=? ORDER BY seq DESC LIMIT ?",
+                                         (opp_id, int(limit)))]
 
 
 def _rfp_boost(rel, docs_json):
@@ -479,13 +579,16 @@ def _rfp_boost(rel, docs_json):
 
 def rescore(con):
     """Re-apply the current relevance rules and region detection to every stored row."""
-    for r in con.execute("SELECT id,title,scope,authority,kind,location,source,manual,docs FROM opp").fetchall():
+    for r in con.execute("SELECT id,title,scope,authority,kind,location,source,manual,docs,deadline,deadline_reason "
+                         "FROM opp").fetchall():
         rel, themes = score(scored_text(r["title"], r["scope"], r["authority"]), r["kind"] or "")
         rel = _rfp_boost(rel, r["docs"])
         loc = r["location"]
         if not r["manual"]:
             loc = detect_region(r["title"], r["authority"], r["scope"]) or ("India" if r["source"] == "World Bank" else "")
-        con.execute("UPDATE opp SET relevance=?, themes=?, location=? WHERE id=?", (rel, json.dumps(themes), loc, r["id"]))
+        reason = lifecycle.deadline_reason(r["source"], r["kind"], r["deadline"])
+        con.execute("UPDATE opp SET relevance=?, themes=?, location=?, deadline_reason=? WHERE id=?",
+                    (rel, json.dumps(themes), loc, reason, r["id"]))
 
 
 # ---------------------------------------------------------------- source: World Bank (official API)
@@ -509,7 +612,7 @@ def fetch_worldbank(progress, days=60, max_pages=20):
     A failure on the first page raises (nothing was fetched). A failure on a later page ends paging and returns the
     notices already read as a Partial (SRC-18): kept, and never reported as a complete run. Reaching max_pages while
     the date window is still open returns reason "budget". Requests are unchanged."""
-    out, since = [], date.today() - timedelta(days=days)
+    out, since = [], date.fromisoformat(today_ist()) - timedelta(days=days)
     for page in range(max_pages):
         progress(f"World Bank API: page {page + 1}", page / max_pages)
         try:
@@ -532,7 +635,7 @@ def fetch_worldbank(progress, days=60, max_pages=20):
                 scope = re.search(r"Scope of Contract:\s*(.*?)(?:Duration|Evaluation|Signature|Awarded|$)", text)
                 deadline = _d(n.get("submission_deadline_date"))
                 status = ("awarded" if ntype == "Contract Award" else
-                          "closed" if deadline and deadline < date.today().isoformat() else "open")
+                          "closed" if deadline and deadline < today_ist() else "open")
                 out.append({
                     "id": f"wb:{n.get('id')}", "source": "World Bank", "kind": n.get("procurement_group") or "",
                     "title": (n.get("bid_description") or "").strip() or ntype,
@@ -585,7 +688,7 @@ def fetch_undp(progress, cfg=None):
         raise OutcomeError("NETWORK_FAILURE", "", "the UNDP search page came back empty")
     marks = [(m.start(), m.group(1)) for m in
              re.finditer(r"(view_notice\.cfm\?notice_id=\d+|view_negotiation\.cfm\?nego_id=\d+)", text)]
-    today = date.today().isoformat()
+    today = today_ist()
     india = unreadable = 0
     for i, (pos, rel) in enumerate(marks):
         seg = text[pos:marks[i + 1][0] if i + 1 < len(marks) else pos + 4000]
@@ -1459,6 +1562,7 @@ def fetch_cppp(progress, cfg, solver_url="http://127.0.0.1:8000", deadline_ts=No
                         "scope": "",  # the keyword is not tender content (CPPP-3); see cppp_keyword_check()
                         "published": published,
                         "deadline": deadline,
+                        "deadline_at": lifecycle.deadline_at(deadline, cols[2]),
                         "link": link,
                         "docs": json.dumps(docs) if (docs["bid"] or docs["rfp"]) else "",
                         "status": "open"
@@ -1603,6 +1707,18 @@ def _notify_chunks(cfg, title, lines, con, size=20, max_lines=80):
     return total
 
 
+def alert_worthy(cfg, row):
+    """Whether a tender may appear in alerts: not a sale or a notice (plan Phase 5 item 8), and not an overseas
+    multilateral notice unless [notify] include_overseas is on (decision D17)."""
+    r = dict(row)
+    if (r.get("kind") or "") in lifecycle.NON_TENDER_KINDS:
+        return False
+    if (cfg.get("notify", {}) or {}).get("include_overseas", False):
+        return True
+    text = " ".join(str(r.get(k) or "") for k in ("title", "scope", "authority"))
+    return not lifecycle.is_overseas(r.get("source") or "", r.get("location") or "", text)
+
+
 def check_deadlines(cfg, con=None):
     """One reminder per threshold in [notify.deadlines] days_before (e.g. 7, 3 and 1 days out), sent as a digest.
 
@@ -1618,12 +1734,14 @@ def check_deadlines(cfg, con=None):
     own = con is None
     con = con or db()
     try:
-        today = date.today()
+        today = date.fromisoformat(today_ist())
         due = []
-        sql = ("SELECT id,title,deadline,relevance,alerted_deadline FROM opp WHERE status='open' "
-               "AND deadline!=''" + ("" if include_all else " AND relevance>=?"))
+        sql = ("SELECT id,title,deadline,relevance,alerted_deadline,source,location,scope,authority,kind FROM opp "
+               "WHERE status='open' AND deadline!=''" + ("" if include_all else " AND relevance>=?"))
         params = () if include_all else (min_rel,)
         for row in con.execute(sql, params).fetchall():
+            if not alert_worthy(cfg, row):
+                continue
             try:
                 left = (datetime.strptime(row["deadline"], "%Y-%m-%d").date() - today).days
             except ValueError:
@@ -2172,7 +2290,9 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
 
     progress("re-scoring and checking deadlines", 0.99)
     rescore(con)
-    con.execute("UPDATE opp SET status='closed' WHERE status='open' AND deadline!='' AND deadline<?", (date.today().isoformat(),))
+    con.execute("UPDATE opp SET status='closed' WHERE status='open' AND deadline!='' AND deadline<?", (today_ist(),))
+    sql, params = lifecycle.stale_sql(time.time())  # decision D11: unseen for 21 days on a fully read portal
+    con.execute(sql, params)
     con.commit()
     if not SERVERLESS and cfg.get("push", {}).get("mirror_all", True):
         try:
@@ -2192,11 +2312,12 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
             include_all = bool(cfg.get("notify", {}).get("include_all", True))
             placeholders = ','.join('?' * len(new_ids))
             # Every new open bid, closing soon first so the digest leads with what matters
-            sql = (f"SELECT id,title,deadline,relevance,source,first_seen FROM opp WHERE id IN ({placeholders}) "
+            sql = (f"SELECT id,title,deadline,relevance,source,first_seen,location,scope,authority,kind FROM opp "
+                   f"WHERE id IN ({placeholders}) "
                    "AND status='open'" + ("" if include_all else " AND relevance>=?") +
                    " ORDER BY (deadline=''), deadline, relevance DESC")
             params = list(new_ids) + ([] if include_all else [min_rel])
-            latest = con.execute(sql, params).fetchall()
+            latest = [h for h in con.execute(sql, params).fetchall() if alert_worthy(cfg, h)]
             if latest:
                 lines = [f"{h['deadline'] or 'no date'} | {h['source']} | {h['title'][:95]} ({h['relevance']})"
                          for h in latest]
@@ -2254,7 +2375,7 @@ def notify_preview(cfg, con=None):
         filt_count = len(filt_rows)
 
         # Deadline reminders
-        today = date.today()
+        today = date.fromisoformat(today_ist())
         buckets = sorted(int(d) for d in deadlines_cfg.get("days_before", [7, 3, 1])) or [3]
         deadline_cur = con.execute(
             "SELECT id,title,deadline,relevance FROM opp WHERE status='open' AND deadline!=''"

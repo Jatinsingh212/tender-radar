@@ -109,10 +109,67 @@ def _m2_health_reason(con):
                         (reason, rest, 0 if reason in NOT_RUN_REASONS else 1, name))
 
 
+# ---------------------------------------------------------------- migration 3: tender lifecycle (Phase 5)
+# Deadline provenance columns, manual overrides with an append-only audit trail, and two data fixes whose old values
+# go to migration_log so tools/reverse_migration_3.py can restore them:
+#   * AIIB stored its listing date as the deadline (SRC-6): it moves to published and the deadline is cleared;
+#   * sales, auctions and notices that are not bids get kind "sale" or "intel" (plan Phase 5 item 8).
+# The patterns are frozen copies of lifecycle.notice_kind() as released with this step.
+_M3_SALE = re.compile(r"\b(sale notice|e-?auction|auction notice|forward auction|sarfaesi|possession notice|"
+                      r"demand notice|sale of (?:movable|immovable|assets?|scrap|vehicles?))\b", re.I)
+_M3_INTEL = re.compile(r"\b(annual report|procurement plan|general procurement notice|contract award notice|"
+                       r"business outreach event|early market engagement)\b", re.I)
+M3_TABLES = (
+    """CREATE TABLE IF NOT EXISTS opp_override (
+        id TEXT, field TEXT, value TEXT, reason TEXT, set_at REAL, scraped TEXT,
+        PRIMARY KEY (id, field)
+    )""",
+    """CREATE TABLE IF NOT EXISTS opp_audit (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        at REAL, id TEXT, field TEXT, old TEXT, new TEXT, reason TEXT, actor TEXT, kind TEXT
+    )""",
+    "CREATE INDEX IF NOT EXISTS opp_audit_id ON opp_audit (id)",
+    """CREATE TABLE IF NOT EXISTS migration_log (
+        migration INTEGER, id TEXT, field TEXT, old TEXT,
+        PRIMARY KEY (migration, id, field)
+    )""",
+)
+
+
+def _m3_kind(title, reference, kind):
+    text = f"{title or ''} {reference or ''}"
+    return "sale" if _M3_SALE.search(text) else "intel" if _M3_INTEL.search(text) else (kind or "")
+
+
+def _m3_log(con, row_id, field, old):
+    con.execute("INSERT OR IGNORE INTO migration_log VALUES (3, ?, ?, ?)", (row_id, field, old))
+
+
+def _m3_lifecycle(con):
+    have = set(columns(con, "opp"))
+    for col in ("deadline_at TEXT DEFAULT ''", "deadline_source TEXT DEFAULT ''", "deadline_reason TEXT DEFAULT ''"):
+        if col.split()[0] not in have:
+            con.execute(f"ALTER TABLE opp ADD COLUMN {col}")
+    for ddl in M3_TABLES:
+        con.execute(ddl)
+    for row_id, deadline, published in con.execute(
+            "SELECT id, deadline, published FROM opp WHERE source='AIIB' AND COALESCE(deadline, '') != ''").fetchall():
+        _m3_log(con, row_id, "deadline", deadline)
+        _m3_log(con, row_id, "published", published or "")
+        con.execute("UPDATE opp SET published=?, deadline='' WHERE id=?", (published or deadline, row_id))
+    for row_id, title, reference, kind in con.execute(
+            "SELECT id, title, reference, kind FROM opp WHERE COALESCE(kind, '') = '' OR source = 'AIIB'").fetchall():
+        new = _m3_kind(title, reference, kind)
+        if new != (kind or ""):
+            _m3_log(con, row_id, "kind", kind or "")
+            con.execute("UPDATE opp SET kind=? WHERE id=?", (new, row_id))
+
+
 # (version, title, step): append only; never edit or reorder a released step
 MIGRATIONS = (
     (1, "baseline: the tables db() created up to Phase 2", _m1_baseline),
     (2, "source_health.reason and source_health.ran, backfilled from the Phase 1 error prefix", _m2_health_reason),
+    (3, "deadline provenance, manual overrides and audit, AIIB dates, non-tender kinds", _m3_lifecycle),
 )
 LATEST = MIGRATIONS[-1][0]
 _WARNED = set()

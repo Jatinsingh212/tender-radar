@@ -38,7 +38,7 @@ def _phase1_file(path, health_rows=()):
 # ------------------------------------------------------------------ migrations (item 0)
 def test_fresh_file_is_created_at_latest(tmp_db):
     con = T.db()
-    assert M.version(con) == M.LATEST == 2
+    assert M.version(con) == M.LATEST >= 2
     assert {"reason", "ran"} <= set(M.columns(con, "source_health"))
     assert con.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
     con.close()
@@ -50,7 +50,7 @@ def test_phase1_file_is_migrated_with_backfill_and_backup(tmp_db):
                           ("UNDP", "[Errno 110] Connection timed out"), ("ADB", "[SSL: CERTIFICATE_VERIFY_FAILED] x")])
     con = T.db()
     rows = {r["name"]: dict(r) for r in con.execute("SELECT * FROM source_health")}
-    assert M.version(con) == 2 and con.execute("SELECT COUNT(*) FROM opp").fetchone()[0] == 1
+    assert M.version(con) == M.LATEST and con.execute("SELECT COUNT(*) FROM opp").fetchone()[0] == 1
     con.close()
     assert (rows["Static: bhel"]["reason"], rows["Static: bhel"]["error"], rows["Static: bhel"]["ran"]) == ("tls", "SSLError: bad chain", 1)
     assert (rows["CPPP"]["reason"], rows["CPPP"]["ran"]) == ("switched_off", 0)

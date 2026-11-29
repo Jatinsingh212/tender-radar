@@ -35,7 +35,9 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from starlette.concurrency import run_in_threadpool
 
 import cloudsync
+import dates
 import docfetch
+import lifecycle
 import sourcehealth
 import tenders as T
 import tls
@@ -218,7 +220,7 @@ async def cloud_sync(request, call_next):
     await run_in_threadpool(T.get_db_path)  # a cold start restores the saved copy, off the event loop (SYNC-17)
     if not _trusted(request):
         return await call_next(request)  # no Blob traffic for unauthenticated callers
-    changed = request.method in ("POST", "DELETE") or path == "/api/cron"
+    changed = request.method in ("POST", "DELETE", "PATCH") or path == "/api/cron"
     saving = changed and path not in NO_SAVE
     heavy = path in HEAVY_WRITERS
     # a change always starts from the newest saved copy, so two instances can't overwrite each other's work
@@ -459,6 +461,16 @@ def scheduler():
 
 
 def rows(con, where="", params=()):
+    """Tender rows for the page and the exports. status is the effective status (an open tender past its deadline in
+    India reads as closed, plan Phase 5 item 5); stored_status keeps the stored one. overseas (D17), non_tender (5.8),
+    deadline_note (why a deadline is missing, 5.3) and manual_fields (fields a person set, 5.7) are added."""
+    today = lifecycle.today_ist()
+    try:
+        manual = {}
+        for r in con.execute("SELECT id, field FROM opp_override"):
+            manual.setdefault(r["id"], []).append(r["field"])
+    except Exception:
+        manual = {}
     out = []
     for r in con.execute(f"SELECT * FROM opp {where} ORDER BY (deadline=''), deadline", params):
         d = dict(r)
@@ -466,6 +478,14 @@ def rows(con, where="", params=()):
         # "documents" was once stored as a visible flag when docs were captured;
         # docs arriving is routine - keep it out of badges and the changed alert
         d["flags"] = [f for f in d["flags"] if f != "documents"]
+        d["stored_status"] = d.get("status") or ""
+        d["status"] = lifecycle.effective_status(d["stored_status"], d.get("deadline") or "", today)
+        d["overseas"] = lifecycle.is_overseas(d.get("source") or "", d.get("location") or "",
+                                              " ".join(str(d.get(k) or "") for k in ("title", "scope", "authority")))
+        d["non_tender"] = (d.get("kind") or "") in lifecycle.NON_TENDER_KINDS
+        reason = d.get("deadline_reason") or ("" if d.get("deadline") else "not_captured")
+        d["deadline_note"] = lifecycle.DEADLINE_REASON_TEXT.get(reason, "") if not d.get("deadline") else ""
+        d["manual_fields"] = manual.get(d["id"], [])
         out.append(d)
     return out
 
@@ -599,7 +619,7 @@ def data():
         desktop_ok = False
     return {"opps": opps, "portals": ports, "themes": list(T.THEMES), "regions": T.REGIONS,
             "last_refresh": last, "progress": progress,
-            "refresh_hours": CFG.get("refresh_hours", 6), "today": date.today().isoformat(), "now": time.time(),
+            "refresh_hours": CFG.get("refresh_hours", 6), "today": lifecycle.today_ist(), "now": time.time(),
             "schedules": schedules, "notifications": notifications, "next_run": next_run,
             "gem_keywords": CFG.get("gem", {}).get("keywords", []),
             "channels": {"telegram": bool(tg_token and tg_chat), "desktop": desktop_ok,
@@ -756,7 +776,7 @@ def push_tenders(request: Request, body: dict = Body(...)):
     return results
 
 
-PUSH_STATUSES = {"open", "closed", "awarded", "cancelled"}
+PUSH_STATUSES = {"open", "closed", "awarded", "cancelled", "stale"}  # stale: decision D11 (plan Phase 5 item 5)
 
 
 @app.post("/api/push_health")
@@ -787,16 +807,58 @@ def portal_check(name: str = Body(..., embed=True)):
     return {"ok": True}
 
 
+@app.patch("/api/opp/{opp_id:path}", dependencies=[Depends(require_token)])
+def edit_opp(opp_id: str, body: dict = Body(...)):
+    """Correct fields of a tender by hand (plan Phase 5 item 7): {"changes": {"deadline": "2026-12-05"}, "reason":
+    "corrigendum of 2 Dec"}. Only the keys given change; null clears a manual value and brings the scraped one back.
+    The manual value wins over later scrapes until it is cleared, and every change goes to the append-only audit
+    trail in the same transaction."""
+    changes, reason = body.get("changes"), str(body.get("reason") or "").strip()
+    if not reason:
+        raise HTTPException(400, "a reason is required")
+    with closing(T.db()) as con:
+        try:
+            # a fixed label, never the sign-in ID: on this deployment it equals the password (SECURITY_AUDIT.md)
+            done = T.set_override(con, opp_id, changes, reason, actor="signed-in user" if AUTH_ON else "pc")
+            con.commit()
+        except ValueError as e:
+            con.rollback()
+            raise HTTPException(404 if str(e) == "no such tender" else 400, str(e))
+        except Exception:
+            con.rollback()
+            raise
+        row = rows(con, "WHERE id=?", (opp_id,))
+    return {"changed": done, "opp": row[0] if row else None}
+
+
+@app.get("/api/opp/{opp_id:path}/audit", dependencies=[Depends(require_token)])
+def opp_audit(opp_id: str):
+    """The manual values of one tender and its audit trail, newest first."""
+    with closing(T.db()) as con:
+        if not con.execute("SELECT 1 FROM opp WHERE id=?", (opp_id,)).fetchone():
+            raise HTTPException(404, "no such tender")
+        return {"overrides": T.overrides_for(con, opp_id), "audit": T.audit_for(con, opp_id)}
+
+
 @app.post("/api/opp", dependencies=[Depends(require_token)])
 def save_opp(item: dict = Body(...)):
+    """Add a tender by hand (plan Phase 5 item 7, FE-12). Correcting a scraped tender goes through PATCH, which
+    keeps the scraped values and an audit trail; this endpoint no longer freezes scraped rows (CHG-16)."""
     if not (item.get("title") or "").strip():
         raise HTTPException(400, "title is required")
     item = {k: str(v)[:4000] if v is not None else "" for k, v in item.items()}
     item["source"] = item.get("source") or "Manual"
     item["id"] = item.get("id") or f"manual:{int(time.time() * 1000)}"
     item["status"] = item.get("status") or "open"
+    if item.get("deadline"):
+        if not dates.is_iso(item["deadline"]):
+            raise HTTPException(400, "deadline must be a date (YYYY-MM-DD)")
+        item["deadline_source"] = "manual"
     with closing(T.db()) as con:
-        if con.execute("SELECT 1 FROM opp WHERE id=?", (item["id"],)).fetchone():
+        existing = con.execute("SELECT manual FROM opp WHERE id=?", (item["id"],)).fetchone()
+        if existing is not None and not existing["manual"]:
+            raise HTTPException(409, "this tender comes from a portal: correct it with PATCH /api/opp/<id>")
+        if existing is not None:
             con.execute("UPDATE opp SET manual=0 WHERE id=?", (item["id"],))
         result = T.upsert(con, item)
         con.execute("UPDATE opp SET manual=1, notes=? WHERE id=?", (item.get("notes", ""), item["id"]))
@@ -898,6 +960,7 @@ def stats():
 
 
 COLS = [("status", "Status"), ("relevance", "Relevance"), ("title", "Title"), ("authority", "Authority"),
+        ("kind", "Kind"), ("overseas", "Overseas"), ("deadline_note", "Why no deadline"), ("manual_fields", "Set by hand"),
         ("reference", "Tender / GeM ref"), ("scope", "Scope"), ("location", "Location"), ("published", "Published"),
         ("deadline", "Deadline"), ("prebid", "Pre-bid"), ("value", "Value"), ("emd", "EMD"),
         ("eligibility", "Eligibility"), ("jv", "Consortium / JV"), ("themes", "Themes"), ("flags", "Flags"),
@@ -912,6 +975,8 @@ def export_rows(min_rel, status="", starred=False):
     for o in out:
         o["themes"], o["flags"] = ", ".join(o["themes"]), ", ".join(o["flags"])
         o["starred"] = "yes" if o["starred"] else ""
+        o["overseas"] = "yes" if o["overseas"] else ""
+        o["manual_fields"] = ", ".join(o["manual_fields"])
         try:
             import json as _json
             _d = _json.loads(o.get("docs") or "{}") or {}

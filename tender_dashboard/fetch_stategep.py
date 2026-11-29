@@ -43,6 +43,7 @@ import requests
 
 import captcha_image
 import dates
+import lifecycle
 import outcomes
 import rotation
 import tls
@@ -329,6 +330,7 @@ def _parse_listing(html, portal):
             "scope": "",
             "published": dates.parse_date(txt(1)),
             "deadline": dates.parse_date(txt(2)),
+            "deadline_at": lifecycle.deadline_at(dates.parse_date(txt(2)), txt(2)),
             "value": value,
             "link": host + ACTIVE_PATH,
             "_detail": host + _html.unescape(href.group(1)) if href else "",

@@ -1178,6 +1178,19 @@ details.more > summary::-webkit-details-marker { display: none; }
           </div>
           <div class="auto-col">
             <div class="panel">
+              <div class="panel-head"><h3>Add a tender by hand</h3></div>
+              <p class="desc">For a tender seen elsewhere (a newspaper, an e-mail, a portal the radar does not read). It is kept as entered.</p>
+              <div class="form-grid">
+                <input class="field full" id="addTitle" placeholder="Title (required)" aria-label="Title">
+                <input class="field" id="addAuthority" placeholder="Authority" aria-label="Authority">
+                <input class="field" id="addRef" placeholder="Reference" aria-label="Reference">
+                <input class="field" type="date" id="addDeadline" aria-label="Deadline">
+                <input class="field" id="addLink" placeholder="Link (https://…)" aria-label="Link">
+                <input class="field full" id="addNotes" placeholder="Notes" aria-label="Notes">
+                <button class="btn" data-action="add-opp"><span data-icon="plus" data-cls="sm"></span>Add tender</button>
+              </div>
+            </div>
+            <div class="panel">
               <div class="panel-head"><h3>Display</h3></div>
               <label class="switch" style="height:auto;padding:12px 14px;width:100%;justify-content:space-between;gap:16px;white-space:normal;">
                 <span style="min-width:0;"><b style="display:block;font-size:13.5px;">Relevant only</b><span class="small muted" style="font-weight:500;display:block;">Hide tenders scoring below 25: goods, works and other unrelated bids</span></span>
@@ -1402,7 +1415,9 @@ async function purgeOfflineData() {
 /* ── helpers ───────────────────────────────────────────── */
 const todayStr = () => S.data ? S.data.today : new Date().toISOString().slice(0, 10);
 function daysUntil(d) { if (!d) return null; return Math.round((new Date(d) - new Date(todayStr())) / 864e5); }
-const isOpen = o => o.status === 'open';
+// open tenders: status is the effective one (past deadline = closed); sales/notices (Phase 5 item 8) and overseas
+// multilateral notices (D17) are left out of open counts and have filters of their own
+const isOpen = o => o.status === 'open' && !o.non_tender && !o.overseas;
 const isRecent = (o, days = 7) => (o.first_seen || 0) >= Date.now() / 1000 - days * 86400;
 const localDay = t => { const d = new Date(t * 1000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 // Posting day: the portal's published date, else the day the radar first saw the bid (some portals give no date)
@@ -1423,7 +1438,7 @@ let toastT;
 function toast(msg) { const el = $('toast'); el.textContent = msg; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 2800); }
 function dueInfo(o) {
   const n = daysUntil(o.deadline);
-  if (n === null) return { cls: 'ok', left: 'No date', date: '' };
+  if (n === null) return { cls: 'ok', left: 'No date', date: '', note: o.deadline_note || '' };
   if (!isOpen(o)) return { cls: 'past', left: o.status, date: fmtDate(o.deadline) };
   if (n < 0) return { cls: 'past', left: 'Passed', date: fmtDate(o.deadline) };
   const left = n === 0 ? 'Today' : n === 1 ? '1 day' : `${n} days`;
@@ -1440,12 +1455,16 @@ const changeRow = c => {
   const fld = { deadline: 'Bid due', prebid: 'Pre-bid', eligibility: 'Eligibility', jv: 'Consortium / JV' }[c.field] || c.field;
   return `<div class="tl-item"><span class="mono dim">${when}</span><div><b>${esc(fld)}</b>: <span class="muted">${esc((c.from || '—').slice(0, 90))}</span> → <b>${esc(String(c.to || '').slice(0, 90))}</b></div></div>`;
 };
+const KIND_BADGE = { sale: ['b-warn', 'Sale / auction'], intel: ['b-info', 'Notice, not a bid'] };
 function metaHTML(o) {
   return `<span class="badge b-src">${esc(o.source || 'Tender')}</span>` +
+    (o.overseas ? '<span class="badge b-info">Overseas</span>' : '') +
+    (KIND_BADGE[o.kind] ? `<span class="badge ${KIND_BADGE[o.kind][0]}">${KIND_BADGE[o.kind][1]}</span>` : '') +
+    (o.status === 'stale' ? '<span class="badge b-warn">Not seen lately</span>' : '') +
     (isOpen(o) && isNew(o) ? '<span class="badge b-new">New</span>' : '') + (isUpdated(o) ? '<span class="badge b-new">Updated</span>' : '') +
     (o.location ? `<span class="loc">${icon('pin', 'xs')}${esc(o.location)}</span>` : '') + flagBadges(o);
 }
-function dueHTML(o) { const d = dueInfo(o); return `<span class="due ${d.cls}">${d.date ? `${icon('calendar', 'xs')}<b>${esc(d.date)}</b>` : ''}<span class="left">${esc(d.left)}</span></span>`; }
+function dueHTML(o) { const d = dueInfo(o); return `<span class="due ${d.cls}" title="${esc(d.note ? 'Deadline not captured: ' + d.note : '')}">${d.date ? `${icon('calendar', 'xs')}<b>${esc(d.date)}</b>` : ''}<span class="left">${esc(d.left)}</span></span>`; }
 
 /* ── data & render ─────────────────────────────────────── */
 async function loadData() {
@@ -1594,6 +1613,9 @@ function baseFilter(o) {
     case 'soon': if (!isOpen(o) || n === null || n < 0 || n > 7) return false; break;
     case 'corrigendum': if (!isOpen(o) || !(o.flags || []).length) return false; break;
     case 'starred': if (!o.starred) return false; break;
+    case 'overseas': if (!o.overseas || o.status !== 'open' || o.non_tender) return false; break;
+    case 'notices': if (!o.non_tender || o.status !== 'open') return false; break;
+    case 'stale': if (o.status !== 'stale') return false; break;
   }
   const q = searchText();
   if (q) { const hay = [o.title, o.authority, o.reference, o.scope, o.location, o.source, o.notes].join(' ').toLowerCase(); if (!q.split(/\s+/).every(w => hay.includes(w))) return false; }
@@ -1609,7 +1631,8 @@ function renderChips() {
 }
 function renderQuick() {
   const keep = S.quick;
-  const opts = [['open', 'Open'], ['latest', 'Latest'], ['new', 'New'], ['soon', 'Closing soon'], ['corrigendum', 'Changed'], ['starred', 'Shortlisted']];
+  const opts = [['open', 'Open'], ['latest', 'Latest'], ['new', 'New'], ['soon', 'Closing soon'], ['corrigendum', 'Changed'], ['starred', 'Shortlisted'],
+    ['overseas', 'Overseas'], ['notices', 'Sales & notices'], ['stale', 'Not seen lately']];
   const el = $('quickChips');
   if (!el) { S.quick = keep; return; }
   el.innerHTML = opts.map(([v, l]) => {
@@ -1989,8 +2012,14 @@ function openDrawer(id) {
   const fact = (k, v, cls = '') => `<div class="fact"><span>${k}</span><b class="${cls}" title="${esc(v)}">${esc(v || '—')}</b></div>`;
   let h = '';
   if ((o.flags || []).length) h += `<div class="alert-box">${icon('alert', 'sm')}<div><b>This notice has changed</b><div style="margin-top:4px;display:flex;gap:4px;flex-wrap:wrap;">${flagBadges(o)}</div></div></div>`;
-  h += `<div class="facts">${fact('Bid due', du.date ? `${du.date} · ${du.left}` : 'Not stated', du.cls === 'bad' ? 'bad' : du.cls === 'warn' ? 'warn' : '')}${fact('Pre-bid', fmtDate(o.prebid))}${fact('Published', fmtDate(o.published))}
+  const byHand = f => (o.manual_fields || []).includes(f);
+  const closes = o.deadline_at ? ` ${o.deadline_at.slice(11, 16)} IST` : '';
+  const dueText = du.date ? `${du.date}${closes} · ${du.left}${byHand('deadline') ? ' · set by hand' : ''}` : 'Not captured';
+  h += `<div class="facts">${fact('Bid due', dueText, du.cls === 'bad' ? 'bad' : du.cls === 'warn' ? 'warn' : '')}${fact('Pre-bid', fmtDate(o.prebid))}${fact('Published', fmtDate(o.published))}
     ${fact('Value', o.value)}${fact('EMD', o.emd)}${fact('Reference', o.reference)}</div>`;
+  if (!o.deadline && o.deadline_note) h += `<div class="small muted" style="margin:-4px 0 10px">Deadline not captured: ${esc(o.deadline_note)}.</div>`;
+  if (o.overseas) h += `<div class="small muted" style="margin:-4px 0 10px">Overseas notice: kept out of alerts and of the Open count (filter: Overseas).</div>`;
+  if (o.non_tender) h += `<div class="small muted" style="margin:-4px 0 10px">${o.kind === 'sale' ? 'A sale or auction' : 'A notice, not a bid'}: kept out of alerts and of the Open count (filter: Sales &amp; notices).</div>`;
   h += `<div class="section"><h4>Scope</h4><div class="body">${esc(o.scope || 'No scope text in the public notice. Open the official notice for the full document.')}</div></div>`;
   h += `<div class="section"><h4>Eligibility & consortium</h4><dl class="kv"><dt>Consortium / JV</dt><dd>${esc(o.jv || 'Not stated in the public notice')}</dd><dt>Eligibility</dt><dd>${esc(o.eligibility || 'Not stated in the public notice')}</dd>${o.kind ? `<dt>Procurement type</dt><dd>${esc(o.kind)}</dd>` : ''}</dl></div>`;
   const dg = parseDocs(o);
@@ -2009,6 +2038,13 @@ function openDrawer(id) {
   h += `<div class="section"><h4>Documents</h4>${docsSection}</div>`;
   if ((o.themes || []).length) h += `<div class="section"><h4>Why it matched</h4><div class="t-tags">${o.themes.map(t => `<span class="tag">${esc(THEME_LABELS[t] || t)}</span>`).join('')}</div></div>`;
   if ((o.changes || []).length) h += `<div class="section"><h4>Change history</h4><div class="timeline">${o.changes.slice().reverse().map(changeRow).join('')}</div></div>`;
+  h += `<div class="section"><h4>Correct the deadline</h4><div class="form-grid">
+      <input class="field" type="date" id="editDeadline" value="${esc(o.deadline || '')}" aria-label="Deadline">
+      <input class="field" id="editReason" placeholder="Reason, e.g. corrigendum of 2 Dec" aria-label="Reason">
+      <button class="btn sm" data-action="edit-deadline">Save deadline</button>
+      ${byHand('deadline') ? '<button class="btn sm ghost" data-action="clear-deadline">Use the portal\'s date again</button>' : ''}
+    </div><div class="small dim" style="margin-top:6px">A date set here wins over the portal until it is cleared; every change is kept in the audit trail.
+      <button class="btn sm ghost" data-action="show-audit">Audit trail</button></div><div id="auditBox"></div></div>`;
   h += `<div class="section"><h4>Team notes</h4><textarea class="field" id="notesBox" style="width:100%" placeholder="Bid / no-bid, partners, owner, next step…">${esc(o.notes || '')}</textarea>
     <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;gap:8px;"><span class="small dim">First seen ${esc(ago(o.first_seen))} · source ${esc(o.source)}</span><button class="btn sm" data-action="save-notes">Save notes</button></div></div>`;
   $('dBody').innerHTML = h; $('dBody').scrollTop = 0;
@@ -2135,6 +2171,27 @@ const ACTIONS = {
     else toast('On iPhone: tap Share in Safari, then “Add to Home Screen”'); },
   'dismiss-pwa': () => { $('pwaBanner').hidden = true; store.set('pwa_dismissed', '1'); },
   'review-all': async () => { try { const r = await api('/api/review_all', { method: 'POST' }); toast(`Marked ${r.reviewed} as seen`); loadData(); } catch (e) { toast('Could not save: ' + e.message); } },
+  'edit-deadline': async () => { const o = S.sheet; if (!o) return; const value = $('editDeadline').value, reason = $('editReason').value.trim();
+    if (!value) return toast('Pick a date first');
+    if (!reason) return toast('Add a reason: it goes into the audit trail');
+    try { const r = await api(`/api/opp/${encodeURIComponent(o.id)}`, { method: 'PATCH', json: { changes: { deadline: value }, reason } });
+      if (r.opp) Object.assign(o, r.opp); toast('Deadline saved'); openDrawer(o.id); render(); } catch (e) { toast('Could not save: ' + e.message); } },
+  'clear-deadline': async () => { const o = S.sheet; if (!o) return; const reason = $('editReason').value.trim() || 'back to the portal date';
+    try { const r = await api(`/api/opp/${encodeURIComponent(o.id)}`, { method: 'PATCH', json: { changes: { deadline: null }, reason } });
+      if (r.opp) Object.assign(o, r.opp); toast('Portal date restored'); openDrawer(o.id); render(); } catch (e) { toast('Could not save: ' + e.message); } },
+  'show-audit': async () => { const o = S.sheet; if (!o) return;
+    try { const r = await api(`/api/opp/${encodeURIComponent(o.id)}/audit`);
+      const rows = r.audit || [];
+      $('auditBox').innerHTML = rows.length ? `<table class="simple" style="margin-top:8px"><tr><th>When</th><th>Change</th><th>Why</th></tr>` + rows.map(a => `<tr><td class="small">${esc(when(a.at))}</td>
+        <td class="small">${esc(a.field)}: ${esc(a.old || '—')} → ${esc(a.new || '—')}<div class="dim">${esc({ manual: 'set by hand', manual_clear: 'cleared by hand', scraped: 'portal changed it' }[a.kind] || a.kind)}</div></td>
+        <td class="small">${esc(a.reason || '')}</td></tr>`).join('') + '</table>' : '<div class="small dim" style="margin-top:8px">No changes by hand yet.</div>';
+    } catch (e) { toast('Could not load the audit trail: ' + e.message); } },
+  'add-opp': async () => { const v = id => ($(id).value || '').trim();
+    const item = { title: v('addTitle'), authority: v('addAuthority'), deadline: v('addDeadline'), link: v('addLink'), reference: v('addRef'), notes: v('addNotes') };
+    if (!item.title) return toast('A title is needed');
+    if (item.link && !/^https?:\/\//i.test(item.link)) return toast('The link must start with http:// or https://');
+    try { await api('/api/opp', { method: 'POST', json: item }); ['addTitle', 'addAuthority', 'addDeadline', 'addLink', 'addRef', 'addNotes'].forEach(id => { $(id).value = ''; });
+      toast('Tender added'); await loadData(); } catch (e) { toast('Could not add: ' + e.message); } },
   'save-notes': async () => { const o = S.sheet; if (!o) return; const notes = $('notesBox').value;
     try { await api('/api/notes', { method: 'POST', json: { id: o.id, notes } }); o.notes = notes; toast('Notes saved'); } catch (e) { toast('Could not save: ' + e.message); } },
   'test-notify': async () => { try { const r = await api('/api/test_notify', { method: 'POST' });

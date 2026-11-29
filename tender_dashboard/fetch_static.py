@@ -20,6 +20,7 @@ from datetime import date
 
 import requests
 
+import dates
 import outcomes
 import rotation
 import tls
@@ -329,14 +330,13 @@ def fetch_bpcl(session, cfg):
 
 
 def _dflex(s):
-    from datetime import datetime as _dt
-    s = s.strip()
-    for fmt in ("%d-%m-%Y", "%d/%m/%Y", "%d-%m-%y", "%d/%m/%y", "%d %b %Y", "%d %B %Y", "%b %d %Y", "%B %d %Y"):
-        try:
-            return _dt.strptime(s, fmt).date().isoformat()
-        except ValueError:
-            pass
-    raise ValueError(s)
+    """ISO date for a portal date string; raises ValueError when none can be read (the callers catch it). Uses
+    dates.parse_date (plan Phase 5 item 2, SRC-8): 15.12.2026, 15-Dec-2026, 15 Dec, 2026, 15th December 2026,
+    December 15, 2026 and 2026-12-15 used to fail here."""
+    found = dates.parse_date(s)
+    if not found:
+        raise ValueError(s)
+    return found
 
 
 def _title_reclassify(title, docs):
@@ -1498,9 +1498,10 @@ def fetch_aiib(session, cfg):
     for d in records:
         doc = d["dc"] if d["dc"].startswith("http") else base + d["dc"]
         doc = _norm_url(doc)
-        deadline = ""
+        # the record's date is when AIIB listed the notice, not a deadline (SRC-6): AIIB gives no closing date here
+        published = ""
         try:
-            deadline = time.strftime("%Y-%m-%d", time.localtime(mkey(d)))
+            published = time.strftime("%Y-%m-%d", time.localtime(mkey(d))) if mkey(d) else ""
         except (ValueError, OverflowError):
             pass
         title = (d.get("ds") or "").strip()
@@ -1517,7 +1518,7 @@ def fetch_aiib(session, cfg):
         out.append({"id": f"aiib:{key}", "source": "AIIB", "title": title[:220],
                     "authority": (d.get("mb") or "AIIB").strip()[:120],
                     "reference": (d.get("tp") or "")[:80],
-                    "scope": scope[:600], "deadline": deadline, "link": doc,
+                    "scope": scope[:600], "published": published, "deadline": "", "link": doc,
                     "docs": json.dumps(docs), "status": "open"})
         if len(out) >= 40:
             break
@@ -1627,7 +1628,7 @@ def _sail_dt(s):
             return time.strftime("%Y-%m-%d", time.strptime(m.group(1), "%d %b %Y"))
         except ValueError:
             pass
-    return ""
+    return dates.parse_date(s)  # any other format the shared parser reads (plan Phase 5 item 2)
 
 
 def fetch_sail(session, cfg):
