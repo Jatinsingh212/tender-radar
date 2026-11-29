@@ -1413,7 +1413,8 @@ async function purgeOfflineData() {
 }
 
 /* ── helpers ───────────────────────────────────────────── */
-const todayStr = () => S.data ? S.data.today : new Date().toISOString().slice(0, 10);
+// days-left is counted from this device's own date (FE-15): it stays right offline, and in India it is the IST date
+const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 function daysUntil(d) { if (!d) return null; return Math.round((new Date(d) - new Date(todayStr())) / 864e5); }
 // open tenders: status is the effective one (past deadline = closed); sales/notices (Phase 5 item 8) and overseas
 // multilateral notices (D17) are left out of open counts and have filters of their own
