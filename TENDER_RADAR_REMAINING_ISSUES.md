@@ -2,7 +2,7 @@
 
 Generated from the read-only baseline inspection of 2026-11-28 (eleven subsystem inspections, adversarial re-checks of new or audit-corrected P0/P1 findings, and gap reviews). Every item stays **open** until a phase closes it with test evidence. Status last updated 2026-11-29 (Phase 0). Details, evidence (file:line) and proposed fixes are in [engineering/baseline-2026-11-28/](engineering/baseline-2026-11-28/) (`findings_full.txt` and the per-area notes in `notes/`); the plan is [TENDER_RADAR_EXECUTION_PLAN.md](TENDER_RADAR_EXECUTION_PLAN.md).
 
-**178 findings**, by effective severity: P1 32, P2 100, P3 46.
+**179 findings**, by effective severity: P1 33, P2 100, P3 46.
 
 How to read the table:
 - **Severity**: `P1→P2` means the inspector rated it P1 and the adversarial re-check rated it P2; the second value is the one used.
@@ -69,10 +69,11 @@ How to read the table:
 | SYNC-21 | P3 | Excel hyperlink styling lands on 'RFP URL' instead of 'Official link' | ux | S | inspector |  | open |
 | TD-13 | P3 | READMEs and docstrings contradict the code in about 20 places | maintainability | S | inspector |  | open |
 
-## Phase 2: Source diagnostics (25)
+## Phase 2: Source diagnostics (26)
 
 | ID | Severity | Title | Category | Effort | Check | Note | Status |
 |---|---|---|---|---|---|---|---|
+| REV-4 | P1 | Production cannot show honest health or freshness for sources that run only on the PC: /api/push_tenders carries opp rows (FIELDS) but no source_health or last-run meta, so the manager's dashboard never sees PC-side failures (CPPP, GeP, Playwright portals) | observability | M | completeness critic | Phase 2 item 12 | open |
 | CPPP-4 | P1 | Silent failure semantics plus a hardcoded 'Automated' badge hide the CPPP outage | observability | S | audit-confirmed |  | open |
 | FE-1 | P1 | UI shows silent sources as healthy ('OK', 'Automated') | observability | S | re-checked: confirmed |  | open |
 | REV-1 | P1 | Production fetchers impersonate browser TLS fingerprints to get past bot protection (ADB tenders.py:559-567, DPIIT fetch_static.py:1957-1972, serverless GeP fetch_stategep.py:271) | compliance | S | plan review | D19; Phase 2 item 9 | open |

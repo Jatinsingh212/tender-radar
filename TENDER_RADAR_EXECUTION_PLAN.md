@@ -562,6 +562,12 @@ Items 2.1 and 2.2 ship with Phase 1; the rest has its own deploy.
     `tests/fixtures/<source>/<date>/`.
 11. **`TENDER_SOURCE_REGISTRY.md`:** method, access type, **authorisation record** (D7, D19), local or serverless,
     normal yield, known gaps, and who checks the source manually.
+12. **Health for PC-only sources reaches production** (REV-4, from the completeness critic). Today
+    `/api/push_tenders` carries only opportunity rows, so the manager's dashboard cannot see whether CPPP, GeP or
+    the Playwright portals ran or failed on the PC.
+    - After each PC run, `POST /api/push_health` (`X-Push-Key`) sends the per-step and per-portal
+      `source_health` rows and `last_push` metadata. The endpoint is additive and validates every row.
+    - The cloud marks those rows as "PC: <time>" and shows them as stale after 36 h without a push.
 
 **Dependencies:** Phase 1 (2.1 and 2.2 ship there); D8-style approvals for item 8; D19; D22.
 
