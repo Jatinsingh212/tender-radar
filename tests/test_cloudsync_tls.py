@@ -169,26 +169,111 @@ def test_tls_error_detection():
     assert not tls.is_tls_error(requests.exceptions.ConnectTimeout("x"))
 
 
-# ------------------------------------------------------------------ lint: no new TLS bypasses in the dashboard
-# Browser contexts still ignore certificate errors in these PC-only Playwright fetchers (pending Phase 2, SEC-3).
-ALLOWED_IGNORE_HTTPS = {"fetch_static.py": 4, "fetch_stategep.py": 1}
+# ------------------------------------------------------------------ lint: no TLS bypass outside the policy
+# Development-only probe scripts in the project root: never run by the app, the scheduler or a deploy. They are listed
+# in SECURITY_AUDIT.md's TLS inventory. Any other script with a bypass fails this test.
+DEV_PROBES = {"collect_sail.py", "pxcap.py", "pxmsme.py", "pz7.py", "pz82.py"}
 
 
-def test_no_tls_bypass_outside_the_policy():
-    found = {}
-    for path in sorted(TD.glob("*.py")):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.keyword) and isinstance(node.value, ast.Constant):
-                if node.arg == "verify" and node.value.value is False:
-                    found.setdefault(path.name, []).append(f"verify=False line {node.value.lineno}")
-                if node.arg == "ignore_https_errors" and node.value.value is True:
-                    found.setdefault(path.name, []).append("ignore_https_errors")
-            if isinstance(node, ast.Attribute) and node.attr == "disable_warnings":
-                found.setdefault(path.name, []).append(f"disable_warnings line {node.lineno}")
-    unexpected = {f: v for f, v in found.items()
-                  if [x for x in v if x != "ignore_https_errors"] or v.count("ignore_https_errors") > ALLOWED_IGNORE_HTTPS.get(f, 0)}
-    assert not unexpected, unexpected
+def _tls_bypasses(path):
+    found = []
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.keyword) and isinstance(node.value, ast.Constant):
+            if node.arg == "verify" and node.value.value is False:
+                found.append(f"verify=False line {node.value.lineno}")
+            if node.arg == "ignore_https_errors" and node.value.value is True:
+                found.append(f"ignore_https_errors=True line {node.value.lineno}")
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant) and node.value.value is False:
+            if any(isinstance(t, ast.Attribute) and t.attr == "verify" for t in node.targets):
+                found.append(f".verify = False line {node.lineno}")
+        if isinstance(node, ast.Attribute) and node.attr == "disable_warnings":
+            found.append(f"disable_warnings line {node.lineno}")
+    return found
+
+
+def test_no_tls_bypass_in_the_dashboard():
+    found = {p.name: v for p in sorted(TD.glob("*.py")) if (v := _tls_bypasses(p))}
+    assert not found, found
+
+
+def test_root_scripts_bypass_tls_only_in_the_listed_dev_probes():
+    found = {p.name for p in sorted(TD.parent.glob("*.py")) if _tls_bypasses(p)}
+    assert found <= DEV_PROBES, found - DEV_PROBES
+    assert "pushp.py" not in found  # it pushes to production
+
+
+def test_browser_pages_check_certificates_unless_listed():
+    tls.configure({"tls": {"insecure_hosts": ["old.portal.gov.in"]}})
+    try:
+        assert tls.ignore_https_errors("https://old.portal.gov.in/list") is True
+        assert tls.ignore_https_errors("https://www.sidbi.in/en/tenders") is False
+    finally:
+        tls.configure({})
+
+
+@pytest.mark.parametrize("msg", [
+    "Page.goto: net::ERR_CERT_AUTHORITY_INVALID at https://www.sidbi.in/en/tenders",
+    "Page.goto: net::ERR_SSL_PROTOCOL_ERROR at https://portal.example/",
+    "Failed to perform, curl: (60) SSL certificate problem: unable to get local issuer certificate",
+])
+def test_browser_and_curl_tls_errors_are_recognised(msg):
+    assert tls.is_tls_error(RuntimeError(msg))
+
+
+def _fake_browser(monkeypatch, seen, error):
+    """A stand-in for playwright.sync_api whose pages fail with `error` (the real browser never starts)."""
+    import sys
+    import types
+
+    class Page:
+        def goto(self, url, **k):
+            raise RuntimeError(error.format(url=url))
+
+    class Browser:
+        def new_page(self, **k):
+            seen.update(k)
+            return Page()
+
+        def close(self):
+            pass
+
+    class Playwright:
+        chromium = types.SimpleNamespace(launch=lambda **k: Browser())
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    fake = types.ModuleType("playwright.sync_api")
+    fake.sync_playwright = lambda: Playwright()
+    monkeypatch.setitem(sys.modules, "playwright.sync_api", fake)
+
+
+@pytest.mark.parametrize("fetcher,portal", [("fetch_sidbi", "sidbi"), ("fetch_iift", "iift"),
+                                            ("fetch_unido", "unido"), ("fetch_itc", "itc")])
+def test_a_browser_certificate_failure_is_reported_not_hidden(monkeypatch, fetcher, portal):
+    import fetch_static as F
+    seen = {}
+    _fake_browser(monkeypatch, seen, "Page.goto: net::ERR_CERT_AUTHORITY_INVALID at {url}")
+    s = F.RecordingSession()
+    s.portal = portal
+    assert getattr(F, fetcher)(s, {}) == []
+    assert seen["ignore_https_errors"] is False
+    assert F.classify_portal(0, s.events[portal])[:2] == ("NETWORK_FAILURE", "tls")
+
+
+def test_a_browser_timeout_is_reported_as_timeout():
+    import fetch_static as F
+
+    class TimeoutError(Exception):  # named like Playwright's own TimeoutError
+        pass
+    F._browser_failed(requests.Session(), RuntimeError("x"))  # a plain session (pushp.py before, tests): no error
+    s = F.RecordingSession()
+    s.portal = "sidbi"
+    F._browser_failed(s, TimeoutError("Timeout 60000ms exceeded"))
+    assert F.classify_portal(0, s.events["sidbi"])[0] == "TIMEOUT"
 
 
 # ------------------------------------------------------------------ review of 8bac8a8

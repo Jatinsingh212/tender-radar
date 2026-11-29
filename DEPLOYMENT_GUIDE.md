@@ -33,6 +33,10 @@ python -B -I tools/asset_manifest.py check
 - `git status` must be clean. A commit is the record of what was deployed.
 - The tests must be green. The 3 known xfails are fine; they pin defects for later phases.
 - The asset check is only needed when model or data tools were used.
+- For a page change, look at it first with `python -B tools/preview_safe.py` (launch entry `tender-preview-safe`,
+  http://127.0.0.1:8771). It runs the app on a throwaway database with every outbound connection blocked.
+  **Never check changes with `python app.py` or the `tender-dashboard` launch entry:** they open the real database
+  and start the scheduler, which runs a full refresh and pushes to production when the last refresh is old.
 
 ## 3. Deploy
 
@@ -59,12 +63,23 @@ curl.exe -s -o NUL -w "%{http_code}\n" https://tender-radar-3lq.pages.dev//examp
 curl.exe -s https://tender-radar-3lq.pages.dev/api/health
 curl.exe -s https://tender-radar-tau.vercel.app/api/health
 curl.exe -s -o NUL -w "%{http_code} %{content_type}\n" https://tender-radar-3lq.pages.dev/
+curl.exe -s -o NUL -w "%{http_code}\n" https://tender-radar-tau.vercel.app/api/data
+curl.exe -s -o NUL -w "%{http_code} %{content_type}\n" "https://tender-radar-tau.vercel.app/api/doc?id=nic:2025&which=bid"
+curl.exe -s -D - -o NUL https://tender-radar-tau.vercel.app/api/health
 ```
 
 Expected:
 1. `404`: the worker forwards nothing outside the API.
-2. and 3. `{"status":"ok","last_refresh_at":...}`. The short form means sign-in is configured.
+2. and 3. `{"status":"ok","last_refresh_at":...}`. The short form means sign-in is configured. **Write down
+   `last_refresh_at` before the deploy and compare:** a smaller value afterwards means the new instance fell back to
+   the seed instead of the saved copy. Roll back at once (section 5).
 4. `200 text/html`.
+5. `401`: data needs a session.
+6. `200 application/pdf`: the bundled NIC PDF, the one document served without sign-in.
+7. The headers include `Cache-Control: private, no-store`, `X-Content-Type-Options: nosniff` and
+   `Referrer-Policy: same-origin`.
+
+Then read the new deployment's log for errors: `vercel logs <deployment-url> --scope adinos`.
 
 **Do not smoke-test by opening tender drawers in the UI.** Opening one POSTs `/api/review`, which writes the manager's
 review state.
@@ -101,7 +116,7 @@ Each one needs a Vercel redeploy to take effect.
 |---|---|---|
 | `[captcha] automation = "on"` | `config.toml` | Re-enables automated CAPTCHA solving for CPPP and NIC-GeP. **Only with a recorded authorisation (decision D7).** Default: off. |
 | `[docs] allowed_hosts_extra = ["host"]` | `config.toml` | Adds a document host to the `/api/doc` allowlist. Look for `/api/doc ... refused: host not on the document allowlist` in the Vercel logs. |
-| `[tls] insecure_hosts = ["host"]` | `config.toml` | Fetches that host without certificate verification, logged on each use. Keep it empty; it can never cover World Bank, ADB, UNDP, GeM, Vercel, Blob or Telegram. |
+| `[tls] insecure_hosts = ["host"]` | `config.toml` | Fetches that host without certificate verification, logged on each use, for plain requests and browser (Playwright) pages alike. Keep it empty; it can never cover World Bank, ADB, UNDP, GeM, Vercel, Blob or Telegram. A portal that needs it shows as `NETWORK_FAILURE` with reason `tls` in the source health. The PC app reads it at the next refresh. |
 | `TENDER_SESSION_EPOCH` | Vercel env var | Setting or changing it signs every device out (session revocation, decision D20). |
 | `TENDER_ALLOW_OPEN=1` | Vercel env var | Lets the app run without sign-in. It fails closed (503) otherwise. Leave it unset. |
 | `TENDER_BLOB_INIT=1` | Vercel env var | Only for a brand-new, empty Blob store. It allows the very first upload, create-only. |
@@ -128,3 +143,13 @@ through a crafted link. To invalidate every session:
 - **The PC worker** (`RUN_TENDER_RADAR.cmd`) pushes rows to production after each refresh, using the push key. It
   is resolved from `TENDER_PUSH_KEY`, then `config.local.toml`, then `config.toml`.
 - **Credentials are never rotated or moved** without the manager (plan section 9.3).
+- **The service worker** keeps the page and the last tender list for offline use (cache `tender-radar-v8`). A
+  changed `sw.js` reaches each device on its next visit. A 401 removes the offline list, so a signed-out or revoked
+  device stops showing tenders offline.
+
+## 10. Deployment record
+
+| Date (UTC) | What | Commit | Deployment | Smoke test |
+|---|---|---|---|---|
+| 2026-11-29 | SEC-1 worker fix (Cloudflare only) | `b3def83` | Cloudflare `2417d427` | `//example.com/` 404; page, API, `sw.js`, icons, favicon and NIC PDF 200 |
+| 2026-11-29 07:29 | Phase 1 server changes and review fixes (Vercel) | `07aba0f` | Vercel `tender-radar-iu7omjd08` (previous: `tender-radar-24q7bwbqn`) | Health 200 on both sites, `last_refresh_at` unchanged (1795921968, no seed fallback); `/api/data`, `/api/stats`, `/api/export.csv` and other ids on `/api/doc` 401; NIC PDF 200; headers present; no runtime errors |

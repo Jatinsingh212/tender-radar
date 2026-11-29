@@ -11,13 +11,15 @@ sends deadline reminders, and exports to Excel. It runs on your PC and installs 
 |---|---|---|
 | World Bank (India) | automated: official API | every refresh |
 | GeM | automated: public bid listing, keyword search | keywords in `config.toml` → `[gem]`; no login or CAPTCHA involved |
-| CPPP | automated: keyword search via captcha solver + document scan | solver at `127.0.0.1:8000`, mode=cppp |
-| NIC-GeP state portals (12) | automated: Playwright worker + solver, docs scanned | local machine only, pushes to live app |
+| CPPP | **manual check while CAPTCHA automation is off** | its search is behind a CAPTCHA; see below |
+| NIC-GeP state portals (12) | **manual check while CAPTCHA automation is off** | its search is behind a CAPTCHA; see below |
 | ADB | automated: best-effort public feed | anti-bot may block individual runs |
 | PSUs, boards, councils, remaining states/UTs | manual | "Add an opportunity" form, plus a "Checked today" checklist |
 
-CPPP and the state NIC portals put their search behind a CAPTCHA, solved automatically
-through the captcha solver API; ADB's anti-bot check is retried every refresh.
+CPPP and the state NIC portals put their search behind a CAPTCHA. Automated solving is **off** (`config.toml`
+`[captcha] automation = "off"`, the default) until its use on those portals is authorised (plan decision D7). While
+it is off, a refresh does not search them, records them as `CAPTCHA_UNAVAILABLE`, and the Portal checklist marks
+them for a manual check. The trained solver and its models are kept unchanged.
 
 ## Run on your PC
 
@@ -31,12 +33,17 @@ the times you add under **Auto → Schedule** (e.g. 8:00, 13:00, 18:00 Mon–Sat
 ### Settings (environment variables, never stored in files)
 | Variable | Purpose |
 |---|---|
-| `TENDER_APP_TOKEN` | access token required for every change (refresh, edits, schedules). **Set it whenever the app is reachable from another device.** The page asks for it once. |
+| `TENDER_LOGIN_USER`, `TENDER_LOGIN_PASSWORD` | sign-in. Optional on this PC, where the app listens on `127.0.0.1` only. **Required before `TENDER_HOST` opens the app to other devices:** without them the app refuses to start on a non-local address. |
+| `TENDER_HOST` | listen address (default `127.0.0.1`, this PC only) |
+| `TENDER_PUSH_KEY` | key for the PC's pushes to the live app. Read before `config.local.toml` and `config.toml` `[push] push_key`, so the key can move out of the files without a code change (plan 9.3, done with the manager). |
 | `TENDER_TELEGRAM_TOKEN`, `TENDER_TELEGRAM_CHAT_ID` | Telegram alerts (bot from @BotFather, chat ID from @userinfobot) |
 | `TENDER_DB` | database location (default `tenders.db` next to the app) |
-| `TENDER_HOST` | listen address (default `127.0.0.1`, this PC only) |
 
-Windows: `setx TENDER_APP_TOKEN "a-long-random-phrase"`, then open a new terminal.
+On this PC the app also refuses cross-site requests to its API and requests for any host name other than this PC's
+(protection against DNS rebinding).
+
+To check the page without touching real data, use `python -B tools/preview_safe.py` (one folder up): it runs the app
+on a throwaway database with every outbound connection blocked.
 
 ## Notifications
 - **New relevant opportunities** after each scheduled refresh (relevance ≥ `min_relevance`).
@@ -48,33 +55,43 @@ Windows: `setx TENDER_APP_TOKEN "a-long-random-phrase"`, then open a new termina
 Live at **https://tender-radar-tau.vercel.app** (Vercel project `adinos/tender-radar`).
 
 - **Sign-in:** one user ID and password, set as `TENDER_LOGIN_USER` / `TENDER_LOGIN_PASSWORD` in the Vercel project's
-  environment variables. Each device signs in once and stays signed in (the session renews itself while the app
-  is used). Changing the password in Vercel signs every device out.
+  environment variables. Without them the cloud app refuses to serve data (HTTP 503) instead of running open;
+  `TENDER_ALLOW_OPEN=1` is the deliberate override. Each device signs in once: the session lasts 45 days and renews
+  itself each day the app is used, so only a device left unused for 45 days signs in again. Changing the password,
+  or setting or changing `TENDER_SESSION_EPOCH`, signs every device out (see `DEPLOYMENT_GUIDE.md`, one folder up).
+  Signing out also turns off this device's alerts and removes its offline copy of the list.
 - **Phone alerts:** open the site on the phone, install it (Android: **Install**; iPhone: **Share → Add to Home
   Screen**, iOS 16.4+), sign in, then tap **Turn on** in the alerts banner (or Settings → Phone & browser alerts).
   New relevant tenders and deadline reminders arrive as push notifications even when the app is closed.
 - **Storage:** the database is saved to a private Vercel Blob store (`tender-radar-data`) after every change and
   restored after restarts, so shortlists, notes, checks and alert settings persist. `seed.db` (public tender data
-  only, made by `python make_seed.py`) is used only if no saved copy exists yet.
-- **Refresh schedule:** Vercel Cron runs one refresh a day at 08:00 IST (the Hobby plan limit). That refresh sends
-  the alerts. Press **Refresh** in the app for an immediate update.
+  only, made by `python make_seed.py`) is used only if no saved copy exists yet. If the saved copy exists but cannot
+  be read, the app shows the seed data read-only and refuses to save (HTTP 503), so the seed can never overwrite the
+  real data (`TENDER_SEED_GUARD=0` switches this off in an emergency). A failed save is reported, never silent.
+- **Backups:** once a day, the first save writes a compressed copy to `tender-radar/backups/daily-YYYY-MM-DD.db.gz`
+  in the same private store. Nothing is deleted automatically. Restoring is described in `DEPLOYMENT_GUIDE.md`.
+- **Refresh schedule:** Vercel Cron runs a refresh twice a day, at 08:00 and 20:00 IST (02:30 and 14:30 UTC in
+  `vercel.json`). The refresh sends the alerts. Press **Refresh** in the app for an immediate update.
 - Settings Vercel keeps for you (never typed by anyone): `CRON_SECRET`, `TENDER_SESSION_SECRET`,
   `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` (push), `BLOB_READ_WRITE_TOKEN` (storage).
 
-Deploy changes: double-click `DEPLOY_TENDER_RADAR.cmd` (one folder up). It builds `seed.db`, deploys the backend to
-Vercel, then the page to Cloudflare, the same order as the Manufacturing Atlas.
+Deploy changes with `DEPLOYMENT_GUIDE.md` (one folder up): tests, a clean commit, the deploy, a smoke test and the
+rollback steps. `DEPLOY_TENDER_RADAR.cmd` uploads the working folder as it is, so commit first.
 
 ## Cloudflare copy
 Also live at **https://tender-radar-3lq.pages.dev** (Cloudflare Pages project `tender-radar`). Cloudflare serves
 the page itself (`dashboard.html`, `sw.js`, manifest, icons, NIC 2025 banner and PDF) from this folder;
 `cloudflare/worker.js` forwards the API to the Vercel app, so data, sign-in and alerts are Vercel's (each site keeps
-its own sign-in cookie). After changing the page, redeploy it: `npm run deploy` in `cloudflare/`.
+its own sign-in cookie). The worker forwards only `/api/*` and `/favicon.ico`, always to the Vercel app; any other
+path is a static file or a 404. After changing the page, redeploy it: `npm run deploy` in `cloudflare/`.
 
 ## Files
 | File | Purpose |
 |---|---|
 | `app.py` | web server, API, scheduler |
 | `tenders.py` | sources, relevance scoring, storage and change tracking, notifications |
+| `docfetch.py` | document downloads: host allowlist, public-address check on every redirect, real-document check |
+| `tls.py` | certificate checking for every portal request; exceptions only for hosts listed in `[tls]` |
 | `dashboard.html` | the app (feed, World Bank/ADB, states, portal checklist, automation) |
 | `config.toml` | refresh interval, GeM keywords, portal lists, notification settings |
 | `manifest.json`, `sw.js`, `icons/`, `generate_pwa_assets.py` | installable app (PWA) |

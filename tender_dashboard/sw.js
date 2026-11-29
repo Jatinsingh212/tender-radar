@@ -1,5 +1,5 @@
 /* Tender Radar PWA Service Worker */
-const CACHE_NAME = 'tender-radar-v7';
+const CACHE_NAME = 'tender-radar-v8';  // v8: offline copy dropped on 401 (FE-4)
 const STATIC_ASSETS = [
   '/',
   '/manifest.json',
@@ -46,6 +46,9 @@ self.addEventListener('fetch', (event) => {
           if (response.status === 200) {
             const clone = response.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
+          } else if (response.status === 401) {
+            // signed out, or the session ended or was revoked: forget the offline copy (FE-4)
+            caches.open(CACHE_NAME).then((cache) => cache.delete(req));
           }
           return response;
         })

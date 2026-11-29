@@ -32,6 +32,16 @@
                                                    "cppp_dashboard.py"
                                                ],
                                "port":  8768
+                           },
+                           {
+                               "name":  "tender-preview-safe",
+                               "runtimeExecutable":  ".venv/Scripts/python.exe",
+                               "runtimeArgs":  [
+                                                   "-B",
+                                                   "tools/preview_safe.py",
+                                                   "8771"
+                                               ],
+                               "port":  8771
                            }
                        ]
 }

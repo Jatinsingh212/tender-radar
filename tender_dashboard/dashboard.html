@@ -407,6 +407,13 @@ details.more > summary::-webkit-details-marker { display: none; }
 .toast { position: fixed; right: 24px; bottom: 24px; z-index: 500; background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 10px; font-size: 13px; font-weight: 600;
   box-shadow: var(--shadow-lg); opacity: 0; transform: translateY(8px); transition: all .2s; pointer-events: none; max-width: min(420px, calc(100vw - 32px)); }
 .toast.show { opacity: 1; transform: none; }
+.doc-note { position: fixed; right: 24px; bottom: 24px; z-index: 550; display: flex; gap: 10px; align-items: flex-start; max-width: min(440px, calc(100vw - 32px));
+  background: var(--surface); color: var(--text); border: 1px solid color-mix(in srgb, var(--bad) 35%, var(--border)); border-radius: 12px;
+  padding: 12px 14px; font-size: 13px; box-shadow: var(--shadow-lg); }
+.doc-note .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.doc-note .grow b { display: block; margin-bottom: 2px; }
+.doc-note-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+@media (max-width: 1023px) { .doc-note { left: 16px; right: 16px; bottom: calc(var(--safe-bottom) + 84px); max-width: none; } }
 .gate { position: fixed; inset: 0; z-index: 600; background: var(--bg); display: none; align-items: center; justify-content: center; padding: 20px; }
 .gate form { width: 100%; max-width: 380px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 28px; box-shadow: var(--shadow-lg); }
 .gate h1 { font-size: 19px; margin: 16px 0 4px; letter-spacing: -.2px; }
@@ -1240,6 +1247,12 @@ details.more > summary::-webkit-details-marker { display: none; }
 </aside>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="doc-note" id="docNote" role="alert" hidden>
+  <span data-icon="alert"></span>
+  <div class="grow"><b>Document not available</b><span class="muted" id="docNoteText"></span>
+    <div class="doc-note-actions"><a class="btn sm" id="docNoteLink" target="_blank" rel="noopener noreferrer">Open the notice page</a></div></div>
+  <button class="icon-btn sm" data-action="dismiss-doc" aria-label="Dismiss"><span data-icon="x" data-cls="sm"></span></button>
+</div>
 
 <div class="gate" id="loginGate">
   <form id="loginForm" autocomplete="on">
@@ -1314,6 +1327,8 @@ const inSource = (o, name) => name === 'ADB' ? /\bADB\b|Asian Development/i.test
 const S = { data: null, tab: 'opps', theme: 'all', quick: 'open', state: '', rfpOnly: false, sources: new Set(), srcOpen: false, limit: PAGE, sheet: null, portalGroup: 'all', pwa: null };
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Scraped links are untrusted: only absolute http(s) URLs become links (FE-14); anything else gives ''
+const safeUrl = u => { const v = String(u ?? '').trim(); if (!/^https?:\/\//i.test(v)) return ''; try { return new URL(v).href; } catch (e) { return ''; } };
 const store = {
   get(k, d = null) { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
@@ -1352,14 +1367,30 @@ async function api(path, opts = {}, retried = false) {
   const init = Object.assign({}, opts, { headers, credentials: 'same-origin' });
   if (opts.json !== undefined) { headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(opts.json); }
   const r = await fetch(path, init);
-  if (r.status === 401 && !retried) { await signIn(); return api(path, opts, true); }
+  if (r.status === 401 && !retried) { purgeOfflineData(); await signIn(); return api(path, opts, true); }
   if (!r.ok) { let m = `HTTP ${r.status}`; try { m = (await r.json()).detail || m; } catch (e) {} throw new Error(m); }
   return r.json();
 }
 async function signOut() {
+  // this device's alerts stop too; the server accepts the unsubscribe only while the session is still valid (FE-4)
+  try {
+    const sub = await currentSub();
+    if (sub) { await api('/api/push/unsubscribe', { method: 'POST', json: { endpoint: sub.endpoint } }, true).catch(() => {}); await sub.unsubscribe().catch(() => {}); }
+  } catch (e) {}
   try { await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' }); } catch (e) {}
   try { if (window.caches) for (const k of await caches.keys()) await caches.delete(k); } catch (e) {}  // drop the offline copy too
   location.reload();
+}
+// The session is gone (signed out elsewhere, expired or revoked): forget the offline copy of the tenders, so this device
+// stops showing them offline (FE-4). The sign-in screen covers the page meanwhile.
+async function purgeOfflineData() {
+  try {
+    if (!window.caches) return;
+    for (const k of await caches.keys()) {
+      const c = await caches.open(k);
+      for (const req of await c.keys()) if (new URL(req.url).pathname === '/api/data') await c.delete(req);
+    }
+  } catch (e) {}
 }
 
 /* ── helpers ───────────────────────────────────────────── */
@@ -1430,11 +1461,12 @@ function emptyHTML(ic, title, text, extra = '') { return `<div class="empty"><di
 
 function parseDocs(o) { try { const d = JSON.parse(o.docs || '{}'); return { bid: d.bid || '', rfp: d.rfp || '' }; } catch (e) { return { bid: '', rfp: '' }; } }
 const fmtShort = iso => { try { const [, m, d] = iso.split('-'); return `${+d} ${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+m - 1]}`; } catch (e) { return iso; } };
+const docUrl = (id, which) => `/api/doc?id=${encodeURIComponent(id)}&which=${which}`;
 function docBtn(id, which, label) {
-  if (id === 'nic:2025' || id.startsWith('nic')) {
+  if (id === 'nic:2025') {
     return `<a class="btn sm" href="/NIC_2025_Final.pdf" download="NIC_2025_Final.pdf" target="_blank">${icon('download', 'sm')}${label}</a>`;
   }
-  return `<a class="btn sm" href="/api/doc?id=${encodeURIComponent(id)}&which=${which}" download>${icon('download', 'sm')}${label}</a>`;
+  return `<a class="btn sm" href="${docUrl(id, which)}" data-doc="1" download>${icon('download', 'sm')}${label}</a>`;
 }
 function renderDocs() {
   const opps = (S.data.opps || []).filter(o => isOpen(o));
@@ -1456,9 +1488,53 @@ function renderDocs() {
       <div class="card-actions">
         ${d.rfp ? docBtn(o.id, 'rfp', 'RFP') : ''}
         ${d.bid ? docBtn(o.id, 'bid', 'Bid document') : ''}
-        ${o.link ? `<a class="icon-btn sm" href="${esc(o.link)}" target="_blank" rel="noopener" title="Open official notice" aria-label="Open official notice">${icon('external', 'sm')}</a>` : ''}
+        ${safeUrl(o.link) ? `<a class="icon-btn sm" href="${esc(safeUrl(o.link))}" target="_blank" rel="noopener" title="Open official notice" aria-label="Open official notice">${icon('external', 'sm')}</a>` : ''}
       </div>
     </div>`).join('') + `</div>`;
+}
+
+/* ── document downloads (FE-2): fetched through /api/doc. When the portal does not provide the file, say why and offer
+   the official notice page, instead of a silent "failed download". ── */
+function cdFilename(h) {
+  if (!h) return '';
+  const star = /filename\*\s*=\s*UTF-8''([^;]+)/i.exec(h);
+  if (star) { try { return decodeURIComponent(star[1].trim()); } catch (e) {} }
+  const plain = /filename\s*=\s*"([^"]*)"/i.exec(h);
+  return plain ? plain[1] : '';
+}
+function saveAs(href, name) {
+  const a = document.createElement('a');
+  a.href = href; a.download = name || ''; a.rel = 'noopener'; a.style.display = 'none';
+  document.body.appendChild(a); a.click(); a.remove();
+}
+function docProblem(o, reason) {
+  $('docNoteText').textContent = reason.charAt(0).toUpperCase() + reason.slice(1);
+  const link = safeUrl(o?.link);
+  $('docNoteLink').hidden = !link;
+  if (link) $('docNoteLink').href = link;
+  $('docNote').hidden = false;
+}
+async function openDoc(a, retried = false) {
+  if (a.dataset.busy) return;
+  const href = a.getAttribute('href');
+  const o = byId(new URL(href, location.href).searchParams.get('id'));
+  $('docNote').hidden = true;
+  a.dataset.busy = '1'; a.setAttribute('aria-busy', 'true');
+  try {
+    const r = await fetch(href, { credentials: 'same-origin', redirect: 'manual' });
+    if (r.type === 'opaqueredirect') return saveAs(href);  // a large file: the browser follows the server's checked redirect to the portal
+    if (r.status === 401 && !retried) { purgeOfflineData(); await signIn(); delete a.dataset.busy; return await openDoc(a, true); }
+    if (!r.ok) {
+      let m = `The document could not be fetched (HTTP ${r.status}).`;
+      try { m = (await r.json()).detail || m; } catch (e) {}
+      return docProblem(o, m);
+    }
+    const url = URL.createObjectURL(await r.blob());
+    saveAs(url, cdFilename(r.headers.get('Content-Disposition')) || 'document');
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } catch (e) {
+    docProblem(o, navigator.onLine ? 'Could not reach the server to fetch this document. Try again, or open the notice page.' : 'You are offline: documents need a connection.');
+  } finally { delete a.dataset.busy; a.removeAttribute('aria-busy'); }
 }
 
 function render() {
@@ -1628,12 +1704,13 @@ function cardHTML(o) {
       <div class="foot-actions">
         ${o.reference ? `<button class="ref" data-action="copy" data-ref="${esc(o.reference)}" title="Copy reference">${icon('copy', 'xs')}<span>${esc(o.reference)}</span></button>` : ''}
         ${(dg => {
-          const isNic = o.id === 'nic:2025' || o.id.startsWith('nic');
-          const rfpUrl = isNic ? '/NIC_2025_Final.pdf' : `/api/doc?id=${encodeURIComponent(o.id)}&which=rfp`;
-          const bidUrl = isNic ? '/NIC_2025_Final.pdf' : `/api/doc?id=${encodeURIComponent(o.id)}&which=bid`;
-          return `${dg.rfp ? `<a class="icon-btn sm" href="${rfpUrl}" download="NIC_2025_Final.pdf" target="_blank" data-stop="1" title="Download RFP" aria-label="Download RFP"><span style="font-size:9px;font-weight:800;">RFP</span></a>` : ''}${dg.bid ? `<a class="icon-btn sm" href="${bidUrl}" download="NIC_2025_Final.pdf" target="_blank" data-stop="1" title="Download bid document" aria-label="Download bid document">${icon('download', 'sm')}</a>` : ''}`;
+          const isNic = o.id === 'nic:2025';
+          const rfpUrl = isNic ? '/NIC_2025_Final.pdf' : docUrl(o.id, 'rfp');
+          const bidUrl = isNic ? '/NIC_2025_Final.pdf' : docUrl(o.id, 'bid');
+          const dl = isNic ? 'download="NIC_2025_Final.pdf" target="_blank"' : 'download data-doc="1"';  // DOC-10: real file names
+          return `${dg.rfp ? `<a class="icon-btn sm" href="${rfpUrl}" ${dl} data-stop="1" title="Download RFP" aria-label="Download RFP"><span style="font-size:9px;font-weight:800;">RFP</span></a>` : ''}${dg.bid ? `<a class="icon-btn sm" href="${bidUrl}" ${dl} data-stop="1" title="Download bid document" aria-label="Download bid document">${icon('download', 'sm')}</a>` : ''}`;
         })(parseDocs(o))}
-        ${o.link ? `<a class="icon-btn sm" href="${esc(o.link)}" target="_blank" rel="noopener noreferrer" data-stop="1" title="Open official notice" aria-label="Open official notice">${icon('external', 'sm')}</a>` : ''}
+        ${safeUrl(o.link) ? `<a class="icon-btn sm" href="${esc(safeUrl(o.link))}" target="_blank" rel="noopener noreferrer" data-stop="1" title="Open official notice" aria-label="Open official notice">${icon('external', 'sm')}</a>` : ''}
       </div></div>
   </article>`;
 }
@@ -1669,7 +1746,7 @@ function renderStates() {
   $('statesGrid').innerHTML = tiles.map(p => `<div class="tile" role="button" tabindex="0" data-action="state" data-region="${esc(p.region)}">
       <div class="tile-name">${esc(p.region)}</div>
       <div class="tile-num ${counts[p.region] ? '' : 'zero'}">${counts[p.region] || 0}<span class="small dim" style="font-weight:600;letter-spacing:0"> open</span></div>
-      <div class="tile-foot"><a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" data-stop="1">Portal ${icon('external', 'xs')}</a>${checkedHTML(p.checked_at)}</div></div>`).join('')
+      <div class="tile-foot"><a href="${esc(safeUrl(p.url) || 'about:blank')}" target="_blank" rel="noopener noreferrer" data-stop="1">Portal ${icon('external', 'xs')}</a>${checkedHTML(p.checked_at)}</div></div>`).join('')
     || emptyHTML('map', 'No state matches', 'Try another name.');
 }
 const stale = p => p.access === 'manual' && (!p.checked_at || Date.now() / 1000 - p.checked_at > 7 * 86400);
@@ -1684,7 +1761,7 @@ function renderPortals() {
   const list = all.filter(p => (S.portalGroup === 'all' || p.group === S.portalGroup || (S.portalGroup === 'stale' && stale(p))) && (!q || `${p.name} ${p.note}`.toLowerCase().includes(q)));
   const acc = p => p.access === 'api' ? '<span class="badge b-good">Automated</span>' : '<span class="badge b-warn">Manual</span>';
   $('portalsList').innerHTML = list.map(p => `<div class="portal">
-      <div class="portal-top"><a class="portal-name" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">${esc(p.name)} ${icon('external', 'xs')}</a>${acc(p)}</div>
+      <div class="portal-top"><a class="portal-name" href="${esc(safeUrl(p.url) || 'about:blank')}" target="_blank" rel="noopener noreferrer">${esc(p.name)} ${icon('external', 'xs')}</a>${acc(p)}</div>
       <div class="portal-note">${esc(p.note || '')}</div>
       <div class="portal-foot"><span>${esc(p.group)}${p.region && p.count ? ` · ${p.count} open` : ''}</span>
         ${p.access === 'api' ? '<span class="ok-text">Fetched every refresh</span>' : `<span style="display:inline-flex;gap:10px;align-items:center;">${checkedHTML(p.checked_at)}<button class="btn sm" data-action="check-portal" data-name="${esc(p.name)}">${icon('check', 'xs')}Checked today</button></span>`}</div></div>`).join('')
@@ -1841,15 +1918,20 @@ function openDrawer(id) {
   $('dMeta').innerHTML = `<span class="score ${scoreCls(o.relevance)}">${o.relevance}</span>` + metaHTML(o);
   $('dTitle').textContent = o.title;
   $('dAuth').innerHTML = `${icon('building', 'xs')}<span>${esc(o.authority || '—')}</span>`;
-  $('dLink').href = o.link || '#'; $('dLink').style.display = o.link ? '' : 'none';
+  const _lk = safeUrl(o.link); $('dLink').href = _lk || '#'; $('dLink').style.display = _lk ? '' : 'none';
   try {
     const _dg = parseDocs(o);
     const _b = $('dBid'), _r = $('dRfp');
-    const _isNic = o.id === 'nic:2025' || o.id.startsWith('nic');
-    if (_dg.bid) { _b.href = _isNic ? '/NIC_2025_Final.pdf' : `/api/doc?id=${encodeURIComponent(o.id)}&which=bid`; if (_isNic) { _b.download = 'NIC_2025_Final.pdf'; _b.target = '_blank'; } _b.innerHTML = `${icon('download', 'sm')}Bid doc`; _b.style.display = ''; }
-    else _b.style.display = 'none';
-    if (_dg.rfp) { _r.href = _isNic ? '/NIC_2025_Final.pdf' : `/api/doc?id=${encodeURIComponent(o.id)}&which=rfp`; if (_isNic) { _r.download = 'NIC_2025_Final.pdf'; _r.target = '_blank'; } _r.innerHTML = `${icon('download', 'sm')}RFP`; _r.style.display = ''; }
-    else _r.style.display = 'none';
+    const _isNic = o.id === 'nic:2025';
+    // the two footer buttons are reused for every tender: set every attribute each time, so nothing carries over (FE-2, DOC-10)
+    const setDoc = (a, which, label) => {
+      a.href = _isNic ? '/NIC_2025_Final.pdf' : docUrl(o.id, which);
+      a.download = _isNic ? 'NIC_2025_Final.pdf' : '';
+      if (_isNic) { a.target = '_blank'; delete a.dataset.doc; } else { a.removeAttribute('target'); a.dataset.doc = '1'; }
+      a.innerHTML = `${icon('download', 'sm')}${label}`; a.style.display = '';
+    };
+    if (_dg.bid) setDoc(_b, 'bid', 'Bid doc'); else _b.style.display = 'none';
+    if (_dg.rfp) setDoc(_r, 'rfp', 'RFP'); else _r.style.display = 'none';
   } catch (e) {}
   $('dStar').classList.toggle('on', !!o.starred);
   const du = dueInfo(o);
@@ -1867,7 +1949,7 @@ function openDrawer(id) {
       + (dg.rfp ? docBtn(o.id, 'rfp', 'RFP') : `<span class="chip"><span class="n">no RFP</span></span>`)
       + (dg.bid ? docBtn(o.id, 'bid', 'Bid document') : `<span class="chip"><span class="n">no bid doc</span></span>`) + `</div>`;
   } else {
-    const portalBtn = o.link ? ` <a class="btn sm ghost" href="${esc(o.link)}" target="_blank" rel="noopener">${icon('external', 'sm')}Open portal page to download</a>` : '';
+    const portalBtn = safeUrl(o.link) ? ` <a class="btn sm ghost" href="${esc(safeUrl(o.link))}" target="_blank" rel="noopener">${icon('external', 'sm')}Open portal page to download</a>` : '';
     const waiting = (o.source === 'CPPP' || (o.source || '').includes('GeP'))
       ? 'No documents captured yet &mdash; every refresh rescans the detail page and they will appear here, in the footer buttons above, and in the Downloads tab.'
       : `${esc(o.source || 'This portal')} keeps bid files behind login &mdash; open the portal page to download them directly.`;
@@ -1920,7 +2002,7 @@ async function toggleStar(id) {
 }
 const summary = o => `${o.title}\nAuthority: ${o.authority || '—'}\nBid due: ${o.deadline || 'not stated'}\nReference: ${o.reference || '—'}${o.link ? `\n${o.link}` : ''}`;
 function share(id) { const o = byId(id); if (!o) return;
-  if (navigator.share) navigator.share({ title: o.title, text: summary(o).replace(/\n[^\n]*$/, o.link ? '' : '$&'), url: o.link || undefined }).catch(() => {});
+  if (navigator.share) navigator.share({ title: o.title, text: summary(o).replace(/\n[^\n]*$/, o.link ? '' : '$&'), url: safeUrl(o.link) || undefined }).catch(() => {});
   else copyText(summary(o), 'Summary copied'); }
 function copyText(t, msg) { navigator.clipboard?.writeText(t).then(() => toast(msg)).catch(() => toast('Copy not allowed here')); }
 
@@ -1994,6 +2076,7 @@ const ACTIONS = {
   'push-on': enablePush,
   'push-off': disablePush,
   'dismiss-push': () => { $('pushBanner').hidden = true; store.set('push_dismissed', '1'); },
+  'dismiss-doc': () => { $('docNote').hidden = true; },
   export: el => downloadExport(el.dataset.fmt),
   theme: () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'),
   install: () => { if (S.pwa) { S.pwa.prompt(); S.pwa.userChoice.finally(() => { S.pwa = null; $('installBtn').hidden = true; $('pwaBanner').hidden = true; }); }
@@ -2013,6 +2096,8 @@ const ACTIONS = {
 };
 document.addEventListener('click', e => {
   if (S.srcOpen && !e.target.closest('#sourceMenu')) closeSourceMenu();
+  const doc = e.target.closest('a[data-doc]');
+  if (doc && window.fetch && window.URL?.createObjectURL) { e.preventDefault(); openDoc(doc); return; }
   if (e.target.closest('[data-stop]')) return;
   const el = e.target.closest('[data-action]');
   if (!el || !ACTIONS[el.dataset.action]) return;

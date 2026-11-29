@@ -45,7 +45,7 @@ Indian government procurement is fragmented across hundreds of disparate website
 - **Separated State & UT Directory:** 1-tap filtering for all 28 States and 8 Union Territories with verified portal links and live opportunity counts.
 - **Dedicated Multilateral Hub:** Dedicated feed for World Bank public procurement notices and ADB CSRN consulting opportunities.
 - **Change History & Extension Tracking:** Automatically detects when a deadline moves or an addendum is released, alerting users to urgent deadlines (≤3 days).
-- **Dual Automation:** Runs locally via a lightweight background daemon or in the cloud via **Vercel Cron** (`0 */6 * * *`) without needing a dedicated server.
+- **Dual Automation:** Runs locally via a lightweight background daemon or in the cloud via **Vercel Cron** (twice a day, 08:00 and 20:00 IST) without needing a dedicated server.
 - **Instant PWA Installation:** Installs as a standalone native app on iOS Safari and Android Chrome with offline access via Service Workers.
 
 ---
@@ -199,18 +199,19 @@ When running `app.py` locally:
 - Scans for approaching deadlines (7, 3, and 1 day remaining) and alerts team members.
 
 ### 2. Cloud Serverless Automation (Vercel Cron)
-Configured in [`vercel.json`](file:///c:/Users/HP/Downloads/captcha%20solver/tender_dashboard/vercel.json):
+Configured in [`tender_dashboard/vercel.json`](tender_dashboard/vercel.json):
 ```json
 {
   "crons": [
-    {
-      "path": "/api/cron",
-      "schedule": "0 */6 * * *"
-    }
+    { "path": "/api/cron", "schedule": "30 2 * * *" },
+    { "path": "/api/cron", "schedule": "30 14 * * *" }
   ]
 }
 ```
-Vercel automatically triggers `/api/cron` every 6 hours, synchronizing the database and evaluating deadlines without keeping a computer powered on.
+Vercel calls `/api/cron` twice a day, at 02:30 and 14:30 UTC (08:00 and 20:00 IST), with the `CRON_SECRET` bearer
+token. Each run refreshes the reachable sources, evaluates deadlines and sends the alerts, without keeping a computer
+powered on. CPPP and the NIC-GeP portals are not searched while CAPTCHA automation is off (decision D7). Deploying,
+verifying and rolling back are described in [`DEPLOYMENT_GUIDE.md`](DEPLOYMENT_GUIDE.md).
 
 ---
 

@@ -354,7 +354,7 @@ def fetch_sidbi(session, cfg):
     try:
         with sync_playwright() as pw:
             b = pw.chromium.launch(headless=True)
-            pg = b.new_page(user_agent=UA["User-Agent"], ignore_https_errors=True)
+            pg = b.new_page(user_agent=UA["User-Agent"], ignore_https_errors=tls.ignore_https_errors(base))
             pg.goto(base + "/en/tenders", timeout=60000)
             pg.wait_for_timeout(9000)
             html = pg.content()
@@ -402,8 +402,8 @@ def fetch_sidbi(session, cfg):
                     break
                 time.sleep(1)
             b.close()
-    except Exception:
-        pass
+    except Exception as e:
+        _browser_failed(session, e)
     return out
 
 
@@ -650,12 +650,13 @@ def fetch_iift(session, cfg):
     try:
         with sync_playwright() as pw:
             b = pw.chromium.launch(headless=True)
-            pg = b.new_page(user_agent=UA["User-Agent"], ignore_https_errors=True)
+            pg = b.new_page(user_agent=UA["User-Agent"], ignore_https_errors=tls.ignore_https_errors(base))
             pg.goto(base + "/tenders", timeout=60000)
             pg.wait_for_timeout(10000)
             html = pg.content()
             b.close()
-    except Exception:
+    except Exception as e:
+        _browser_failed(session, e)
         return out
     seen = {}
     for m in re.finditer(r'href="([^"]+?\.pdf)"[^>]*>(.*?)</a>', html, re.S | re.I):
@@ -1858,12 +1859,13 @@ def fetch_unido(session, cfg):
     try:
         with sync_playwright() as pw:
             b = pw.chromium.launch(headless=True)
-            pg = b.new_page(user_agent=UA["User-Agent"], ignore_https_errors=True)
+            pg = b.new_page(user_agent=UA["User-Agent"], ignore_https_errors=tls.ignore_https_errors(url))
             pg.goto(url, timeout=70000)
             pg.wait_for_timeout(11000)
             html = pg.content()
             b.close()
-    except Exception:
+    except Exception as e:
+        _browser_failed(session, e)
         return out
     seen = set()
     for row in re.findall(r"<tr[^>]*>(.*?)</tr>", html, re.S | re.I):
@@ -1909,12 +1911,13 @@ def fetch_itc(session, cfg):
     try:
         with sync_playwright() as pw:
             b = pw.chromium.launch(headless=True)
-            pg = b.new_page(user_agent=UA["User-Agent"], ignore_https_errors=True)
+            pg = b.new_page(user_agent=UA["User-Agent"], ignore_https_errors=tls.ignore_https_errors(url))
             pg.goto(url, timeout=70000)
             pg.wait_for_timeout(11000)
             html = pg.content()
             b.close()
-    except Exception:
+    except Exception as e:
+        _browser_failed(session, e)
         return out
     seen = set()
     for row in re.findall(r"<tr[^>]*>(.*?)</tr>", html, re.S | re.I):
@@ -2056,10 +2059,22 @@ class RecordingSession(requests.Session):
         try:
             r = super().request(method, url, *args, **kwargs)
         except Exception as e:
-            self.events.setdefault(self.portal, []).append(("error", type(e).__name__, tls.is_tls_error(e), str(e)[:160]))
+            self.note_error(e)
             raise
         self.events.setdefault(self.portal, []).append(("status", r.status_code, False, ""))
         return r
+
+    def note_error(self, exc):
+        """Record a failure for the portal being fetched, including one this session did not see (a browser page)."""
+        self.events.setdefault(self.portal, []).append(("error", type(exc).__name__, tls.is_tls_error(exc), str(exc)[:160]))
+
+
+def _browser_failed(session, exc):
+    """The Playwright fetchers swallow their errors and return what they have. Tell the shared session, so a
+    certificate or network failure is reported for the portal instead of looking like an empty success."""
+    note = getattr(session, "note_error", None)
+    if note:
+        note(exc)
 
 
 def classify_portal(count, events, exc=None):
