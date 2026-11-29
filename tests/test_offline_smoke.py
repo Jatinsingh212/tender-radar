@@ -65,12 +65,6 @@ def test_static_registry_covers_config():
     assert not (set(want) - set(reg)), set(want) - set(reg)
 
 
-@pytest.mark.xfail(strict=True, reason="TD-12/SRC-20: fetch_static.py:514 FETCHERS={} until fetch_static_all() runs; __main__ iterates it")
-def test_static_cli_registry_not_empty():
-    import fetch_static as F
-    assert F.FETCHERS
-
-
 # ------------------------------------------------------------------ scoring, dates, region
 @pytest.mark.parametrize("title,lo,hi", [
     ("Request for Proposal for selection of consultant for MSME cluster development study", 60, 100),
@@ -148,7 +142,6 @@ def test_upsert_drops_non_http_link(tmp_db):
     con.close()
 
 
-@pytest.mark.xfail(strict=True, reason="SEC-5/TD-5: upsert() validates link but not docs; relative doc paths are stored")
 def test_upsert_rejects_relative_doc_paths(tmp_db):
     import tenders as T
     con = T.db()
@@ -217,20 +210,22 @@ def test_auth_on_blocks_data(client, monkeypatch):
     assert set(c.get("/api/health").json()) == {"status", "last_refresh_at"}
 
 
-def test_validate_doc_url_rules(client, fake_dns):
-    c, A = client
+def test_validate_doc_url_rules(fake_dns):
+    import docfetch as D
     fake_dns.update({"bidplus.gem.gov.in": "164.100.1.1", "eprocure.gov.in": "10.0.0.5"})
-    assert A.validate_doc_url("https://bidplus.gem.gov.in/showbidDocument/1")[0] is True
-    assert A.validate_doc_url("http://bidplus.gem.gov.in/x")[0] is False          # scheme
-    assert A.validate_doc_url("https://eprocure.gov.in/x")[0] is False            # resolves to a private IP
-    assert A.validate_doc_url("https://169.254.169.254/latest")[0] is False       # not allowlisted
+    hosts = D.allowed_hosts()
+    D.check_url("https://bidplus.gem.gov.in/showbidDocument/1", hosts)
+    for url in ("http://bidplus.gem.gov.in/x",          # http only for listed hosts
+                "https://eprocure.gov.in/x",             # resolves to a private IP
+                "https://169.254.169.254/latest"):       # raw IP / metadata
+        with pytest.raises(D.DocError):
+            D.check_url(url, hosts)
 
 
-@pytest.mark.xfail(strict=True, reason="SEC-2/DOC-1/TD-1: app.py:290-299 allowlist omits every static-portal host (BHEL, NTPC, Invest India...)")
-def test_validate_doc_url_allows_static_portal_docs(client, fake_dns):
-    c, A = client
-    fake_dns.update({"tenders.bhel.com": "203.0.113.10"})
-    assert A.validate_doc_url("https://tenders.bhel.com/doc.pdf")[0] is True
+def test_validate_doc_url_allows_static_portal_docs(fake_dns):
+    import docfetch as D
+    fake_dns.update({"tenders.bhel.com": "164.100.2.2"})
+    assert D.check_url("https://tenders.bhel.com/doc.pdf", D.allowed_hosts()).hostname == "tenders.bhel.com"
 
 
 def test_doc_relative_path_outside_app_dir_is_blocked(client):
@@ -240,19 +235,19 @@ def test_doc_relative_path_outside_app_dir_is_blocked(client):
     T.upsert(con, _item(id="rel:1", docs=json.dumps({"bid": "../README.md", "rfp": ""})))
     con.commit()
     con.close()
-    assert c.get("/api/doc", params={"id": "rel:1", "which": "bid"}).status_code == 403
+    assert c.get("/api/doc", params={"id": "rel:1", "which": "bid"}).status_code in (403, 404)
 
 
-@pytest.mark.xfail(strict=True, reason="SEC-5/DOC-12/TD-5: app.py:540-547 serves ANY file inside the app folder for a relative docs path")
 def test_doc_relative_path_inside_app_dir_is_refused(client):
     c, A = client
     import tenders as T
     con = T.db()
-    T.upsert(con, _item(id="rel:2", docs=json.dumps({"bid": "requirements.txt", "rfp": ""})))
+    T.upsert(con, _item(id="rel:2"))
+    con.execute("UPDATE opp SET docs=? WHERE id='rel:2'", (json.dumps({"bid": "requirements.txt", "rfp": ""}),))
     con.commit()
     con.close()
-    r = c.get("/api/doc", params={"id": "rel:2", "which": "bid"})
-    assert r.status_code in (403, 404)
+    r = c.get("/api/doc", params={"id": "rel:2", "which": "bid"})  # bypasses upsert: /api/doc must refuse too
+    assert r.status_code == 404
 
 
 # ------------------------------------------------------------------ exports (sample rows from the public snapshot)
@@ -262,14 +257,12 @@ def test_export_csv_default_scope(client, sample_db):
     assert r.status_code == 200 and r.content.startswith(b"\xef\xbb\xbf")
 
 
-@pytest.mark.xfail(strict=True, reason="SYNC-8: openpyxl rejects the \\x10 control character in row oil:d53c736f2c45 -> HTTP 500")
 def test_export_xlsx_default_scope(client, sample_db):
     c, A = client
     r = c.get("/api/export.xlsx", params={"min_rel": 25})
     assert r.status_code == 200
 
 
-@pytest.mark.xfail(strict=True, reason="DOC-14/SYNC-21: link_col=len(COLS) puts the hyperlink on column 22 'RFP URL' instead of 20 'Official link'")
 def test_export_xlsx_hyperlinks_official_link(client):
     c, A = client
     import tenders as T

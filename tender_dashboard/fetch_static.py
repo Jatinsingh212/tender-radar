@@ -20,8 +20,7 @@ from datetime import date
 
 import requests
 
-import urllib3
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+import tls
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126 Safari/537.36"}
@@ -2037,17 +2036,65 @@ def _dedupe_docs(docs, title=""):
     return docs
 
 
+class RecordingSession(requests.Session):
+    """The session the static fetchers share. TLS verification follows tls.verify_for() (on for every host unless
+    explicitly listed), and the outcome of every request is noted for the portal being fetched, because the
+    fetchers swallow their own errors."""
+
+    def __init__(self):
+        super().__init__()
+        self.portal = None
+        self.events = {}
+
+    def request(self, method, url, *args, **kwargs):
+        kwargs.setdefault("verify", tls.verify_for(url))
+        try:
+            r = super().request(method, url, *args, **kwargs)
+        except Exception as e:
+            self.events.setdefault(self.portal, []).append(("error", type(e).__name__, tls.is_tls_error(e), str(e)[:160]))
+            raise
+        self.events.setdefault(self.portal, []).append(("status", r.status_code, False, ""))
+        return r
+
+
+def classify_portal(count, events, exc=None):
+    """(outcome, reason, error) for one portal from its item count and recorded requests (plan item 2.1).
+    An empty result is SUCCESS_EMPTY only when the portal actually answered; otherwise it is a failure."""
+    if count:
+        return "SUCCESS_WITH_RESULTS", "", ""
+    errs = [e for e in events if e[0] == "error"]
+    statuses = [e[1] for e in events if e[0] == "status"]
+    if any(e[2] for e in errs):
+        return "NETWORK_FAILURE", "tls", next(e[3] for e in errs if e[2])
+    if any("Timeout" in e[1] for e in errs):
+        return "TIMEOUT", "", errs[-1][3]
+    if errs and not any(200 <= s < 300 for s in statuses):
+        return "NETWORK_FAILURE", "connection", f"{errs[-1][1]}: {errs[-1][3]}"
+    if statuses and all(s in (401, 403, 429) for s in statuses):
+        return "ACCESS_RESTRICTED", f"http_{statuses[-1]}", ""
+    if statuses and not any(200 <= s < 300 for s in statuses):
+        return "NETWORK_FAILURE", f"http_{statuses[-1]}", ""
+    if exc is not None:
+        return "INTEGRATION_ERROR", "", f"{type(exc).__name__}: {exc}"[:200]
+    if not events:
+        return "SUCCESS_EMPTY", "no_http_observed", ""  # browser/curl fetchers: not visible to this session
+    return "SUCCESS_EMPTY", "", ""
+
+
+LAST_RUN = {}  # portal key -> {"outcome", "reason", "count", "error", "secs"} for the last fetch_static_all()
+
+
 def fetch_static_all(progress=lambda m, f: None, cfg=None):
-    """Every enabled static portal, one pass -> opportunity dicts."""
+    """Every enabled static portal, one pass -> opportunity dicts. Per-portal outcomes go to LAST_RUN."""
     global FETCHERS
     FETCHERS = _fetchers()
+    LAST_RUN.clear()
     cfg = cfg or {}
     if not cfg.get("static", {}).get("enabled", True):
         return []
     want = [w.strip().lower() for w in cfg.get("static", {}).get("portals", list(FETCHERS))]
     items = []
-    session = requests.Session()
-    session.verify = True
+    session = RecordingSession()
     enabled = [w for w in want if w in FETCHERS]
     if os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME"):
         # serverless cron must answer before the proxy times out: rotate a
@@ -2059,19 +2106,24 @@ def fetch_static_all(progress=lambda m, f: None, cfg=None):
             enabled = (enabled[start:] + enabled[:start])[:per]
     for i, name in enumerate(enabled):
         progress(f"Static portals: {name}", i / max(len(enabled), 1))
+        session.portal = name
+        t0, got, exc = time.time(), [], None
         try:
-            items += FETCHERS[name](session, cfg)
-        except Exception:
-            continue
+            got = FETCHERS[name](session, cfg) or []
+        except Exception as e:
+            exc = e
+        outcome, reason, error = classify_portal(len(got), session.events.get(name, []), exc)
+        LAST_RUN[name] = {"outcome": outcome, "reason": reason, "count": len(got), "error": error,
+                          "secs": round(time.time() - t0, 1)}
+        items += got
         time.sleep(1)
     return items
 
 
 if __name__ == "__main__":
-    s = requests.Session()
-    s.verify = False
+    s = RecordingSession()
     total = 0
-    for name, fn in FETCHERS.items():
+    for name, fn in _fetchers().items():
         items = fn(s, {})
         print(f"{name}: {len(items)} items")
         for it in items[:3]:

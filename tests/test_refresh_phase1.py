@@ -1,0 +1,133 @@
+"""refresh() under Phase 1: CAPTCHA switch (D7), step counts, per-portal static health (items 2.1-2.2), next_health."""
+import json
+
+import pytest
+import requests
+
+import fetch_static as F
+import tenders as T
+
+
+@pytest.fixture
+def fake_sources(monkeypatch, tmp_db):
+    """Every fetcher replaced; CPPP and GeP fail the test if they are called at all."""
+    cfg = {"cppp": {"enabled": True}, "stategep": {"enabled": True, "portals": [{"name": "TN GeP"}]},
+           "static": {"enabled": True, "portals": ["bhel", "nabard"]}, "gem": {"enabled": True},
+           "notify": {"desktop": False, "include_all": True, "deadlines": {"include_all": True}}}
+    monkeypatch.setattr(T, "load_config", lambda: cfg)
+    item = lambda i, src: {"id": f"{src.lower()}:{i}", "source": src, "title": f"RFP for study {i}", "status": "open"}
+    monkeypatch.setattr(T, "fetch_worldbank", lambda p, days=60: [item(1, "World Bank")])
+    monkeypatch.setattr(T, "fetch_adb", lambda p, cfg: [])
+    monkeypatch.setattr(T, "fetch_undp", lambda p, cfg: [])
+    monkeypatch.setattr(T, "fetch_gem", lambda p, cfg: [item(1, "GeM"), item(2, "GeM")])
+    monkeypatch.setattr(T, "fetch_gem_docs_public", lambda p, cfg: 3)
+    monkeypatch.setattr(T, "enrich_from_docs", lambda p, cfg: 0)
+    monkeypatch.setattr(T, "enrich_money", lambda p, cfg: 2)
+
+    def must_not_run(*a, **k):
+        raise AssertionError("a CAPTCHA portal was searched while automation is off")
+    monkeypatch.setattr(T, "fetch_cppp", must_not_run)
+    import fetch_stategep
+    monkeypatch.setattr(fetch_stategep, "fetch_stategep_all", must_not_run)
+    monkeypatch.setattr(fetch_stategep, "fetch_stategep_serverless_all", must_not_run)
+
+    def static_all(progress, cfg):
+        F.LAST_RUN.clear()
+        F.LAST_RUN["bhel"] = {"outcome": "NETWORK_FAILURE", "reason": "tls", "count": 0, "error": "SSLError: bad chain", "secs": 0.1}
+        F.LAST_RUN["nabard"] = {"outcome": "SUCCESS_WITH_RESULTS", "reason": "", "count": 1, "error": "", "secs": 0.1}
+        return [item(1, "NABARD")]
+    monkeypatch.setattr(F, "fetch_static_all", static_all)
+    return cfg
+
+
+def _last_refresh():
+    con = T.db()
+    lr = json.loads(con.execute("SELECT v FROM meta WHERE k='last_refresh'").fetchone()[0])
+    health = {r["name"]: dict(r) for r in con.execute("SELECT * FROM source_health")}
+    con.close()
+    return lr, health
+
+
+def test_refresh_gates_captcha_portals_and_records_health(fake_sources):
+    summary, errors = T.refresh()
+    lr, health = _last_refresh()
+    src = {s["name"]: s for s in lr["sources"]}
+    for name in ("CPPP", "State portals (GeP)"):
+        assert src[name]["ok"] is False and src[name]["outcome"] == "CAPTCHA_UNAVAILABLE"
+        assert "decision D7" in src[name]["error"]
+        assert health[name]["outcome"] == "CAPTCHA_UNAVAILABLE" and health[name]["error"].startswith("[not_authorised]")
+    assert src["GeM documents"]["count"] == 3 and src["Money fields"]["count"] == 2  # int counts, not 0
+    assert "GeM documents (login)" in src and src["GeM documents (login)"]["enabled"] is False
+    assert health["Static: bhel"]["outcome"] == "NETWORK_FAILURE" and health["Static: bhel"]["error"].startswith("[tls]")
+    assert health["Static: nabard"]["outcome"] == "SUCCESS_WITH_RESULTS"
+    assert any(e.startswith("Static portals: 1 of 2 failed: bhel (tls)") for e in errors)
+    assert summary["new"] == 4
+
+
+def test_last_success_survives_an_empty_run(fake_sources, monkeypatch):
+    T.refresh()
+    _, first = _last_refresh()
+    monkeypatch.setattr(T, "fetch_gem", lambda p, cfg: [])
+    T.refresh()
+    _, second = _last_refresh()
+    assert second["GeM"]["outcome"] == "SUCCESS_EMPTY"
+    assert second["GeM"]["last_successful"] == first["GeM"]["last_successful"] > 0
+    assert second["GeM"]["consecutive_zero_results"] == 1 and second["GeM"]["consecutive_failures"] == 0
+
+
+def test_captcha_automation_switch_values():
+    assert not T.captcha_automation({}) and not T.captcha_automation({"captcha": {"automation": "off"}})
+    assert T.captcha_automation({"captcha": {"automation": "on"}}) and T.captcha_automation({"captcha": {"automation": True}})
+
+
+@pytest.mark.parametrize("prev,outcome,new,expect", [
+    ({}, "SUCCESS_WITH_RESULTS", 2, {"consecutive_failures": 0, "consecutive_zero_results": 0}),
+    ({"consecutive_failures": 3, "consecutive_zero_results": 4}, "SUCCESS_EMPTY", 0,
+     {"consecutive_failures": 0, "consecutive_zero_results": 5}),
+    ({"consecutive_failures": 1, "consecutive_zero_results": 2, "last_successful": 50.0}, "TIMEOUT", 0,
+     {"consecutive_failures": 2, "consecutive_zero_results": 2, "last_successful": 50.0}),
+])
+def test_next_health_transitions(prev, outcome, new, expect):
+    h = T.next_health(prev, outcome, new=new, now=100.0)
+    for k, v in expect.items():
+        assert h[k] == v, (k, h[k])
+    assert (h["last_new_tender"] == 100.0) is (new > 0)
+
+
+# ------------------------------------------------------------------ the recording session itself
+def test_static_portal_outcomes_are_classified(monkeypatch):
+    responses = {
+        "https://tls.example/": requests.exceptions.SSLError("certificate verify failed"),
+        "https://blocked.example/": 403,
+        "https://empty.example/": 200,
+        "https://ok.example/": 200,
+        "https://down.example/": requests.exceptions.ConnectionError("refused"),
+    }
+
+    def fake_request(self, method, url, *a, **k):
+        v = responses[url]
+        if isinstance(v, Exception):
+            raise v
+        r = requests.models.Response()
+        r.status_code, r._content, r.url, r._content_consumed = v, b"<html></html>", url, True
+        return r
+
+    def fetcher(url, n):
+        def run(session, cfg):
+            try:
+                session.get(url)
+            except Exception:
+                return []  # like the real fetchers: errors are swallowed
+            return [{"id": f"x:{i}"} for i in range(n)]
+        return run
+    monkeypatch.setattr(requests.sessions.Session, "request", fake_request)
+    monkeypatch.setattr(F, "_fetchers", lambda: {"tls": fetcher("https://tls.example/", 1), "blocked": fetcher("https://blocked.example/", 0),
+                                                 "empty": fetcher("https://empty.example/", 0), "ok": fetcher("https://ok.example/", 2),
+                                                 "down": fetcher("https://down.example/", 0)})
+    monkeypatch.setattr(F.time, "sleep", lambda s: None)
+    items = F.fetch_static_all(cfg={"static": {"portals": ["tls", "blocked", "empty", "ok", "down"]}})
+    out = {k: (v["outcome"], v["reason"]) for k, v in F.LAST_RUN.items()}
+    assert out == {"tls": ("NETWORK_FAILURE", "tls"), "blocked": ("ACCESS_RESTRICTED", "http_403"),
+                   "empty": ("SUCCESS_EMPTY", ""), "ok": ("SUCCESS_WITH_RESULTS", ""),
+                   "down": ("NETWORK_FAILURE", "connection")}
+    assert len(items) == 2

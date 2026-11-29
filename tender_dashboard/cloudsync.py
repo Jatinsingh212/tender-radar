@@ -5,8 +5,16 @@ Serverless instances start with an empty /tmp. On a cold start the database is d
 markers, deadline-reminder state and push-notification subscriptions therefore persist.
 
 Only active when BLOB_READ_WRITE_TOKEN is set (Vercel adds it when a Blob store is connected to the project).
-Single-user app: the last write wins, and instances re-check the stored copy at most every 30 seconds.
+Single-user app: the last write wins, and instances re-check the stored copy before every change.
+
+Safety (plan Phase 1, decision D6):
+* A download is accepted only when it is a valid SQLite file (header plus PRAGMA quick_check).
+* backup_daily() writes one gzip snapshot per day to backups/daily-YYYY-MM-DD.db.gz in the same private store,
+  taken from the freshly downloaded copy before the first change of the day. Existing backups are never
+  overwritten, and none are deleted automatically.
+* The app (app.py) refuses to upload a copy that came from seed.db after a failed download (see tenders.DB_ORIGIN).
 """
+import gzip
 import os
 import sqlite3
 import tempfile
@@ -18,26 +26,50 @@ import requests
 API = os.environ.get("VERCEL_BLOB_API_URL", "https://vercel.com/api/blob")
 API_VERSION = "12"
 PATHNAME = "tender-radar/tenders.db"
+BACKUP_PREFIX = "tender-radar/backups/daily-"
 TOKEN = os.environ.get("BLOB_READ_WRITE_TOKEN", "")
 STORE_ID = TOKEN.split("_")[3] if TOKEN.count("_") >= 4 else ""
 ENABLED = bool(TOKEN and STORE_ID)
 _lock = threading.Lock()
-_state = {"etag": None, "checked": 0.0}
+_state = {"etag": None, "checked": 0.0, "backup_day": ""}
 
 
-def _blob_url():
-    return f"https://{STORE_ID}.private.blob.vercel-storage.com/{PATHNAME}"
+def _blob_url(pathname=PATHNAME):
+    return f"https://{STORE_ID}.private.blob.vercel-storage.com/{pathname}"
+
+
+def _auth():
+    return {"authorization": f"Bearer {TOKEN}"}
+
+
+def valid_sqlite(path):
+    """True when the file is a SQLite database that passes quick_check."""
+    try:
+        with open(path, "rb") as f:
+            if f.read(16) != b"SQLite format 3\x00":
+                return False
+        con = sqlite3.connect(f"file:{path}?mode=ro&immutable=1", uri=True)
+        try:
+            return con.execute("PRAGMA quick_check").fetchone()[0] == "ok"
+        finally:
+            con.close()
+    except Exception:
+        return False
 
 
 def download(dest):
-    """Fetch the stored database into dest. Returns True if a stored copy exists."""
-    r = requests.get(_blob_url(), params={"cache": "0"}, headers={"authorization": f"Bearer {TOKEN}"}, timeout=30)
+    """Fetch the stored database into dest. Returns True if a stored copy exists (and was valid), False on 404.
+    Raises on any other failure, including a copy that is not a valid SQLite database."""
+    r = requests.get(_blob_url(), params={"cache": "0"}, headers=_auth(), timeout=30)
     if r.status_code == 404:
         return False
     r.raise_for_status()
     tmp = dest + ".download"
     with open(tmp, "wb") as f:
         f.write(r.content)
+    if not valid_sqlite(tmp):
+        os.remove(tmp)
+        raise ValueError("the stored database is not a valid SQLite file")
     for suffix in ("-wal", "-shm"):
         try:
             os.remove(dest + suffix)
@@ -49,42 +81,88 @@ def download(dest):
 
 
 def stored_etag():
-    r = requests.head(_blob_url(), params={"cache": "0"}, headers={"authorization": f"Bearer {TOKEN}"}, timeout=15)
-    return r.headers.get("etag") if r.ok else None
+    """ETag of the stored copy, or None when there is none. Raises when the store cannot be reached."""
+    r = requests.head(_blob_url(), params={"cache": "0"}, headers=_auth(), timeout=15)
+    if r.status_code == 404:
+        return None
+    r.raise_for_status()
+    return r.headers.get("etag")
 
 
-def upload(db_path):
-    """Upload a consistent snapshot of the database (SQLite backup API, so pending WAL pages are included)."""
+def _snapshot(db_path):
+    """Consistent bytes of the database (SQLite backup API, so pending WAL pages are included)."""
+    fd, snap = tempfile.mkstemp(suffix=".db", dir=os.path.dirname(db_path) or None)
+    os.close(fd)
+    try:
+        src, dst = sqlite3.connect(db_path, timeout=15), sqlite3.connect(snap)
+        src.backup(dst)
+        src.close()
+        dst.execute("PRAGMA journal_mode=DELETE")
+        dst.close()
+        with open(snap, "rb") as f:
+            return f.read()
+    finally:
+        os.remove(snap)
+
+
+def _put(pathname, data, content_type, overwrite):
+    r = requests.put(f"{API}/", params={"pathname": pathname}, data=data, timeout=60, headers={
+        **_auth(), "x-api-version": API_VERSION, "x-vercel-blob-store-id": STORE_ID,
+        "x-vercel-blob-access": "private", "x-add-random-suffix": "0", "x-allow-overwrite": "1" if overwrite else "0",
+        "x-content-type": content_type, "x-content-length": str(len(data))})
+    r.raise_for_status()
+    return r
+
+
+def upload(db_path, overwrite=True):
+    """Upload a consistent snapshot of the database. overwrite=False is create-only: it fails if a stored copy
+    exists, so a copy that did not come from the store can never replace it (GAP3-10)."""
     with _lock:
-        fd, snap = tempfile.mkstemp(suffix=".db", dir=os.path.dirname(db_path) or None)
-        os.close(fd)
+        r = _put(PATHNAME, _snapshot(db_path), "application/vnd.sqlite3", overwrite=overwrite)
         try:
-            src, dst = sqlite3.connect(db_path, timeout=15), sqlite3.connect(snap)
-            src.backup(dst)
-            src.close()
-            dst.execute("PRAGMA journal_mode=DELETE")
-            dst.close()
-            with open(snap, "rb") as f:
-                data = f.read()
-        finally:
-            os.remove(snap)
-        r = requests.put(f"{API}/", params={"pathname": PATHNAME}, data=data, timeout=60, headers={
-            "authorization": f"Bearer {TOKEN}", "x-api-version": API_VERSION, "x-vercel-blob-store-id": STORE_ID,
-            "x-vercel-blob-access": "private", "x-add-random-suffix": "0", "x-allow-overwrite": "1",
-            "x-content-type": "application/vnd.sqlite3", "x-content-length": str(len(data))})
-        r.raise_for_status()
-        _state.update(etag=r.json().get("etag") or stored_etag(), checked=time.time())
+            etag = r.json().get("etag")
+        except ValueError:
+            etag = None
+        if not etag:
+            try:  # the upload succeeded; a failed ETag lookup only means the next check re-downloads once
+                etag = stored_etag()
+            except Exception:
+                etag = None
+        _state.update(etag=etag, checked=time.time())
 
 
 def ensure_fresh(db_path, max_age=30):
-    """Re-download if another instance saved a newer copy (checked at most every max_age seconds)."""
+    """Re-download if another instance saved a newer copy (checked at most every max_age seconds).
+    Returns "skipped", "fresh", "downloaded" or "error" (the store could not be checked; the local copy is kept)."""
     if not ENABLED or time.time() - _state["checked"] < max_age:
-        return
+        return "skipped"
     with _lock:
         _state["checked"] = time.time()
         try:
             et = stored_etag()
             if et and et != _state["etag"]:
-                download(db_path)
-        except requests.RequestException:
-            pass  # keep working on the local copy
+                return "downloaded" if download(db_path) else "fresh"
+            return "fresh"
+        except (requests.RequestException, ValueError, OSError):
+            return "error"
+
+
+def backup_daily(db_path, day=None):
+    """Write today's snapshot (gzip) to backups/daily-<UTC date>.db.gz unless it already exists.
+    Returns "done", "exists", "skipped" (already handled today on this instance) or "error". Never raises."""
+    day = day or time.strftime("%Y-%m-%d", time.gmtime())
+    if not ENABLED or _state["backup_day"] == day:
+        return "skipped"
+    pathname = f"{BACKUP_PREFIX}{day}.db.gz"
+    try:
+        head = requests.head(_blob_url(pathname), headers=_auth(), timeout=15)
+        if head.status_code == 200:
+            _state["backup_day"] = day
+            return "exists"
+        data = gzip.compress(_snapshot(db_path), compresslevel=6)
+        _put(pathname, data, "application/gzip", overwrite=False)
+        _state["backup_day"] = day
+        return "done"
+    except Exception as e:
+        print(f"daily backup failed: {type(e).__name__}: {e}")
+        return "error"

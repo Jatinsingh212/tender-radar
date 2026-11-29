@@ -14,3 +14,20 @@ api/
 
 # Cloudflare Pages proxy (deployed separately with wrangler)
 cloudflare/
+
+# never deployed (plan Phase 1, SEC-9/TD-9/REV-3): local-only secrets and tokens, the Cloudflare cache, debug files
+config.local.toml
+config.example.toml
+gem_session.json
+.vercel_deploy_token
+*_token
+*.token
+*.pem
+.wrangler/
+probe_*.py
+gem_login.py
+stategep_*.html
+manual_*
+tn_*.png
+answer.txt
+README.md

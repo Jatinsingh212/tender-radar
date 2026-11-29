@@ -22,27 +22,60 @@ import urllib3
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
+SERVERLESS_DB = "/tmp/tenders.db"
+# Where the serverless working copy came from (plan Phase 1, D6; SYNC-2). app.py never uploads a "seed-after-error"
+# copy, and uploads an "absent" copy only when TENDER_BLOB_INIT=1. Values:
+#   "blob"             downloaded from the private Blob store (normal)
+#   "absent"           the store answered 404 twice: started from seed.db (first-ever start)
+#   "seed-after-error" the download failed: started from seed.db, so this copy must not overwrite the store
+DB_ORIGIN = ""
+
+
+def set_db_origin(origin):
+    """Record the working copy's origin (also in a sidecar file, so a restarted process on the same instance knows)."""
+    global DB_ORIGIN
+    DB_ORIGIN = origin
+    try:
+        with open(SERVERLESS_DB + ".origin", "w", encoding="utf-8") as f:
+            f.write(origin)
+    except OSError:
+        pass
+
+
 def get_db_path():
     """Returns writable SQLite path: TENDER_DB if set (e.g. a persistent volume), else local / serverless default."""
+    global DB_ORIGIN
     if os.environ.get("TENDER_DB"):
         return os.environ["TENDER_DB"]
     if os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME"):
-        tmp_db = "/tmp/tenders.db"
+        tmp_db = SERVERLESS_DB
         if not os.path.exists(tmp_db):
             # cold start: the saved copy from the private Blob store, else the public seed snapshot (make_seed.py)
-            restored = False
+            origin = "absent"
             try:
                 import cloudsync
-                restored = cloudsync.ENABLED and cloudsync.download(tmp_db)
+                if cloudsync.ENABLED:
+                    found = cloudsync.download(tmp_db)
+                    if not found:  # a 404 must repeat before the store counts as empty
+                        time.sleep(1)
+                        found = cloudsync.download(tmp_db)
+                    origin = "blob" if found else "absent"
             except Exception:
-                restored = False
+                origin = "seed-after-error"
             orig_db = os.path.join(HERE, "seed.db")
-            if not restored and os.path.exists(orig_db):
+            if origin != "blob" and os.path.exists(orig_db):
                 import shutil
                 try:
                     shutil.copy2(orig_db, tmp_db)
                 except Exception:
                     pass
+            set_db_origin(origin)
+        elif not DB_ORIGIN:
+            try:
+                with open(tmp_db + ".origin", encoding="utf-8") as f:
+                    DB_ORIGIN = f.read().strip() or "blob"
+            except OSError:
+                DB_ORIGIN = "blob"
         return tmp_db
     local_db = os.path.join(HERE, "tenders.db")
     seed = os.path.join(HERE, "seed.db")
@@ -177,7 +210,22 @@ AUTO_GEP = {"Tamil Nadu", "Madhya Pradesh", "Odisha", "Maharashtra", "Uttar Prad
             "Mizoram", "Nagaland", "Arunachal Pradesh"}
 
 
-def portals():
+CAPTCHA_PAUSED_NOTE = ("Automated search paused: this portal needs a CAPTCHA, and automated solving is off until it is "
+                       "authorised (decision D7). Check it by hand.")
+
+
+def portals(cfg=None):
+    """Coverage panel rows. CAPTCHA portals (CPPP and every NIC-GeP worker portal) show as manual checks while CAPTCHA
+    automation is off, so the panel never claims they are fetched automatically (GAP1-1, CPPP-4, STATEGEP-13)."""
+    rows = _portal_rows()
+    if not captcha_automation(load_config() if cfg is None else cfg):
+        for r in rows:
+            if r["access"] == "api" and (r["name"].startswith("CPPP") or "nic-gep" in r["note"].lower()):
+                r["access"], r["note"] = "manual", CAPTCHA_PAUSED_NOTE
+    return rows
+
+
+def _portal_rows():
     rows = [{"group": "Central / national", "name": n, "url": u, "access": a, "note": t} for n, u, a, t in CENTRAL]
     rows += [{"group": "Multilateral", "name": n, "url": u, "access": a, "note": t} for n, u, a, t in MULTILATERAL]
     for s, u in STATES:
@@ -353,8 +401,19 @@ def upsert(con, item, now=None):
         item["link"] = ""  # only web links (no javascript: etc.)
     try:
         _dj = json.loads(item["docs"]) if item["docs"] else {}
-        if isinstance(_dj, dict) and not _dj.get("bid") and not _dj.get("rfp"):
-            item["docs"] = ""  # no empty {"bid": "", "rfp": ""} rows
+        if not isinstance(_dj, dict):
+            item["docs"] = ""
+        else:
+            # documents may only be web links or the one bundled file (SEC-5): anything else is dropped here,
+            # because /api/doc would otherwise be asked to serve it. Valid values keep their exact stored form.
+            from docfetch import valid_doc_value
+            bid, rfp = _dj.get("bid") or "", _dj.get("rfp") or ""
+            if not (valid_doc_value(bid) and valid_doc_value(rfp)):
+                bid = bid if valid_doc_value(bid) else ""
+                rfp = rfp if valid_doc_value(rfp) else ""
+                item["docs"] = json.dumps({"bid": bid, "rfp": rfp})
+            if not bid and not rfp:
+                item["docs"] = ""  # no empty {"bid": "", "rfp": ""} rows
     except Exception:
         item["docs"] = ""
     text = " ".join(str(item[k]) for k in ("title", "scope", "authority"))
@@ -893,7 +952,7 @@ def fetch_gem_docs_public(progress=lambda m, f: None, cfg=None):
             continue
     con.close()
     progress(f"GeM docs: captured for {updated}/{len(targets)}", 1.0)
-    return []
+    return updated  # rows updated (refresh() records it as the step count)
 
 
 def _gem_first(d, key, default=""):
@@ -903,9 +962,6 @@ def _gem_first(d, key, default=""):
 
 
 def fetch_cppp(progress, cfg, solver_url="http://127.0.0.1:8000", deadline_ts=None):
-    import urllib3
-    urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-
     c = cfg.get("cppp", {})
     if not c.get("enabled", True):
         return []
@@ -1355,7 +1411,7 @@ def enrich_from_docs(progress=lambda m, f: None, cfg=None):
         time.sleep(1)
     con.close()
     progress(f"Enriched {len(done)} notices from their documents", 1.0)
-    return []
+    return len(done)  # rows updated (refresh() records it as the step count)
 
 
 def _money_fields(html):
@@ -1403,7 +1459,27 @@ def enrich_money(progress=lambda m, f: None, cfg=None):
         time.sleep(1)
     con.close()
     progress(f"Money fields filled for {done} notices", 1.0)
-    return []
+    return done  # rows updated (refresh() records it as the step count)
+
+
+def push_settings(cfg):
+    """(live_url, push_key) for the PC's pushes to production (plan 9.3, step 1). The key comes from the
+    TENDER_PUSH_KEY environment variable, else config.local.toml [push].push_key (git- and Vercel-ignored), else
+    config.toml as before. Nothing here logs or returns the key anywhere else."""
+    push_cfg = (cfg or {}).get("push", {}) or {}
+    live = (push_cfg.get("live_url") or "").strip()
+    key = os.environ.get("TENDER_PUSH_KEY", "").strip()
+    if not key:
+        local = os.path.join(HERE, "config.local.toml")
+        if os.path.exists(local):
+            try:
+                with open(local, "rb") as f:
+                    key = str((tomllib.load(f).get("push") or {}).get("push_key") or "").strip()
+            except Exception:
+                key = ""
+    if not key:
+        key = str(push_cfg.get("push_key") or "").strip()
+    return live, key
 
 
 def mirror_all(con, cfg):
@@ -1415,9 +1491,11 @@ def mirror_all(con, cfg):
     """
     if SERVERLESS:
         return {"sent": 0, "new": 0, "updated": 0, "unchanged": 0, "total": 0}
-    push_cfg = cfg.get("push", {})
-    if not (push_cfg.get("live_url") and push_cfg.get("push_key")):
+    live_url, push_key = push_settings(cfg)
+    if not live_url:
         return {"sent": 0, "new": 0, "updated": 0, "unchanged": 0, "total": 0}
+    if not push_key:
+        raise RuntimeError("no push key configured (TENDER_PUSH_KEY, config.local.toml or config.toml [push])")
     import urllib.request as _url
     cutoff = time.time() - 120 * 86400
     rows = con.execute(
@@ -1425,12 +1503,12 @@ def mirror_all(con, cfg):
         (cutoff,)).fetchall()
     items = [dict(r) for r in rows]
     totals = {"sent": 0, "new": 0, "updated": 0, "unchanged": 0, "total": 0}
-    live = push_cfg["live_url"].rstrip("/")
+    live = live_url.rstrip("/")
     for i in range(0, len(items), 200):
         req = _url.Request(
             live + "/api/push_tenders",
             data=json.dumps({"items": items[i:i + 200]}).encode(),
-            headers={"Content-Type": "application/json", "X-Push-Key": push_cfg["push_key"]})
+            headers={"Content-Type": "application/json", "X-Push-Key": push_key})
         with _url.urlopen(req, timeout=180) as r:
             res = json.load(r)
         totals["sent"] += len(items[i:i + 200])
@@ -1438,6 +1516,45 @@ def mirror_all(con, cfg):
             totals[k] += int(res.get(k) or 0)
         totals["total"] = int(res.get("total") or totals["total"])
     return totals
+
+
+# ---------------------------------------------------------------- source health (plan items 2.1 and 2.4)
+FAILURE_OUTCOMES = {"NETWORK_FAILURE", "TIMEOUT", "ACCESS_RESTRICTED", "INTEGRATION_ERROR", "PARSE_FAILURE",
+                    "CAPTCHA_UNAVAILABLE"}
+
+
+def captcha_automation(cfg):
+    """True only when config.toml [captcha] automation is explicitly on (plan decision D7). Off by default:
+    CPPP and NIC-GeP are then not searched automatically and say so in the automation table."""
+    v = str(((cfg or {}).get("captcha", {}) or {}).get("automation", "off")).strip().lower()
+    return v in ("on", "true", "yes", "1")
+
+
+def next_health(prev, outcome, reason="", count=0, new=0, error="", secs=0.0, now=None):
+    """The next source_health record, from the previous one and this run's result. A pure function.
+
+    * last_successful is the last run that returned results, and last_new_tender the last run that added a tender.
+      Both carry forward otherwise (the 11-28 version reset them to 0 after any empty run).
+    * An empty run is not a failure, and not proof of health either: it extends consecutive_zero_results.
+    * Until a reason column exists (plan Phase 2), the reason is kept at the start of the error text."""
+    now = now or time.time()
+    prev = prev or {}
+    rec = {"outcome": outcome, "count": int(count or 0), "new": int(new or 0), "secs": float(secs or 0.0),
+           "error": ((f"[{reason}] " if reason else "") + (error or ""))[:300],
+           "last_attempted": now,
+           "last_successful": prev.get("last_successful") or 0,
+           "last_new_tender": prev.get("last_new_tender") or 0,
+           "consecutive_failures": int(prev.get("consecutive_failures") or 0),
+           "consecutive_zero_results": int(prev.get("consecutive_zero_results") or 0)}
+    if outcome == "SUCCESS_WITH_RESULTS":
+        rec.update(last_successful=now, consecutive_failures=0, consecutive_zero_results=0)
+    elif outcome == "SUCCESS_EMPTY":
+        rec.update(consecutive_failures=0, consecutive_zero_results=rec["consecutive_zero_results"] + 1)
+    else:
+        rec["consecutive_failures"] += 1
+    if rec["new"] > 0:
+        rec["last_new_tender"] = now
+    return rec
 
 
 # ---------------------------------------------------------------- refresh
@@ -1450,6 +1567,9 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
     summary, errors, sources, new_ids = {"new": 0, "updated": 0, "unchanged": 0}, [], [], []
     changed_items = []  # local runs mirror new/updated rows to production (browser-gated
     # sources like UNIDO/ITC/ADB never run serverless, so without this they go stale)
+    import tls
+    tls.configure(cfg)
+    automation = captcha_automation(cfg)
     steps = [
         ("World Bank", True, lambda p: fetch_worldbank(p, days=int(cfg.get("worldbank_days", 60)))),
         ("ADB", True, lambda p: fetch_adb(p, cfg)),
@@ -1468,7 +1588,7 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
         steps.append(("State portals (GeP)", bool(cfg.get("stategep", {}).get("portals")),
                       lambda p: __import__("fetch_stategep").fetch_stategep_all(p, cfg)))
         # GeM bid documents (login-gated on GeM; needs a saved session via gem_login.py)
-        steps.append(("GeM documents", os.path.exists(os.path.join(HERE, "gem_session.json")),
+        steps.append(("GeM documents (login)", os.path.exists(os.path.join(HERE, "gem_session.json")),
                       lambda p: (__import__("fetch_gem_docs").fetch_gem_docs(p, cfg), [])[1]))
     else:
         # NIC GeP state portals, serverless edition: plain-HTTP Tapestry flow +
@@ -1480,26 +1600,34 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
     steps.append(("Document enrichment", True, lambda p: enrich_from_docs(p, cfg)))
     # Money fields: EMD/value scraped from notice pages into empty tab fields
     steps.append(("Money fields", True, lambda p: enrich_money(p, cfg)))
-    # Load prior source health
-    health = {}
+    gated = {"CPPP", "State portals (GeP)"}  # portals behind a CAPTCHA (plan decision D7)
     try:
-        for r in con.execute("SELECT * FROM source_health").fetchall():
-            health[r["name"]] = dict(r)
+        health = {r["name"]: dict(r) for r in con.execute("SELECT * FROM source_health").fetchall()}
     except Exception:
         health = {}
-    
+    health_rows = []  # (name, record) persisted below: one per step, plus one per static portal
+
     for i, (name, enabled, fn) in enumerate(steps):
-        prev = health.get(name, {})
-        rec = {"name": name, "enabled": bool(enabled), "outcome": None, "count": 0, "new": 0, "error": "", "secs": 0.0,
-               "consecutive_failures": prev.get("consecutive_failures", 0),
-               "consecutive_zero_results": prev.get("consecutive_zero_results", 0)}
+        rec = {"name": name, "enabled": bool(enabled), "ok": None, "count": 0, "new": 0, "error": "", "secs": 0.0}
         sources.append(rec)
         if not enabled:
+            continue
+        if name in gated and not automation:
+            rec.update(ok=False, outcome="CAPTCHA_UNAVAILABLE",
+                       error="Not searched: automated CAPTCHA solving is off until it is authorised (decision D7). "
+                             "Check this portal by hand.")
+            health_rows.append((name, next_health(health.get(name), "CAPTCHA_UNAVAILABLE", reason="not_authorised",
+                                                  error=rec["error"])))
             continue
         sub = lambda msg, f, i=i: progress(msg, (i + min(max(f, 0), 1)) / len(steps))
         t0 = time.time()
         try:
             items = fn(sub)
+            if isinstance(items, int):  # steps that update rows in place report how many they changed
+                count, items = items, []
+            else:
+                items = items or []
+                count = len(items)
             for it in items:
                 res = upsert(con, it)
                 summary[res] += 1
@@ -1509,54 +1637,63 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
                 if not SERVERLESS and res in ("new", "updated"):
                     changed_items.append(it)
             con.commit()
-            count = len(items)
-            rec.update(outcome="SUCCESS_WITH_RESULTS" if count > 0 else "SUCCESS_EMPTY",
-                       count=count, ok=True, error="")
-            rec["secs"] = round(time.time() - t0, 1)
-            rec["last_attempted"] = time.time()
-            if count > 0:
-                rec["last_successful"] = time.time()
-                rec["last_new_tender"] = time.time()
-                rec["consecutive_failures"] = 0
-                rec["consecutive_zero_results"] = 0
-            else:
-                rec["consecutive_zero_results"] = prev.get("consecutive_zero_results", 0) + 1
+            outcome = "SUCCESS_WITH_RESULTS" if count > 0 else "SUCCESS_EMPTY"
+            rec.update(outcome=outcome, count=count, ok=True, error="", secs=round(time.time() - t0, 1))
+            health_rows.append((name, next_health(health.get(name), outcome, count=count, new=rec["new"],
+                                                  secs=rec["secs"])))
         except Exception as e:
             err_msg = f"{type(e).__name__}: {e}"[:300]
-            rec.update(outcome="INTEGRATION_ERROR", ok=False, error=err_msg)
-            errors.append(f"{name}: {rec['error']}")
-            rec["secs"] = round(time.time() - t0, 1)
-            rec["last_attempted"] = time.time()
-            rec["consecutive_failures"] = prev.get("consecutive_failures", 0) + 1
-    
+            tls_error = tls.is_tls_error(e)
+            outcome = ("NETWORK_FAILURE" if tls_error else "TIMEOUT" if "Timeout" in type(e).__name__
+                       else "INTEGRATION_ERROR")
+            rec.update(outcome=outcome, ok=False, error=err_msg, secs=round(time.time() - t0, 1))
+            errors.append(f"{name}: {err_msg}")
+            health_rows.append((name, next_health(health.get(name), outcome, reason="tls" if tls_error else "",
+                                                  error=err_msg, secs=rec["secs"])))
+        if name == "Static portals":
+            # per-portal outcomes recorded by fetch_static_all (plan items 2.1-2.2): a failing portal is listed,
+            # never hidden inside an "OK" step
+            portal_runs = getattr(__import__("fetch_static"), "LAST_RUN", {}) or {}
+            failed = []
+            for key, run in portal_runs.items():
+                pname = f"Static: {key}"
+                health_rows.append((pname, next_health(health.get(pname), run["outcome"], reason=run.get("reason", ""),
+                                                       count=run.get("count", 0), error=run.get("error", ""),
+                                                       secs=run.get("secs", 0.0))))
+                if run["outcome"] in FAILURE_OUTCOMES:
+                    failed.append(f"{key} ({run.get('reason') or run['outcome'].lower()})")
+            if failed:
+                errors.append(f"Static portals: {len(failed)} of {len(portal_runs)} failed: {', '.join(failed)}"[:300])
+                rec["error"] = errors[-1]
+
     # Persist source health
     try:
-        for rec in sources:
+        for hname, h in health_rows:
             con.execute("""INSERT OR REPLACE INTO source_health
                 (name, outcome, count, new, error, secs, last_attempted, last_successful,
                  last_new_tender, consecutive_failures, consecutive_zero_results)
                 VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
-                (rec["name"], rec.get("outcome", ""), rec.get("count", 0), rec.get("new", 0),
-                 rec.get("error", ""), rec.get("secs", 0), rec.get("last_attempted", 0),
-                 rec.get("last_successful", 0), rec.get("last_new_tender", 0),
-                 rec.get("consecutive_failures", 0), rec.get("consecutive_zero_results", 0)))
+                (hname, h["outcome"], h["count"], h["new"], h["error"], h["secs"], h["last_attempted"],
+                 h["last_successful"], h["last_new_tender"], h["consecutive_failures"], h["consecutive_zero_results"]))
         con.commit()
     except Exception as e:
         errors.append(f"Source health persist: {type(e).__name__}: {e}"[:200])
 
 
     if not SERVERLESS and changed_items:
-        push_cfg = cfg.get("push", {})
-        if push_cfg.get("live_url") and push_cfg.get("push_key"):
+        live_url, push_key = push_settings(cfg)
+        if live_url and not push_key:
+            errors.append("Push to live skipped: no push key configured (TENDER_PUSH_KEY, config.local.toml or config.toml [push])")
+        elif live_url:
             try:
                 import urllib.request as _url
-                live = push_cfg["live_url"].rstrip("/")
+                live = live_url.rstrip("/")
                 for i in range(0, len(changed_items), 200):
                     _req = _url.Request(
                         live + "/api/push_tenders",
                         data=json.dumps({"items": changed_items[i:i + 200]}).encode(),
                         headers={"Content-Type": "application/json",
-                                 "X-Push-Key": push_cfg["push_key"]})
+                                 "X-Push-Key": push_key})
                     with _url.urlopen(_req, timeout=120) as _r:
                         json.load(_r)
             except Exception as e:

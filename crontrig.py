@@ -1,6 +1,8 @@
 import urllib.request, json
-secret = [l for l in open('tender_dashboard/.env.secrets', encoding='utf-8')
-          if l.startswith('CRON_SECRET=')][0].split('=', 1)[1].strip()
+import os
+# CRON_SECRET from the environment first, else tender_dashboard/.env.secrets as before (plan 9.3, step 1)
+secret = os.environ.get("CRON_SECRET", "").strip() or [l for l in open('tender_dashboard/.env.secrets', encoding='utf-8')
+                                                        if l.startswith('CRON_SECRET=')][0].split('=', 1)[1].strip()
 print("triggering production cron refresh...", flush=True)
 req = urllib.request.Request(
     "https://tender-radar-tau.vercel.app/api/cron",

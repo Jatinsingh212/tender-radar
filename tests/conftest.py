@@ -229,6 +229,7 @@ def fake_http(monkeypatch):
         status, body, headers = table[url]
         r = requests.models.Response()
         r.status_code, r._content, r.url = status, body, url
+        r._content_consumed = True  # iter_content() then yields from _content (no raw stream)
         r.headers.update(headers or {})
         r.request = requests.models.PreparedRequest()
         r.request.prepare(method=method, url=url)
@@ -239,10 +240,11 @@ def fake_http(monkeypatch):
 
 @pytest.fixture
 def client(tmp_db):
-    """In-process ASGI client (no server, no sockets). Server errors come back as HTTP 500 responses."""
+    """In-process ASGI client (no server, no sockets). Server errors come back as HTTP 500 responses. The host is
+    127.0.0.1 because the PC app only answers to its own names (TrustedHostMiddleware)."""
     from fastapi.testclient import TestClient
     import app as A
-    return TestClient(A.app, raise_server_exceptions=False), A
+    return TestClient(A.app, raise_server_exceptions=False, base_url="http://127.0.0.1"), A
 
 
 def read_fixture(name, folder="stategep/2026-10-05"):

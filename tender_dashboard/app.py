@@ -8,10 +8,13 @@ Automated monitoring of Indian government tenders, RFPs and EOIs:
 Scheduled refreshes with desktop / Telegram notifications.
 
 Sign-in: set TENDER_LOGIN_USER and TENDER_LOGIN_PASSWORD (environment variables, e.g. in Vercel) to require one
-sign-in per device; a signed, HttpOnly cookie keeps the device signed in for 30 days. Changing the password signs
-everyone out. Without them the dashboard is open (fine on your own PC at 127.0.0.1).
+sign-in per device. A signed, HttpOnly cookie keeps the device signed in for 45 days, renewed each day the device is
+used. Changing the password, or setting a new TENDER_SESSION_EPOCH, signs every device out. Without sign-in
+configured the dashboard is open only on your own PC; on Vercel it refuses data requests (503) unless
+TENDER_ALLOW_OPEN=1.
 On Vercel, Cron calls are authenticated with CRON_SECRET (set in Vercel; nobody types it).
 """
+import asyncio
 import base64
 import csv
 import hashlib
@@ -19,6 +22,7 @@ import hmac
 import io
 import json
 import os
+import re
 import threading
 import time
 from contextlib import closing
@@ -27,28 +31,37 @@ import ipaddress
 import urllib.parse
 
 from fastapi import Body, Depends, FastAPI, File, Header, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.concurrency import run_in_threadpool
 
 import cloudsync
+import docfetch
 import tenders as T
+import tls
 
-app = FastAPI(title="Tender Radar", description="Government tender monitoring dashboard")
+# FastAPI's interactive docs and OpenAPI schema are public by default: keep them on the PC only (SEC-13)
+_DOCS_OFF = {"docs_url": None, "redoc_url": None, "openapi_url": None} if T.SERVERLESS else {}
+app = FastAPI(title="Tender Radar", description="Government tender monitoring dashboard", **_DOCS_OFF)
 CFG = T.load_config()
 LOGIN_USER = os.environ.get("TENDER_LOGIN_USER", "").strip()
 LOGIN_PASSWORD = os.environ.get("TENDER_LOGIN_PASSWORD", "")
 SESSION_SECRET = os.environ.get("TENDER_SESSION_SECRET", "")
-SESSION_DAYS = 400  # browsers cap cookies at 400 days; the session renews itself daily, so a device stays signed in
+SESSION_EPOCH = os.environ.get("TENDER_SESSION_EPOCH", "").strip()  # set or change it to sign every device out
+SESSION_DAYS = 45  # sliding: the cookie is renewed each day the device is used, so devices in use never sign out
 COOKIE = "tr_session"
 AUTH_ON = bool(LOGIN_USER and LOGIN_PASSWORD)
+ALLOW_OPEN = os.environ.get("TENDER_ALLOW_OPEN", "") == "1"
+BLOB_INIT = os.environ.get("TENDER_BLOB_INIT", "") == "1"
 progress = {"running": False, "msg": "", "frac": 0.0, "started": None, "summary": None, "errors": []}
 lock = threading.Lock()
 login_failures = {}  # ip -> [timestamps]: slows down password guessing
 
 
 def _sign(payload):
-    # the key includes the password, so changing the password signs every device out
-    key = hashlib.sha256(f"{SESSION_SECRET}|{LOGIN_USER}|{LOGIN_PASSWORD}".encode()).digest()
+    # the key includes the password (and TENDER_SESSION_EPOCH when set), so changing either signs every device out;
+    # without an epoch the key is exactly the earlier one, so existing sessions stay valid
+    material = f"{SESSION_SECRET}|{LOGIN_USER}|{LOGIN_PASSWORD}" + (f"|{SESSION_EPOCH}" if SESSION_EPOCH else "")
+    key = hashlib.sha256(material.encode()).digest()
     return hmac.new(key, payload.encode(), hashlib.sha256).hexdigest()
 
 
@@ -88,11 +101,15 @@ def require_token(request: Request, response: Response):
     """When sign-in is configured, every data endpoint (reads and changes) needs a signed-in session cookie.
     Sessions renew themselves (at most once a day), so a phone that keeps using the app never signs out."""
     if not AUTH_ON:
+        if T.SERVERLESS and not ALLOW_OPEN:  # fail closed: a missing login variable must not expose the data (SEC-7)
+            raise HTTPException(503, "sign-in is not configured on this server")
         return
     exp = session_expiry(request.cookies.get(COOKIE, ""))
     if not exp:
         raise HTTPException(401, "sign-in required")
-    if exp - time.time() < (SESSION_DAYS - 1) * 86400:
+    left = exp - time.time()
+    # renew daily; also re-issue cookies from the old 400-day setting at the current lifetime (no sign-out)
+    if left < (SESSION_DAYS - 1) * 86400 or left > SESSION_DAYS * 86400:
         _set_session(request, response)
 
 
@@ -106,8 +123,13 @@ def me(request: Request):
 def login(request: Request, response: Response, username: str = Body(""), password: str = Body("")):
     if not AUTH_ON:
         return {"ok": True, "user": ""}
-    ip = request.headers.get("x-forwarded-for", request.client.host if request.client else "?").split(",")[0].strip()
+    # per client: through Cloudflare every visitor shares the worker's address, so prefer the visitor's own IP
+    ip = (request.headers.get("cf-connecting-ip") or
+          request.headers.get("x-forwarded-for", request.client.host if request.client else "?").split(",")[0]).strip()
     now = time.time()
+    if len(login_failures) > 1000:  # bounded memory: forget clients with no recent failures
+        for k in [k for k, v in login_failures.items() if not v or now - v[-1] > 900]:
+            login_failures.pop(k, None)
     recent = [t for t in login_failures.get(ip, []) if now - t < 900]
     if len(recent) >= 10:
         raise HTTPException(429, "too many attempts - try again in 15 minutes")
@@ -115,7 +137,10 @@ def login(request: Request, response: Response, username: str = Body(""), passwo
     pass_ok = hmac.compare_digest(password.encode(), LOGIN_PASSWORD.encode())
     if not (user_ok and pass_ok):
         login_failures[ip] = recent + [now]
-        time.sleep(0.6)
+        # every failure is slow; many failures across all clients (e.g. a forged CF-Connecting-IP per try) slow
+        # failures further. Successful sign-ins are never delayed, so this cannot lock the manager out.
+        failures_15m = sum(1 for v in login_failures.values() for t in v if now - t < 900)
+        time.sleep(0.6 if failures_15m <= 100 else 2.0)
         raise HTTPException(401, "wrong username or password")
     login_failures.pop(ip, None)
     _set_session(request, response)
@@ -133,26 +158,116 @@ SYNC = T.SERVERLESS and cloudsync.ENABLED
 NO_SAVE = {"/api/login", "/api/logout"}
 
 
+def _trusted(request):
+    """True for callers allowed to make this instance talk to the Blob store: a signed-in session (or sign-in off),
+    the cron secret, or the push key. Anyone else is answered from the instance's current copy (SEC-6)."""
+    if not AUTH_ON:
+        return True
+    path = request.url.path
+    secret = os.environ.get("CRON_SECRET", "")
+    if path in ("/api/cron", "/api/push/test") and secret and hmac.compare_digest(
+            request.headers.get("authorization", "").encode(), f"Bearer {secret}".encode()):
+        return True
+    key = os.environ.get("TENDER_PUSH_KEY", "")
+    if path == "/api/push_tenders" and key and hmac.compare_digest(request.headers.get("x-push-key", "").encode(), key.encode()):
+        return True
+    return valid_session(request.cookies.get(COOKIE, ""))
+
+
+def _save_blocked():
+    """Why this instance must not upload its copy, or "" (plan D6: never overwrite the store with seed.db)."""
+    if T.DB_ORIGIN == "seed-after-error":
+        return "the saved database could not be loaded on this server"
+    if T.DB_ORIGIN == "absent" and not BLOB_INIT:
+        return "no saved database was found (set TENDER_BLOB_INIT=1 only for a brand-new store)"
+    return ""
+
+
 @app.middleware("http")
 async def cloud_sync(request, call_next):
-    """Before an API call: pick up changes saved by another instance. After a change: save the database."""
+    """Before an API call: pick up changes saved by another instance. After a change: save the database.
+
+    Safety (plan Phase 1, D6): a copy restored from seed.db after a failed download is never uploaded; the first
+    change of the day writes a gzip backup of the freshly downloaded copy; and a failed save is reported to the
+    caller (503 / 502) instead of being swallowed."""
     path = request.url.path
     if not (SYNC and path.startswith("/api/")):
         return await call_next(request)
     T.get_db_path()  # cold start restores the saved copy
+    if not _trusted(request):
+        return await call_next(request)  # no Blob traffic for unauthenticated callers
     changed = request.method in ("POST", "DELETE") or path == "/api/cron"
+    saving = changed and path not in NO_SAVE
     # a change always starts from the newest saved copy, so two instances can't overwrite each other's work
-    await run_in_threadpool(cloudsync.ensure_fresh, T.get_db_path(), 0 if changed else 30)
-    response = await call_next(request)
-    if changed and path not in NO_SAVE and response.status_code < 400:
+    status = await run_in_threadpool(cloudsync.ensure_fresh, T.get_db_path(), 0 if changed else 30)
+    if status == "downloaded":
+        T.set_db_origin("blob")
+    if saving and T.DB_ORIGIN != "blob":
+        # a copy that did not come from the store: try a direct download on every change (GAP3-10)
         try:
-            await run_in_threadpool(cloudsync.upload, T.get_db_path())
+            found = await run_in_threadpool(cloudsync.download, T.get_db_path())
+            T.set_db_origin("blob" if found else "absent")
         except Exception as e:
-            print(f"cloud save failed: {type(e).__name__}: {e}")
+            print(f"cloud reload failed ({T.DB_ORIGIN}): {type(e).__name__}: {e}")
+    if saving:
+        blocked = _save_blocked()
+        if blocked:
+            print(f"cloud save refused before {path}: {blocked} (origin={T.DB_ORIGIN}, check={status})")
+            return JSONResponse({"detail": f"Not saved: {blocked}. Try again in a minute."}, status_code=503)
+        if T.DB_ORIGIN == "blob":
+            await run_in_threadpool(cloudsync.backup_daily, T.get_db_path())
+    response = await call_next(request)
+    if saving and response.status_code < 400:
+        create_only = T.DB_ORIGIN != "blob"  # a first-ever copy may create the store, never replace it
+        for attempt in (1, 2):
+            try:
+                await run_in_threadpool(cloudsync.upload, T.get_db_path(), not create_only)
+                if create_only:
+                    T.set_db_origin("blob")
+                break
+            except Exception as e:
+                print(f"cloud save failed (attempt {attempt}): {type(e).__name__}: {e}")
+                if attempt == 2:
+                    code = 502 if path in ("/api/cron", "/api/push_tenders") else 503
+                    return JSONResponse({"detail": "The change could not be saved to cloud storage. Try again in a minute."},
+                                        status_code=code)
+                await asyncio.sleep(0.5)
     return response
 
 
+SECURITY_HEADERS = {"X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin"}
+
+
+@app.middleware("http")
+async def security_headers(request, call_next):
+    """nosniff and Referrer-Policy everywhere; on the API also no-store and frame-ancestors 'none' (SEC-14).
+    The page's own CSP waits for Phase 12 (the single-file page needs script hashes)."""
+    response = await call_next(request)
+    for k, v in SECURITY_HEADERS.items():
+        response.headers.setdefault(k, v)
+    if request.url.path.startswith("/api/"):
+        response.headers.setdefault("Cache-Control", "private, no-store")
+        response.headers.setdefault("Content-Security-Policy", "frame-ancestors 'none'")
+    return response
+
+
+if not T.SERVERLESS:
+    # The PC app answers only to its own names, so a web page cannot reach it through DNS rebinding (SEC-11).
+    from starlette.middleware.trustedhost import TrustedHostMiddleware
+    _hosts = {"127.0.0.1", "localhost", "[::1]"} | {h.strip() for h in os.environ.get("TENDER_ALLOWED_HOSTS", "").split(",") if h.strip()}
+    _bind = os.environ.get("TENDER_HOST", "127.0.0.1")
+    if _bind not in ("0.0.0.0", "::", ""):
+        _hosts.add(_bind)
+        app.add_middleware(TrustedHostMiddleware, allowed_hosts=sorted(_hosts))
+    elif os.environ.get("TENDER_ALLOWED_HOSTS"):
+        app.add_middleware(TrustedHostMiddleware, allowed_hosts=sorted(_hosts))
+
+
 # ---- phone / browser push notifications (Web Push) ----
+PUSH_SERVICE_HOSTS = ("fcm.googleapis.com", "android.googleapis.com", "updates.push.services.mozilla.com",
+                      "push.services.mozilla.com", "notify.windows.com", "push.apple.com")
+
+
 @app.get("/api/push/key", dependencies=[Depends(require_token)])
 def push_key():
     if not (T.VAPID_PUBLIC and T.VAPID_PRIVATE):
@@ -163,8 +278,10 @@ def push_key():
 @app.post("/api/push/subscribe", dependencies=[Depends(require_token)])
 def push_subscribe(request: Request, subscription: dict = Body(...)):
     endpoint = str(subscription.get("endpoint") or "")
-    if not endpoint.startswith("https://") or not (subscription.get("keys") or {}).get("p256dh"):
-        raise HTTPException(400, "invalid subscription")
+    host = (urllib.parse.urlsplit(endpoint).hostname or "").lower() if endpoint.startswith("https://") else ""
+    if not any(host == d or host.endswith("." + d) for d in PUSH_SERVICE_HOSTS) or \
+            not (subscription.get("keys") or {}).get("p256dh"):
+        raise HTTPException(400, "invalid subscription")  # only real browser push services (SEC-15)
     ua = request.headers.get("user-agent", "")
     device = "iPhone/iPad" if "iPhone" in ua or "iPad" in ua else "Android" if "Android" in ua else \
         "Mac" if "Macintosh" in ua else "Windows" if "Windows" in ua else "Browser"
@@ -286,62 +403,6 @@ def read_bytes(p):
         return f.read()
 
 
-# document download security
-ALLOWED_DOC_HOSTS = {
-    "eprocure.gov.in",
-    "bidplus.gem.gov.in",
-    "gem.gov.in",
-    "search.worldbank.org",
-    "projects.worldbank.org",
-    "procurement-notices.undp.org",
-    "www.adb.org",
-    "www.undp.org",
-}
-MAX_DOC_BYTES = 50 * 1024 * 1024
-BLOCKED_IP_RANGES = [
-    ipaddress.ip_network("127.0.0.0/8"),
-    ipaddress.ip_network("10.0.0.0/8"),
-    ipaddress.ip_network("172.16.0.0/12"),
-    ipaddress.ip_network("192.168.0.0/16"),
-    ipaddress.ip_network("169.254.0.0/16"),
-    ipaddress.ip_network("::1/128"),
-    ipaddress.ip_network("fc00::/7"),
-    ipaddress.ip_network("fe80::/10"),
-]
-import socket
-def is_blocked_host(host):
-    try:
-        infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
-        for info in infos:
-            addr = info[4][0]
-            try:
-                ip = ipaddress.ip_address(addr)
-                if ip.is_private or ip.is_loopback or ip.is_link_local:
-                    return True
-                for blocked in BLOCKED_IP_RANGES:
-                    if ip in blocked:
-                        return True
-            except ValueError:
-                continue
-    except Exception:
-        return True
-    return False
-def validate_doc_url(url):
-    if not url:
-        return False, "empty url"
-    try:
-        parsed = urllib.parse.urlparse(url)
-    except Exception:
-        return False, "unparseable url"
-    if parsed.scheme != "https":
-        return False, "only https URLs are allowed"
-    host = parsed.hostname or ""
-    if host not in ALLOWED_DOC_HOSTS:
-        return False, "host not in allowlist: " + host
-    if is_blocked_host(host):
-        return False, "blocked host: " + host
-    return True, ""
-
 @app.get("/", response_class=HTMLResponse)
 def index():
     return Response(read_bytes(find_static("dashboard.html")), media_type="text/html; charset=utf-8",
@@ -399,13 +460,15 @@ def get_nic_pdf(download: bool = False):
 
 
 @app.get("/api/cron")
-def vercel_cron(authorization: str = Header(default="")):
+def vercel_cron(request: Request, authorization: str = Header(default="")):
     """Vercel Cron entry point. Vercel sends 'Authorization: Bearer <CRON_SECRET>' when CRON_SECRET is set."""
     secret = os.environ.get("CRON_SECRET", "")
     if T.SERVERLESS and not secret:
         raise HTTPException(503, "set CRON_SECRET in the Vercel project to enable scheduled refreshes")
-    if secret and not hmac.compare_digest(authorization, f"Bearer {secret}"):
+    if secret and not hmac.compare_digest(authorization.encode(), f"Bearer {secret}".encode()):
         raise HTTPException(401, "unauthorized")
+    if not T.SERVERLESS and request.headers.get("sec-fetch-site", "") == "cross-site":
+        raise HTTPException(403, "refresh can't be started from another website")  # local app, no secret (SEC-11)
     started = run_refresh(notify=True, wait=T.SERVERLESS)  # serverless: finish before responding
     sources = None
     try:
@@ -439,7 +502,7 @@ def data():
         schedules = [dict(r) for r in con.execute("SELECT * FROM schedule ORDER BY id")]
         notifications = [dict(r) for r in con.execute("SELECT * FROM notify_log ORDER BY at DESC LIMIT 30")]
         push_devices = [dict(r) for r in con.execute("SELECT endpoint, device, created FROM push_sub ORDER BY created")]
-    ports = T.portals()
+    ports = T.portals(CFG)
     for p in ports:
         p["checked_at"] = checks.get(p["name"])
         p["count"] = sum(1 for o in opps if p.get("region") and o["location"] == p["region"] and o["status"] == "open")
@@ -516,78 +579,45 @@ def save_notes(id: str = Body(...), notes: str = Body("")):
 
 @app.get("/api/doc")
 def download_doc(request: Request, response: Response, id: str, which: str):
-    """Stream a tender's Bid Document / RFP through this server.
+    """A tender's Bid Document / RFP, fetched from the portal through this server (plan Phase 1 item 1).
 
-    The document URL was captured server-side during the refresh (opp.docs JSON);
-    the phone/desktop just opens this endpoint - no portal visit, no CAPTCHA.
-    """
+    The URL was captured server-side during the refresh (opp.docs JSON). docfetch checks it against the host
+    allowlist, refuses non-public addresses on every redirect hop, and accepts only a real document in the reply."""
     which = which.lower()
     if which not in ("bid", "rfp"):
         raise HTTPException(400, "which must be 'bid' or 'rfp'")
-    if id == "nic:2025" or id.startswith("nic"):
+    if id == "nic:2025":  # the public NIC 2025 showcase PDF, bundled with the app
         p = find_static("NIC_2025_Final.pdf")
         if os.path.exists(p):
             return FileResponse(p, media_type="application/pdf", filename="NIC_2025_Final.pdf")
     require_token(request, response)
     with closing(T.db()) as con:
-        row = con.execute("SELECT docs, reference, title FROM opp WHERE id=?", (id,)).fetchone()
+        row = con.execute("SELECT docs, reference, title, link FROM opp WHERE id=?", (id,)).fetchone()
     if not row or not row["docs"]:
         raise HTTPException(404, "no documents recorded for this opportunity")
-    url = (json.loads(row["docs"]) or {}).get(which, "")
+    try:
+        url = (json.loads(row["docs"]) or {}).get(which, "")
+    except ValueError:
+        url = ""
     if not url:
         raise HTTPException(404, f"no {'RFP' if which == 'rfp' else 'bid document'} recorded for this opportunity")
-    # Relative URL: serve a local static file safely (no path traversal)
-    if not (url.startswith("http://") or url.startswith("https://")):
-        # Resolve relative to app dir only, block traversal
-        candidate = os.path.normpath(os.path.join(T.HERE, url.lstrip("/")))
-        if not candidate.startswith(os.path.abspath(T.HERE) + os.sep) and candidate != os.path.abspath(T.HERE):
-            raise HTTPException(403, "relative document path outside app directory")
-        if os.path.exists(candidate) and os.path.isfile(candidate):
-            return FileResponse(candidate, media_type="application/pdf", filename=os.path.basename(candidate))
-        raise HTTPException(404, "local document file not found")
-    # Absolute URL: validate scheme, host allowlist, and blocked IP ranges
-    ok, reason = validate_doc_url(url)
-    if not ok:
-        raise HTTPException(403, "document URL not allowed: " + reason)
-    import requests
+    if not re.match(r"(?i)^https?://", url):
+        # relative values: only the one bundled file may be served, never other files in the app folder (SEC-5)
+        name = url.strip().lstrip("/")
+        if name in docfetch.LOCAL_FILES and os.path.exists(find_static(name)):
+            return FileResponse(find_static(name), media_type="application/pdf", filename=name)
+        raise HTTPException(404, "no document file recorded for this opportunity")
     try:
-        r = requests.get(url, headers={"User-Agent": "tender-dashboard/1.0 (document download)"},
-                         timeout=60, verify=True, stream=True, allow_redirects=True)
-        # Validate redirect targets too
-        for resp in r.history:
-            ok2, reason2 = validate_doc_url(resp.url)
-            if not ok2:
-                r.close()
-                raise HTTPException(403, "redirect to disallowed URL: " + reason2)
-        # Enforce max download size
-        content_length = r.headers.get("Content-Length")
-        if content_length is not None:
-            try:
-                if int(content_length) > MAX_DOC_BYTES:
-                    r.close()
-                    raise HTTPException(413, "document too large")
-            except ValueError:
-                pass
-        chunks = []
-        total = 0
-        for chunk in r.iter_content(chunk_size=8192):
-            total += len(chunk)
-            if total > MAX_DOC_BYTES:
-                r.close()
-                raise HTTPException(413, "document too large")
-            chunks.append(chunk)
-        r.close()
-        body = b"".join(chunks)
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(502, "could not fetch the document from the portal: " + str(e))
-    ext = os.path.splitext(urllib.parse.urlparse(url).path)[1].lower() or ".pdf"
-    base = "".join(c for c in f"{row['reference'] or 'tender'}_{which}" if c.isalnum() or c in "._-")[:70]
-    fname = base + (ext if ext else ".pdf")
-    return Response(body, media_type=r.headers.get("Content-Type") or "application/pdf",
-                    headers={"Content-Disposition": f'attachment; filename="{fname}"'})
-
+        result = docfetch.fetch(url, CFG, serverless=T.SERVERLESS, verify=tls.verify_for)
+    except docfetch.DocError as e:
+        print(f"/api/doc {id} {which}: {e.detail}")
+        hint = f" Open the notice page instead: {row['link']}" if row["link"] else ""
+        raise HTTPException(e.status, f"{e.detail}.{hint}")
+    if result[0] == "redirect":  # too large to pass through the serverless function: let the browser fetch it
+        return RedirectResponse(result[1], status_code=302)
+    _, body, ext, mime, _final = result
+    name = docfetch.filename(row["reference"], row["title"], which, ext)
+    return Response(body, media_type=mime, headers={"Content-Disposition": docfetch.content_disposition(name)})
 
 
 @app.post("/api/push_tenders")
@@ -598,22 +628,40 @@ def push_tenders(request: Request, body: dict = Body(...)):
     NOT tied to the sign-in session so a headless worker can push on a schedule.
     """
     key = os.environ.get("TENDER_PUSH_KEY", "")
-    if not key or request.headers.get("x-push-key") != key:
+    given = request.headers.get("x-push-key", "")
+    if not key or not hmac.compare_digest(given.encode(), key.encode()):  # constant-time (SEC-8)
         raise HTTPException(401, "invalid push key")
     items = body.get("items") or []
     if not isinstance(items, list) or not items:
         raise HTTPException(400, "items[] required")
     results = {"new": 0, "updated": 0, "unchanged": 0}
+    dropped_status = 0
     with closing(T.db()) as con:
         for it in items[:500]:
+            if not isinstance(it, dict):
+                continue
             it = {k: (str(v)[:4000] if v is not None else "") for k, v in it.items() if k in T.FIELDS or k == "id"}
             if not it.get("id"):
                 continue
-            res = T.upsert(con, it)
+            if it.get("status") and it["status"] not in PUSH_STATUSES:
+                it.pop("status")  # unknown statuses never overwrite a row's status
+                dropped_status += 1
+            res = T.upsert(con, it)  # upsert also validates links and documents
             results[res] += 1
-        con.commit()
         results["total"] = con.execute("SELECT COUNT(*) FROM opp").fetchone()[0]
+        row = con.execute("SELECT v FROM meta WHERE k='push_audit'").fetchone()
+        try:
+            audit = json.loads(row["v"]) if row else []
+        except ValueError:
+            audit = []
+        audit = (audit + [{"at": time.time(), "items": min(len(items), 500), "dropped_status": dropped_status,
+                           **{k: results[k] for k in ("new", "updated", "unchanged")}}])[-50:]
+        con.execute("INSERT OR REPLACE INTO meta VALUES ('push_audit', ?)", (json.dumps(audit),))
+        con.commit()
     return results
+
+
+PUSH_STATUSES = {"open", "closed", "awarded", "cancelled"}
 
 
 @app.post("/api/portal_check", dependencies=[Depends(require_token)])
@@ -759,13 +807,35 @@ def export_rows(min_rel, status="", starred=False):
     return out
 
 
+FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _csv_cell(v):
+    """CSV value that spreadsheets will not run as a formula (SEC-16): a leading = + @ tab or CR, or a '-' that does
+    not start a number, gets a leading apostrophe."""
+    s = "" if v is None else str(v)
+    if s and (s[0] in "=+@\t\r" or (s[0] == "-" and len(s) > 1 and not (s[1].isdigit() or s[1] == "."))):
+        return "'" + s
+    return s
+
+
+def _xlsx_value(v):
+    """Excel cell value without the control characters openpyxl rejects (SYNC-8: one \\x10 broke the default export)."""
+    if v is None:
+        return ""
+    if isinstance(v, str):
+        from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+        return ILLEGAL_CHARACTERS_RE.sub("", v)
+    return v
+
+
 @app.get("/api/export.csv", dependencies=[Depends(require_token)])
 def export_csv(min_rel: int = 0, status: str = "", starred: bool = False):
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow([h for _, h in COLS])
     for o in export_rows(min_rel, status, starred):
-        w.writerow([o.get(k, "") or "" for k, _ in COLS])
+        w.writerow([_csv_cell(o.get(k, "")) for k, _ in COLS])
     return Response(buf.getvalue().encode("utf-8-sig"), media_type="text/csv",
                     headers={"Content-Disposition": f'attachment; filename="tenders_{date.today()}.csv"'})
 
@@ -781,13 +851,18 @@ def export_xlsx(min_rel: int = 0, status: str = "", starred: bool = False):
     ws.append([h for _, h in COLS])
     for c in ws[1]:
         c.font, c.fill = Font(bold=True, color="FFFFFF"), PatternFill("solid", fgColor="2F3B52")
-    link_col = len(COLS)
+    keys = [k for k, _ in COLS]
+    link_cols = [keys.index(k) + 1 for k in ("link", "docs_bid", "docs_rfp")]  # was len(COLS): wrong column (DOC-14)
     for o in export_rows(min_rel, status, starred):
-        ws.append([o.get(k, "") or "" for k, _ in COLS])
-        cell = ws.cell(row=ws.max_row, column=link_col)
-        if cell.value:
-            cell.hyperlink, cell.font = cell.value, Font(color="1D4ED8", underline="single")
-    widths = [9, 10, 60, 35, 28, 60, 16, 12, 12, 12, 14, 12, 40, 30, 35, 20, 18, 11, 30, 50]
+        ws.append([_xlsx_value(o.get(k, "")) for k in keys])
+        for cell in ws[ws.max_row]:
+            if isinstance(cell.value, str) and cell.value.startswith(FORMULA_START):
+                cell.data_type = "s"  # text, never a formula (SEC-16)
+        for col in link_cols:
+            cell = ws.cell(row=ws.max_row, column=col)
+            if isinstance(cell.value, str) and re.match(r"(?i)^https?://", cell.value):
+                cell.hyperlink, cell.font = cell.value, Font(color="1D4ED8", underline="single")
+    widths = [9, 10, 60, 35, 28, 60, 16, 12, 12, 12, 14, 12, 40, 30, 35, 20, 18, 11, 30, 50, 50, 50]
     for i, width in enumerate(widths, 1):
         ws.column_dimensions[get_column_letter(i)].width = width
     for row in ws.iter_rows(min_row=2, min_col=3, max_col=3):
@@ -796,7 +871,7 @@ def export_xlsx(min_rel: int = 0, status: str = "", starred: bool = False):
     ws.auto_filter.ref = ws.dimensions
     cov = wb.create_sheet("Portal coverage")
     cov.append(["Group", "Portal", "Access", "Note", "URL"])
-    for p in T.portals():
+    for p in T.portals(CFG):
         cov.append([p["group"], p["name"], p["access"], p["note"], p["url"]])
     buf = io.BytesIO()
     wb.save(buf)
@@ -807,7 +882,8 @@ def export_xlsx(min_rel: int = 0, status: str = "", starred: bool = False):
 if __name__ == "__main__":
     import uvicorn
     host = os.environ.get("TENDER_HOST", "127.0.0.1")
-    if host != "127.0.0.1" and not AUTH_ON:
-        print("WARNING: listening beyond this PC without sign-in (TENDER_LOGIN_USER / TENDER_LOGIN_PASSWORD) - anyone on the network can see and change data.")
+    if host not in ("127.0.0.1", "localhost", "::1") and not AUTH_ON:
+        raise SystemExit("Refusing to listen beyond this PC without sign-in: set TENDER_LOGIN_USER and "
+                         "TENDER_LOGIN_PASSWORD, or leave TENDER_HOST unset (127.0.0.1).")
     threading.Thread(target=scheduler, daemon=True).start()
     uvicorn.run(app, host=host, port=int(CFG.get("port", 8090)), http="h11", ws="none")
