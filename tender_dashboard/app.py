@@ -37,6 +37,7 @@ from starlette.concurrency import run_in_threadpool
 import cloudsync
 import dates
 import docfetch
+import docversions
 import lifecycle
 import sourcehealth
 import tenders as T
@@ -471,6 +472,13 @@ def rows(con, where="", params=()):
             manual.setdefault(r["id"], []).append(r["field"])
     except Exception:
         manual = {}
+    try:  # plan Phase 7: when a document was last replaced, and deadlines found in documents (unconfirmed)
+        replaced = {r[0]: r[1] for r in con.execute(
+            "SELECT c.opp_id, MAX(c.first_seen) FROM doc c WHERE c.state='current' AND EXISTS (SELECT 1 FROM doc p "
+            "WHERE p.opp_id=c.opp_id AND p.role=c.role AND p.state='replaced') GROUP BY c.opp_id")}
+        candidates = T.deadline_candidates(con)
+    except Exception:
+        replaced, candidates = {}, {}
     out = []
     for r in con.execute(f"SELECT * FROM opp {where} ORDER BY (deadline=''), deadline", params):
         d = dict(r)
@@ -486,6 +494,9 @@ def rows(con, where="", params=()):
         reason = d.get("deadline_reason") or ("" if d.get("deadline") else "not_captured")
         d["deadline_note"] = lifecycle.DEADLINE_REASON_TEXT.get(reason, "") if not d.get("deadline") else ""
         d["manual_fields"] = manual.get(d["id"], [])
+        d["doc_replaced"] = replaced.get(d["id"])
+        cand = candidates.get(d["id"]) if not d.get("deadline") else None
+        d["deadline_candidate"] = {k: cand[k] for k in ("value", "page", "evidence")} if cand else None
         out.append(d)
     return out
 
@@ -831,6 +842,32 @@ def edit_opp(opp_id: str, body: dict = Body(...)):
             raise
         row = rows(con, "WHERE id=?", (opp_id,))
     return {"changed": done, "opp": row[0] if row else None}
+
+
+@app.get("/api/opp/{opp_id:path}/docs", dependencies=[Depends(require_token)])
+def opp_docs(opp_id: str):
+    """Every document a tender has had, with its versions (sha256, size, when it was read), and the deadlines found
+    in its documents (plan Phase 7)."""
+    with closing(T.db()) as con:
+        if not con.execute("SELECT 1 FROM opp WHERE id=?", (opp_id,)).fetchone():
+            raise HTTPException(404, "no such tender")
+        return {"docs": docversions.history(con, opp_id), "deadline_candidates": T.deadline_candidates(con, opp_id)}
+
+
+@app.post("/api/opp/{opp_id:path}/deadline_candidate", dependencies=[Depends(require_token)])
+def opp_deadline_candidate(opp_id: str, body: dict = Body(...)):
+    """Confirm or reject a deadline found in a document: {"value": "2026-12-05", "accept": true}. Confirming makes it
+    the tender's deadline as a manual value with the page as the reason, in the audit trail (plan Phase 7 item 8)."""
+    value, accept = str(body.get("value") or ""), bool(body.get("accept"))
+    with closing(T.db()) as con:
+        try:
+            T.decide_candidate(con, opp_id, value, accept, actor="signed-in user" if AUTH_ON else "pc")
+            con.commit()
+        except ValueError as e:
+            con.rollback()
+            raise HTTPException(404, str(e))
+        row = rows(con, "WHERE id=?", (opp_id,))
+    return {"ok": True, "opp": row[0] if row else None}
 
 
 @app.get("/api/opp/{opp_id:path}/audit", dependencies=[Depends(require_token)])

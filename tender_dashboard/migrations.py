@@ -165,11 +165,60 @@ def _m3_lifecycle(con):
             con.execute("UPDATE opp SET kind=? WHERE id=?", (new, row_id))
 
 
+# ---------------------------------------------------------------- migration 4: document versions (Phase 7)
+# doc: one row per document URL a tender has had (role bid/rfp/..., state current/replaced/removed);
+# doc_version: append-only, one row per distinct content seen (sha256 and what the download said);
+# doc_check: when the GeM document pass last looked at a tender; deadline_candidate: deadlines found in RFP text,
+# unconfirmed until a person confirms them. The backfill adds a doc row for every URL stored today (idempotent).
+M4_TABLES = (
+    """CREATE TABLE IF NOT EXISTS doc (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        opp_id TEXT, role TEXT, source_url TEXT, first_seen REAL, last_seen REAL, state TEXT DEFAULT 'current',
+        UNIQUE (opp_id, role, source_url)
+    )""",
+    "CREATE INDEX IF NOT EXISTS doc_opp ON doc (opp_id)",
+    """CREATE TABLE IF NOT EXISTS doc_version (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        doc_id INTEGER, fetched_at REAL, sha256 TEXT, size INTEGER, sniffed TEXT, http_status INTEGER,
+        final_url TEXT, validation TEXT, supersedes INTEGER
+    )""",
+    "CREATE INDEX IF NOT EXISTS doc_version_doc ON doc_version (doc_id)",
+    """CREATE TABLE IF NOT EXISTS doc_check (
+        opp_id TEXT PRIMARY KEY, attempts INTEGER DEFAULT 0, last_checked REAL, next_due REAL, last_result TEXT
+    )""",
+    """CREATE TABLE IF NOT EXISTS deadline_candidate (
+        opp_id TEXT, value TEXT, page INTEGER, evidence TEXT, source_url TEXT, sha256 TEXT, found_at REAL,
+        state TEXT DEFAULT 'unconfirmed',
+        PRIMARY KEY (opp_id, value)
+    )""",
+)
+
+
+def _m4_documents(con):
+    for ddl in M4_TABLES:
+        con.execute(ddl)
+    import json
+    rows = con.execute("SELECT id, docs, first_seen, last_seen FROM opp WHERE COALESCE(docs, '') != ''").fetchall()
+    for opp_id, docs, first, last in rows:
+        try:
+            d = json.loads(docs)
+        except ValueError:
+            continue
+        if not isinstance(d, dict):
+            continue
+        for role in ("rfp", "bid"):
+            url = d.get(role) or ""
+            if url:
+                con.execute("INSERT OR IGNORE INTO doc (opp_id, role, source_url, first_seen, last_seen, state) "
+                            "VALUES (?, ?, ?, ?, ?, 'current')", (opp_id, role, url, first or 0, last or 0))
+
+
 # (version, title, step): append only; never edit or reorder a released step
 MIGRATIONS = (
     (1, "baseline: the tables db() created up to Phase 2", _m1_baseline),
     (2, "source_health.reason and source_health.ran, backfilled from the Phase 1 error prefix", _m2_health_reason),
     (3, "deadline provenance, manual overrides and audit, AIIB dates, non-tender kinds", _m3_lifecycle),
+    (4, "document versions, GeM document checks, deadline candidates from documents", _m4_documents),
 )
 LATEST = MIGRATIONS[-1][0]
 _WARNED = set()

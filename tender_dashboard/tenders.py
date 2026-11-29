@@ -32,6 +32,7 @@ from rotation import rotate_slice  # noqa: F401  (plan Phase 2 item 6)
 from captcha_image import answer_problem  # plan Phase 4 item 7
 import lifecycle  # plan Phase 5
 from lifecycle import today_ist
+import docversions  # plan Phase 7
 import dates  # plan Phase 3 item 3
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -430,9 +431,14 @@ def upsert(con, item, now=None):
     except Exception:
         item["docs"] = ""
     item["kind"] = lifecycle.notice_kind(item["title"], item["reference"], item["kind"])  # sales and notices (5.8)
+    old_docs = ""
     if item["status"] in ("", "open") and item["deadline"] and item["deadline"] < today_ist():
         item["status"] = "closed"  # an expired tender is stored closed, so it never re-opens (SRC-7, CHG-5)
     old = con.execute("SELECT * FROM opp WHERE id=?", (item["id"],)).fetchone()
+    if old is not None:
+        old_docs = old["docs"] or ""
+        if item["docs"]:  # a slot the scrape leaves empty keeps its stored document (DOC-2)
+            item["docs"] = docversions.merge(old_docs, item["docs"])
     _apply_overrides(con, item, now)
     deadline = item["deadline"] or (old["deadline"] if old is not None else "")
     if item["deadline"] and not item["deadline_source"]:
@@ -452,6 +458,7 @@ def upsert(con, item, now=None):
         con.execute(f"INSERT INTO opp (id,{','.join(FIELDS)},relevance,themes,flags,changes,first_seen,last_seen,last_changed) "
                     f"VALUES (?,{','.join('?' * len(FIELDS))},?,?,?,?,?,?,?)",
                     [item["id"]] + [item[k] for k in FIELDS] + [rel, json.dumps(themes), json.dumps(flags), "[]", now, now, now])
+        _record_docs(con, item["id"], "", item["docs"], now)
         return "new"
     if old["manual"]:
         con.execute("UPDATE opp SET last_seen=? WHERE id=?", (now, item["id"]))
@@ -467,9 +474,9 @@ def upsert(con, item, now=None):
         elif k == "docs":
             kind = "documents"
         if k == "docs":
-            # docs arriving is routine (every refresh scans for them): keep it in
-            # history but don't raise the "changed" alert box or badge over it
-            changes.append({"at": now, "field": "docs", "from": "", "to": "captured", "kind": kind})
+            # docs arriving is routine (every refresh scans for them): keep it in history, with the real URLs per
+            # slot (CHG-12), but don't raise the "changed" alert box or badge over it
+            changes += _doc_change_entries(a, b, now)
             continue
         changes.append({"at": now, "field": k, "from": a, "to": b, "kind": kind})
         if kind:
@@ -484,7 +491,32 @@ def upsert(con, item, now=None):
                 + ([now] if diff else []) + [item["id"]])
     if any(k == "deadline" for k, _, _ in diff):
         con.execute("UPDATE opp SET alerted_deadline=0 WHERE id=?", (item["id"],))  # new date -> new reminders
+    if any(k == "docs" for k, _, _ in diff):
+        _record_docs(con, item["id"], old_docs, item["docs"], now)
     return "updated" if diff else "unchanged"
+
+
+def _doc_change_entries(before, after, now):
+    """History entries for a documents change, one per slot, with the URLs (CHG-12)."""
+    return [{"at": now, "field": "docs", "role": role, "from": a, "to": b, "kind": "documents"}
+            for role, a, b in docversions.slot_changes(before, after)]
+
+
+def _record_docs(con, opp_id, before, after, now):
+    try:
+        docversions.record(con, opp_id, before, after, now)
+    except sqlite3.OperationalError:
+        pass  # a database before migration 4
+
+
+def set_docs(con, opp_id, before, after, now=None):
+    """Write a tender's docs JSON outside upsert (the GeM document passes) with its doc rows and history entries,
+    so these writes no longer bypass the change history (CHG-12). The caller commits."""
+    now = now or time.time()
+    row = con.execute("SELECT changes FROM opp WHERE id=?", (opp_id,)).fetchone()
+    changes = json.loads((row[0] if row else "") or "[]") + _doc_change_entries(before, after, now)
+    con.execute("UPDATE opp SET docs=?, changes=? WHERE id=?", (after, json.dumps(changes[-20:]), opp_id))
+    _record_docs(con, opp_id, before, after, now)
 
 
 def _audit(con, opp_id, field, old, new, reason, actor, kind, now=None):
@@ -1022,21 +1054,25 @@ def fetch_gem_docs_public(progress=lambda m, f: None, cfg=None):
     per_run = int(cfg.get("gem", {}).get("docs_per_run", 0) or (10 if SERVERLESS else 30))
     con = sqlite3.connect(get_db_path())
     con.row_factory = sqlite3.Row
+    now0 = time.time()
     rows = con.execute(
-        "SELECT id, link, docs FROM opp WHERE source='GeM' AND status='open' "
-        "AND link LIKE '%showbidDocument%' ORDER BY deadline DESC").fetchall()
+        "SELECT o.id, o.link, o.docs, o.deadline, c.last_checked, c.next_due FROM opp o "
+        "LEFT JOIN doc_check c ON c.opp_id = o.id WHERE o.source='GeM' AND o.status='open' "
+        "AND o.link LIKE '%showbidDocument%'").fetchall()
     targets, recheck = [], []
-    day = date.today().timetuple().tm_yday
+    weekday = date.fromisoformat(today_ist()).weekday()
     for r in rows:
-        try:
-            docs = json.loads(r["docs"] or "{}")
-        except Exception:
-            docs = {}
+        docs = docversions.parse(r["docs"])
+        tg = {"id": r["id"], "link": r["link"], "have": docs, "deadline": r["deadline"] or "",
+              "checked": r["last_checked"]}
         if not docs.get("bid") or not docs.get("rfp"):
-            targets.append({"id": r["id"], "link": r["link"], "have": docs, "recheck": False})
-        elif abs(hash(r["id"])) % 7 == day % 7:
-            recheck.append({"id": r["id"], "link": r["link"], "have": docs, "recheck": True})
-    # missing docs first, then a daily ~1/7 slice of complete rows (link rot check)
+            if r["next_due"] and r["next_due"] > now0:
+                continue  # looked at recently and nothing new was there: back off (DOC-3)
+            targets.append({**tg, "recheck": False})
+        elif docversions.rotation_slot(r["id"]) == weekday and (not r["last_checked"] or r["last_checked"] < now0 - 6 * 86400):
+            recheck.append({**tg, "recheck": True})
+    # never checked first, then the nearest deadline first (it used to be the farthest), then the weekly link check
+    targets.sort(key=lambda t: (t["checked"] is not None, t["deadline"] == "", t["deadline"]))
     targets = (targets + recheck)[:per_run]
     if not targets:
         con.close()
@@ -1063,11 +1099,22 @@ def fetch_gem_docs_public(progress=lambda m, f: None, cfg=None):
             return r.status_code == 200 and len(r.content) > 2000 and ("pdf" in ct or "octet" in ct or r.content[:5] == b"%PDF-")
         except Exception:
             return False
+    def _checked(tg, result, found):
+        """Record the attempt (doc_check): a tender with nothing new is looked at again after a day, a complete one
+        after a week."""
+        t = time.time()
+        con.execute("INSERT INTO doc_check (opp_id, attempts, last_checked, next_due, last_result) VALUES (?, 1, ?, ?, ?) "
+                    "ON CONFLICT(opp_id) DO UPDATE SET attempts=attempts+1, last_checked=excluded.last_checked, "
+                    "next_due=excluded.next_due, last_result=excluded.last_result",
+                    (tg["id"], t, t + (7 if found else 1) * 86400, result))
+        con.commit()
+
     for i, tg in enumerate(targets):
         progress(f"GeM docs: {i + 1}/{len(targets)}", i / max(len(targets), 1))
         try:
             r = s.get(tg["link"], timeout=30)
             if r.status_code != 200 or not r.text:
+                _checked(tg, f"http_{r.status_code}" if r.status_code != 200 else "empty_page", False)
                 continue
             pdfs = sorted(set(
                 m.group(0)
@@ -1128,18 +1175,30 @@ def fetch_gem_docs_public(progress=lambda m, f: None, cfg=None):
                     for w in ("bid", "rfp"):
                         if docs[w] and docs[w] not in pdfs and not _alive(docs[w]):
                             docs[w] = ""
+                before = con.execute("SELECT docs FROM opp WHERE id=?", (tg["id"],)).fetchone()["docs"] or ""
                 if json.dumps(docs, sort_keys=True) != json.dumps(tg["have"], sort_keys=True):
-                    con.execute("UPDATE opp SET docs=? WHERE id=?", (json.dumps(docs), tg["id"]))
+                    set_docs(con, tg["id"], before, json.dumps(docs))
                     con.commit()
                     updated += 1
+                    _checked(tg, "captured", bool(docs["bid"] and docs["rfp"]))
+                else:
+                    _checked(tg, "unchanged", bool(docs["bid"] and docs["rfp"]))
             elif tg["recheck"] and tg["have"]:
                 # page lost all docs and stored links are dead: clear honestly
                 if not any(_alive(tg["have"].get(w, "")) for w in ("bid", "rfp") if tg["have"].get(w)):
-                    con.execute("UPDATE opp SET docs=? WHERE id=?", ("", tg["id"]))
+                    before = con.execute("SELECT docs FROM opp WHERE id=?", (tg["id"],)).fetchone()["docs"] or ""
+                    set_docs(con, tg["id"], before, "")
                     con.commit()
                     updated += 1
+                _checked(tg, "no_docs", False)
+            else:
+                _checked(tg, "no_docs", False)
             time.sleep(1)  # polite: GeM rate-limits aggressive crawling
-        except Exception:
+        except Exception as e:
+            try:
+                _checked(tg, f"error: {type(e).__name__}", False)
+            except Exception:
+                pass
             continue
     con.close()
     progress(f"GeM docs: captured for {updated}/{len(targets)}", 1.0)
@@ -1918,6 +1977,39 @@ def _doc_sentence(text, keywords, maxlen=400):
     return ""
 
 
+def _deadline_candidate(con, opp_id, pages, url, sha):
+    """A deadline found in an RFP's text (dates.find_deadline), stored with its page and the words around it, and
+    unconfirmed until a person confirms it in the drawer (plan Phase 7 item 8). It never sets the deadline itself."""
+    for i, page in enumerate(pages, 1):
+        found = dates.find_deadline(page)
+        if not found or found < today_ist():
+            continue
+        m = dates.DEADLINE_WORDS.search(page)
+        evidence = re.sub(r"\s+", " ", page[max(0, m.start() - 40):m.end() + 80] if m else "")[:240]
+        con.execute("INSERT OR IGNORE INTO deadline_candidate (opp_id, value, page, evidence, source_url, sha256, "
+                    "found_at, state) VALUES (?,?,?,?,?,?,?, 'unconfirmed')", (opp_id, found, i, evidence, url, sha, time.time()))
+        return found
+    return ""
+
+
+def deadline_candidates(con, opp_id=None):
+    """Unconfirmed deadlines found in documents: {opp_id: row} (or the rows of one tender)."""
+    if opp_id:
+        return [dict(r) for r in con.execute("SELECT * FROM deadline_candidate WHERE opp_id=? ORDER BY found_at DESC", (opp_id,))]
+    return {r["opp_id"]: dict(r) for r in con.execute("SELECT * FROM deadline_candidate WHERE state='unconfirmed'")}
+
+
+def decide_candidate(con, opp_id, value, accept, actor="pc"):
+    """Confirm (the deadline becomes a manual value, with its page as the reason) or reject a deadline candidate."""
+    row = con.execute("SELECT * FROM deadline_candidate WHERE opp_id=? AND value=?", (opp_id, value)).fetchone()
+    if row is None:
+        raise ValueError("no such deadline candidate")
+    if accept:
+        set_override(con, opp_id, {"deadline": value}, f"found in the document, page {row['page']}", actor)
+    con.execute("UPDATE deadline_candidate SET state=? WHERE opp_id=? AND value=?",
+                ("confirmed" if accept else "rejected", opp_id, value))
+
+
 def enrich_from_docs(progress=lambda m, f: None, cfg=None):
     """Fill empty eligibility/JV/scope from the captured RFP/bid PDFs.
 
@@ -1933,30 +2025,43 @@ def enrich_from_docs(progress=lambda m, f: None, cfg=None):
     except ImportError:
         return []
     import io as _io
+    import docfetch
     con = db()
     rows = con.execute(
-        "SELECT id, title, scope, eligibility, jv, docs FROM opp WHERE status='open' "
-        "AND docs<>'' AND docs<>'{}' AND (eligibility='' OR jv='') "
+        "SELECT id, title, scope, eligibility, jv, docs, deadline FROM opp WHERE status='open' "
+        "AND docs<>'' AND docs<>'{}' AND (eligibility='' OR jv='' OR deadline='') "
         "ORDER BY relevance DESC").fetchall()
+    picked = []
+    for r in rows:  # documents read in the last week are not read again (DOC-8)
+        docs = docversions.parse(r["docs"])
+        role = "rfp" if docs.get("rfp") else "bid"
+        url = docs.get(role) or ""
+        if url and not docversions.recently_checked(con, r["id"], url):
+            picked.append((r, role, url))
+        if len(picked) >= cap:
+            break
     done = []
-    for n, r in enumerate(rows[:cap]):
+    for n, (r, role, url) in enumerate(picked):
+        progress(f"Enriching {r['id']}", n / max(len(picked), 1))
         try:
-            docs = json.loads(r["docs"] or "{}")
-        except Exception:
-            continue
-        url = docs.get("rfp") or docs.get("bid") or ""
-        if not url:
-            continue
-        progress(f"Enriching {r['id']}", n / max(len(rows[:cap]), 1))
-        try:
-            req = requests.get(url, headers=UA, timeout=45, verify=True)
-            body = req.content or b""
+            # through docfetch: allowlisted hosts and a public address on every redirect, like /api/doc (SEC)
+            got = docfetch.fetch(url, cfg, serverless=SERVERLESS, verify=__import__("tls").verify_for)
+            if got[0] != "file":
+                continue
+            body = got[1]
+            did = docversions.doc_id(con, r["id"], role, url)
+            docversions.add_version(con, did, hashlib.sha256(body).hexdigest(), len(body), got[2],
+                                    final_url=got[4], validation="ok")
+            con.commit()
             if len(body) < 5000 or len(body) > 8 * 1024 * 1024 or body[:5] != b"%PDF-":
                 continue
             rd = PdfReader(_io.BytesIO(body))
-            text = "\n".join((p.extract_text() or "") for p in rd.pages[:15])
+            pages = [(p.extract_text() or "") for p in rd.pages[:15]]
+            text = "\n".join(pages)
             if len(text.strip()) < 500:
                 continue
+            if not (r["deadline"] or "").strip():
+                _deadline_candidate(con, r["id"], pages, url, hashlib.sha256(body).hexdigest())
             upd, vals = [], []
             if not (r["eligibility"] or "").strip():
                 elig = _doc_section(text,

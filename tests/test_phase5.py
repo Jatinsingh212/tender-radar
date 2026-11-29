@@ -71,7 +71,7 @@ def test_migration_3_fixes_aiib_and_kinds_and_can_be_reversed(tmp_db):
     _v2_file(tmp_db)
     con = T.db()
     got = {r["id"]: dict(r) for r in con.execute("SELECT id, deadline, published, kind FROM opp")}
-    assert M.version(con) == 3 and {"opp_override", "opp_audit", "migration_log"} <= {
+    assert M.version(con) == M.LATEST >= 3 and {"opp_override", "opp_audit", "migration_log"} <= {
         r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     con.close()
     assert (got["aiib:1"]["deadline"], got["aiib:1"]["published"], got["aiib:1"]["kind"]) == ("", "2026-11-26", "")
