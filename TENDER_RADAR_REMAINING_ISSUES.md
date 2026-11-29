@@ -1,0 +1,277 @@
+# Tender Radar: Remaining Issues Register
+
+Generated from the read-only baseline inspection of 2026-11-28 (eleven subsystem inspections, adversarial re-checks of new or audit-corrected P0/P1 findings, and gap reviews). Every item is **open** until a phase closes it with test evidence. Details, evidence (file:line) and proposed fixes are in [engineering/baseline-2026-11-28/](engineering/baseline-2026-11-28/) (`findings_full.txt` and the per-area notes in `notes/`); the plan is [TENDER_RADAR_EXECUTION_PLAN.md](TENDER_RADAR_EXECUTION_PLAN.md).
+
+**178 findings**, by effective severity: P1 32, P2 100, P3 46.
+
+How to read the table:
+- **Severity**: `P1→P2` means the inspector rated it P1 and the adversarial re-check rated it P2; the second value is the one used.
+- **Check** values (`plan review` marks problems found by the independent plan review, REV-*):
+  - `re-checked: confirmed / partially confirmed / refuted`: an independent reviewer re-read the code and data to try to disprove it.
+  - `not re-checked`: a P0/P1 finding beyond the per-area re-check quota.
+  - `audit-confirmed`: it matches a claim in the audit.
+  - `inspector`: a P2/P3 finding from one inspection.
+- **Effort**: S, M or L.
+- Several findings describe the same defect from different angles (for example SEC-2 / DOC-1 / SRC-3 / TD-1 / FE-2 for the document allowlist, and the seven source_health entries). They are fixed once and closed together.
+- Status values: open, in progress, fixed (with the commit and test), won't fix (with the reason).
+
+## Phase 0: Safety net (4)
+
+| ID | Severity | Title | Category | Effort | Check | Note | Status |
+|---|---|---|---|---|---|---|---|
+| TD-2 | P1 | No automated tests; existing 'tests' are live smoke scripts without assertions | testing | M | audit-confirmed |  | open |
+| REV-3 | P2 | Deploy scripts upload the working folder rather than a commit (Cloudflare uses --commit-dirty=true), and .vercel_deploy_token is not in .gitignore or .vercelignore | security | S | plan review | Phase 0 ignore lists; plan 9.1 | open |
+| TD-11 | P2 | Import-time side effects and frozen globals make modules hard to test | testing | M | inspector |  | open |
+| TD-3 | P1→P2 | No version control: today's five production edits can't be diffed or rolled back | maintainability | S | re-checked: partially confirmed |  | open |
+
+## Phase 1: Security (40)
+
+| ID | Severity | Title | Category | Effort | Check | Note | Status |
+|---|---|---|---|---|---|---|---|
+| DOC-1 | P1 | Today's /api/doc host allowlist blocks 97% of open rows' documents | documents | S | re-checked: confirmed |  | open |
+| FE-2 | P1 | Document buttons offered for files the new /api/doc allowlist refuses | documents | S | re-checked: confirmed |  | open |
+| REV-2 | P1 | Automated CAPTCHA solving and submission is still configured on (serverless CPPP and GeP, local workers) without a recorded authorisation; it fails today only for unrelated reasons | compliance | S | plan review | D7; Phase 1 item 5 | open |
+| SEC-1 | P0→P1 | The Cloudflare worker forwards '//host' paths, with the session cookie, to any host | security | S | re-checked: partially confirmed |  | open |
+| SEC-2 | P1 | Today's /api/doc host allowlist blocks documents for 97% of open tenders | documents | M | re-checked: confirmed |  | open |
+| SEC-3 | P0→P1 | Today's verify=True change can silently drop portals: TLS failures are swallowed | discovery | M | re-checked: partially confirmed |  | open |
+| SRC-3 | P1 | New /api/doc allowlist blocks 78% of captured documents | documents | S | re-checked: confirmed |  | open |
+| SYNC-2 | P1 | Cold-start seed fallback plus a swallowed HEAD failure can replace production with seed.db | data_integrity | M | re-checked: confirmed | pulled into Phase 1 (D6) | open |
+| SYNC-3 | P1 | Failed uploads are swallowed and the client still gets 200 | data_integrity | S | audit-confirmed | failed-upload detection in Phase 1 (D6) | open |
+| SYNC-7 | P1 | No backup or version of the production DB exists anywhere | data_integrity | M | not re-checked | manual backup in Phase 0; daily Blob backups in Phase 1 (D6) | open |
+| SYNC-8 | P1 | Excel export returns HTTP 500 for the default 'Relevant' scope and for 'Everything' | ux | S | not re-checked |  | open |
+| TD-1 | P1 | New /api/doc host allowlist rejects 78% of captured tender documents | documents | S | re-checked: confirmed |  | open |
+| DOC-10 | P2 | Download delivery: 4.5 MB Vercel cap, generic file names, no caching, wrong download attributes | ux | M | inspector |  | open |
+| DOC-11 | P2 | Redirect validation in /api/doc checks the wrong URLs, after the fact | security | S | inspector |  | open |
+| DOC-5 | P2 | /api/doc returns portal error and HTML pages as a PDF download | documents | S | inspector |  | open |
+| FE-4 | P2 | Signed-out or expired devices keep the data and keep getting alerts | security | S | inspector |  | open |
+| SEC-4 | P2 | The /api/doc redirect check misses the final hop, which is already fetched | security | S | inspector |  | open |
+| SEC-5 | P2 | The relative docs branch still serves any file inside the app folder | security | S | inspector |  | open |
+| SEC-6 | P2 | Unauthenticated requests cause Vercel Blob reads, because sync runs before auth | security | S | inspector |  | open |
+| SEC-7 | P2 | 400-day self-renewing sessions, no revocation, and sign-in fails open | security | S | audit-confirmed |  | open |
+| SEC-8 | P2 | push_tenders: non-constant-time key check, and any row can be overwritten | data_integrity | S | audit-confirmed |  | open |
+| SEC-9 | P2 | Secrets stored in files: move to env-first and add a deploy deny-list | security | S | inspector |  | open |
+| SRC-2 | P1→P2 | Today's verify=True flip can silently zero portals | discovery | S | re-checked: partially confirmed |  | open |
+| TD-10 | P2 | README protects a LAN-exposed app with TENDER_APP_TOKEN, which no code reads | security | S | inspector |  | open |
+| TD-5 | P2 | /api/doc relative-path branch serves any file inside the app directory | security | S | inspector |  | open |
+| TD-8 | P2 | Dependency manifests are inaccurate and unpinned; the audit's Playwright fix would break Vercel | maintainability | S | inspector |  | open |
+| TD-9 | P2 | The Vercel bundle ships a local-only secret and debug artefacts | security | S | inspector |  | open |
+| DOC-12 | P3 | Relative docs values can serve any file inside the app folder | security | S | inspector |  | open |
+| DOC-14 | P3 | XLSX export hyperlinks the RFP URL column instead of the official link | ux | S | inspector |  | open |
+| FE-14 | P3 | Scraped links are not scheme-checked; no CSP on the page | security | S | inspector | safeUrl in Phase 1, CSP in Phase 12 | open |
+| SEC-10 | P3 | Login rate limit is per-instance memory keyed on X-Forwarded-For | security | S | inspector |  | open |
+| SEC-11 | P3 | Local app: /api/cron needs no auth, no Host check, sign-in off by default | security | S | inspector |  | open |
+| SEC-12 | P3 | Solver API: optional key that no client sends, unguarded endpoints, memory DoS | security | S | audit-confirmed |  | open |
+| SEC-13 | P3 | FastAPI /docs, /redoc and /openapi.json are public | security | S | inspector |  | open |
+| SEC-14 | P3 | Authenticated API responses have no Cache-Control, and there are no security headers | security | S | inspector |  | open |
+| SEC-15 | P3 | Push subscription accepts any https endpoint (blind SSRF through pywebpush) | security | S | inspector |  | open |
+| SEC-16 | P3 | CSV/XLSX exports do not neutralise formula-leading values | security | S | inspector |  | open |
+| SYNC-20 | P3 | Docs contradict the deployed cron and the persistence behaviour | maintainability | S | audit-confirmed |  | open |
+| SYNC-21 | P3 | Excel hyperlink styling lands on 'RFP URL' instead of 'Official link' | ux | S | inspector |  | open |
+| TD-13 | P3 | READMEs and docstrings contradict the code in about 20 places | maintainability | S | inspector |  | open |
+
+## Phase 2: Source diagnostics (25)
+
+| ID | Severity | Title | Category | Effort | Check | Note | Status |
+|---|---|---|---|---|---|---|---|
+| CPPP-4 | P1 | Silent failure semantics plus a hardcoded 'Automated' badge hide the CPPP outage | observability | S | audit-confirmed |  | open |
+| FE-1 | P1 | UI shows silent sources as healthy ('OK', 'Automated') | observability | S | re-checked: confirmed |  | open |
+| REV-1 | P1 | Production fetchers impersonate browser TLS fingerprints to get past bot protection (ADB tenders.py:559-567, DPIIT fetch_static.py:1957-1972, serverless GeP fetch_stategep.py:271) | compliance | S | plan review | D19; Phase 2 item 9 | open |
+| SRC-1 | P1 | Zero-result sources show OK; per-portal failures invisible | observability | M | re-checked: confirmed | items 2.1-2.2 co-ship with Phase 1 | open |
+| SRC-4 | P1 | Serverless static rotation advances one portal per day | scheduling | S | re-checked: confirmed | rotation cursor pulled into Phase 2 | open |
+| STATEGEP-5 | P1 | Per-portal GeP failures are swallowed and shown as OK / SUCCESS_EMPTY | observability | M | audit-confirmed | items 2.1-2.2 co-ship with Phase 1 | open |
+| SYNC-5 | P1 | Day-of-year rotation (1 step per day, same slice for both crons) means 38-day static and 30-day GeP coverage | discovery | S | re-checked: confirmed | rotation cursor pulled into Phase 2 | open |
+| CHG-13 | P2 | Schema changes are unversioned DDL on every connection | maintainability | M | audit-confirmed | migration runner in Phase 2 item 0 | open |
+| CHG-14 | P2 | source_health (post-audit) resets last_successful and collides on names | observability | S | inspector | co-ships with Phase 1 | open |
+| CPPP-9 | P2 | Today's source_health persistence loses the 'last success' history | observability | S | inspector | co-ships with Phase 1 | open |
+| DOC-9 | P2 | Document steps always report 0 in the new source_health; duplicate 'GeM documents' row | observability | S | inspector |  | open |
+| SRC-11 | P2 | source_health logic defects in today's edit | observability | S | inspector | co-ships with Phase 1 | open |
+| SRC-12 | P2 | GeM capped at 2 pages/keyword; 'research' pulls goods | discovery | S | audit-confirmed | needs one live check; capped and paced | open |
+| SRC-13 | P2 | GeM POST/response failures return [] with OK | discovery | S | inspector |  | open |
+| SRC-15 | P2 | ADB source is HQ institutional procurement, not India | discovery | M | inspector | needs one live check, no impersonation | open |
+| SRC-17 | P2 | SAIL only sees 'issued today' and 'closing in 3 days' | discovery | S | inspector | needs one live check | open |
+| SRC-9 | P2 | NITI Aayog fetcher scrapes the archive page | discovery | S | inspector | needs one live check | open |
+| STATEGEP-9 | P2 | Today's source_health code resets last_successful/last_new_tender to 0 on empty runs | observability | S | inspector | co-ships with Phase 1 | open |
+| SYNC-14 | P2 | New source_health bookkeeping erases its own history and is never shown | observability | S | inspector | co-ships with Phase 1 | open |
+| TD-6 | P2 | source_health (added today) wipes its history and collides on duplicate step names | observability | S | inspector | co-ships with Phase 1 | open |
+| SRC-18 | P3 | World Bank partial pages silent; GPNs open forever | data_integrity | S | audit-confirmed |  | open |
+| SRC-20 | P3 | Minor fetcher robustness defects | maintainability | S | inspector |  | open |
+| STATEGEP-13 | P3 | Coverage panel overstates GeP automation and blames NIC | ux | S | inspector |  | open |
+| SYNC-17 | P3 | db() runs schema DDL on every connection, and the cold-start download can block the event loop | performance | S | inspector | DDL once per process via the Phase 2 runner | open |
+| TD-12 | P3 | Latent CLI bugs: NameError in fetch_stategep, empty registry in fetch_static | maintainability | S | inspector |  | open |
+
+## Phase 3: CPPP and NIC-GeP (20)
+
+| ID | Severity | Title | Category | Effort | Check | Note | Status |
+|---|---|---|---|---|---|---|---|
+| CML-1 | P0→P1 | Real GeP captchas are rejected as blank, and the serverless path turns them black | captcha | S | re-checked: confirmed | validity check in Track A; compositing for solving only in Track B-auto | open |
+| CPPP-1 | P0→P1 | CPPP has silently returned 0 since 2026-10-15; the last run never reached the CAPTCHA | discovery | M | re-checked: partially confirmed |  | open |
+| CPPP-2 | P0→P1 | Even while 'working' (Oct 5-15), CPPP never applied the keyword and captured at most 1 row per search | discovery | M | re-checked: confirmed |  | open |
+| STATEGEP-1 | P0→P1 | 1500-byte 'blank captcha' check rejects every real NIC-GeP captcha | captcha | S | re-checked: confirmed | validity check in Track A; solving only in Track B-auto | open |
+| STATEGEP-4 | P1 | Only the 10 latest rows per visit, with portals visited in 7-day bursts every 31 days | discovery | M | re-checked: confirmed |  | open |
+| SYNC-6 | P1 | Browser-only sources and full static coverage depend on someone keeping RUN_TENDER_RADAR.cmd open | discovery | M | not re-checked | scheduled local worker in Phase 3 item 8 | open |
+| CML-7 | P2 | GeP fallback routes to the wrong models and never solves in-process | captcha | S | inspector | Track B-auto only (D7) | open |
+| CPPP-3 | P2 | The search keyword stored in scope is scored as tender content | relevance | S | inspector |  | open |
+| CPPP-8 | P2 | CPPP document capture never works, and the detail GETs waste time | documents | S | inspector |  | open |
+| STATEGEP-10 | P2 | No time budget for the GeP step, local or serverless | performance | S | inspector |  | open |
+| STATEGEP-2 | P1→P2 | Serverless path erases captcha text with a naive RGBA->RGB conversion | captcha | S | re-checked: confirmed | Track B-auto only (D7) | open |
+| STATEGEP-3 | P1→P2 | Local worker depends on an unmanaged solver server and falls back to the CPPP mode | captcha | S | re-checked: partially confirmed | Track B-auto only (D7) | open |
+| STATEGEP-6 | P2 | Stored GeP links are session-bound DirectLinks with undecoded &amp; | data_integrity | S | inspector |  | open |
+| STATEGEP-7 | P2 | Document classifier would attach a site-header PDF as every tender's bid document | documents | M | inspector |  | open |
+| CPPP-10 | P3 | Non-GePNIC CPPP rows get unstable md5 ids and meaningless references | data_integrity | S | inspector |  | open |
+| CPPP-12 | P3 | The documented non-CAPTCHA fallback (CPPP alert e-mails) does not exist | discovery | M | inspector |  | open |
+| CPPP-13 | P3 | Unparsed CPPP dates are stored raw and break the close-by-deadline query | deadlines | S | inspector |  | open |
+| CPPP-14 | P3 | There is no CPPP fixture or test; the saved 'manual_result.html' is a Tamil Nadu NIC page | testing | S | inspector |  | open |
+| STATEGEP-11 | P3 | Dead GeP config keys, stale docs and a redundant push | maintainability | S | inspector |  | open |
+| STATEGEP-12 | P3 | GeP rows lose value and location; serverless form replay differs from the browser | data_integrity | S | inspector |  | open |
+
+## Phase 4: CAPTCHA integration quality (14)
+
+| ID | Severity | Title | Category | Effort | Check | Note | Status |
+|---|---|---|---|---|---|---|---|
+| CML-3 | P2 | Solver confidence is never used, and ensemble thresholds only accept unanimous votes | captcha | S | inspector | review in 4A; policy in 4B | open |
+| CML-4 | P2 | Bundled int8 models are 17-20x slower than fp32 | performance | S | inspector |  | open |
+| CML-5 | P2 | Thresholds are stale, never calibrated on the portals they gate, and not reproducible | captcha | M | inspector | 4B only (D7 a) | open |
+| CML-6 | P2 | feedback/ holds the solver's own unverified answers with no provenance | data_integrity | S | inspector | manifest in 4A; provenance in 4B | open |
+| CPPP-5 | P2 | Feedback labels are written before the portal's success is verified | captcha | S | inspector | 4B only (D7 a) | open |
+| CPPP-6 | P2 | Low-confidence CAPTCHA answers are submitted, and the inline path has no confidence at all | captcha | S | audit-confirmed | 4B only (D7 a) | open |
+| CPPP-7 | P2 | Local runs wait on a solver server that is never started, then fall back to a slow, weaker int8 model | performance | S | inspector |  | open |
+| STATEGEP-8 | P2 | Low-confidence and wrong-length answers are submitted; real accuracy is unvalidated | captcha | S | inspector | 4B only (D7 a) | open |
+| TD-4 | P1→P2 | Solver API depends on the stale-path .venv; the GeP worker fails silently without it | captcha | S | re-checked: partially confirmed |  | open |
+| CML-2 | P1→P3 | GeP model fails on real NIC captchas, with confident errors and an untested case policy | captcha | L | re-checked: partially confirmed |  | open |
+| CML-8 | P3 | Accepted CPPP answers use only 27 symbols: a restricted alphabet or a blind spot | captcha | S | inspector |  | open |
+| CML-9 | P3 | Model accuracy claims and test tooling are unreliable | testing | S | inspector |  | open |
+| CPPP-11 | P3 | Case handling depends on an undetected portal charset, and inline preprocessing skips the RGBA composite | captcha | S | inspector |  | open |
+| TD-14 | P3 | Dockerfile builds a 670 MB+ solver image that listens on 0.0.0.0 without an API key | maintainability | S | inspector |  | open |
+
+## Phase 5: Deadlines (12)
+
+| ID | Severity | Title | Category | Effort | Check | Note | Status |
+|---|---|---|---|---|---|---|---|
+| SRC-5 | P1 | Phantom open tenders: 440 open rows unseen in latest run | data_integrity | M | not re-checked |  | open |
+| SRC-6 | P1 | AIIB 'deadline' is the listing date; no India filter | deadlines | S | not re-checked |  | open |
+| SYNC-1 | P1 | Unconditional whole-DB PUT: concurrent writers silently overwrite each other | data_integrity | L | re-checked: confirmed | conditional writes at the start of Phase 5 | open |
+| CHG-5 | P2 | Status flip-flop: 2,355 closed->open history entries are noise | data_integrity | S | inspector |  | open |
+| CHG-9 | P2 | Status only re-evaluated inside refresh; absence from listing untracked | data_integrity | S | inspector |  | open |
+| FE-12 | P2 | No manual-entry form even though /api/opp exists | discovery | M | inspector |  | open |
+| FE-9 | P2 | Missing deadlines shown as a bare 'No date' | deadlines | S | audit-confirmed |  | open |
+| SRC-7 | P2 | Expired notices re-opened every run (status churn) | data_integrity | S | inspector |  | open |
+| SRC-8 | P2 | Deadlines present but not parsed; weak date parser | deadlines | M | inspector |  | open |
+| CHG-16 | P3 | Manual edit API overwrites source/status/notes and freezes the row | data_integrity | S | inspector |  | open |
+| CHG-17 | P3 | Dates use server timezone and drop closing times | deadlines | S | inspector |  | open |
+| FE-15 | P3 | Days-left uses the server date, and the cached date when offline | deadlines | S | inspector |  | open |
+
+## Phase 6: Notification relevance (11)
+
+| ID | Severity | Title | Category | Effort | Check | Note | Status |
+|---|---|---|---|---|---|---|---|
+| REL-1 | P1 | Notifications bypass relevance entirely | notifications | S | re-checked: confirmed |  | open |
+| CHG-1 | P1→P2 | Digest cap marks hidden reminders as sent; inbox shows ~4% of lines | notifications | S | re-checked: confirmed |  | open |
+| CHG-10 | P2 | notify_preview() (post-audit) crashes and overstates reminders | notifications | S | inspector |  | open |
+| CHG-11 | P2 | Reminders depend on a full refresh finishing | scheduling | S | inspector |  | open |
+| CHG-2 | P1→P2 | Alert filter is two include_all flags; relevance>=25 alone drops UNDP RFPs | notifications | S | re-checked: confirmed |  | open |
+| CHG-3 | P1→P2 | No verified push channel reaches the manager on Vercel | notifications | S | re-checked: partially confirmed |  | open |
+| FE-8 | P2 | Settings describes the reminder policy wrongly; no notification preferences | notifications | S | inspector |  | open |
+| REL-10 | P2 | UI says reminders go only to 25+ matches; the threshold is hard-coded | ux | S | inspector |  | open |
+| REL-11 | P2 | New notify_preview crashes and overstates reminders | notifications | S | inspector |  | open |
+| TD-7 | P2 | notify_preview (added today) crashes for the setting it recommends | notifications | S | inspector |  | open |
+| FE-17 | P3 | Tapping a push notification never focuses the app and cannot open a tender | notifications | S | inspector |  | open |
+
+## Phase 7: Document versioning (11)
+
+| ID | Severity | Title | Category | Effort | Check | Note | Status |
+|---|---|---|---|---|---|---|---|
+| CHG-12 | P2 | Document change history loses URLs; GeM doc writes bypass history | documents | S | inspector |  | open |
+| DOC-2 | P1→P2 | Documents are overwritten in place: no versions, no URL history, and partial scans drop the RFP | data_integrity | M | re-checked: partially confirmed |  | open |
+| DOC-3 | P1→P2 | GeM document pass re-fetches the same 30 rows; 92% of open GeM bids have no documents | documents | S | re-checked: partially confirmed |  | open |
+| DOC-4 | P2 | Non-documents stored as RFP/bid: UNIDO login page (109 rows), UNGM notice pages (26) | documents | S | inspector |  | open |
+| DOC-6 | P2 | RFP slot filled with corrigenda, results and keyword false positives | relevance | S | inspector |  | open |
+| DOC-7 | P2 | GeM 'Bid document' chosen alphabetically: MSE/MII forms and generic GeM PDFs | documents | S | inspector |  | open |
+| DOC-8 | P2 | Document enrichment and money fields retry the same top-ranked rows every run | documents | S | inspector |  | open |
+| SRC-19 | P2 | GeM public-docs pass targets the furthest deadlines | documents | S | inspector |  | open |
+| DOC-13 | P3 | Link hygiene: &amp; not unescaped; the GeP extractor takes the site footer PDF and session links | documents | S | inspector |  | open |
+| DOC-15 | P3 | Five divergent document extractors; random recheck rotation; login fallback picks closed rows | maintainability | M | audit-confirmed |  | open |
+| DOC-16 | P3 | No tests or fixtures for document capture, roles or /api/doc | testing | M | inspector |  | open |
+
+## Phase 8: Corrigendum intelligence (8)
+
+| ID | Severity | Title | Category | Effort | Check | Note | Status |
+|---|---|---|---|---|---|---|---|
+| CHG-4 | P1 | Corrigendum/cancellation notices are open opportunities with no parent link | corrigendum | M | audit-confirmed |  | open |
+| CHG-6 | P2 | Text flags use substring matching and never clear; 'cancelled' path is dead | corrigendum | S | inspector |  | open |
+| CHG-7 | P2 | Re-issued notices get new ids: extensions missed, bid re-announced | data_integrity | M | inspector |  | open |
+| CHG-8 | P2 | No canonical identity: WB stages, GeM B/R and cross-portal rows stay separate | data_integrity | M | inspector |  | open |
+| FE-11 | P2 | Corrigenda and replaced documents are not distinguishable | corrigendum | M | inspector |  | open |
+| SRC-10 | P2 | Reference column misuse (UNIDO/AIIB types, Oil India '10') | data_integrity | S | inspector |  | open |
+| SRC-16 | P2 | UNDP amendments create duplicate rows | corrigendum | S | inspector |  | open |
+| CHG-19 | P3 | Deadline reductions are unflagged (none observed yet) | deadlines | S | inspector |  | open |
+
+## Phase 9: Relevance (13)
+
+| ID | Severity | Title | Category | Effort | Check | Note | Status |
+|---|---|---|---|---|---|---|---|
+| REL-5 | P1 | UNDP/multilateral consulting RFPs and REOIs score below 25 | relevance | M | not re-checked |  | open |
+| FE-10 | P2 | Score shown without a breakdown | relevance | M | audit-confirmed |  | open |
+| REL-13 | P2 | GeM keyword list is noisy and its yield cannot be measured | relevance | S | inspector |  | open |
+| REL-2 | P1→P2 | Buyer/authority name is scored as relevance evidence | relevance | S | re-checked: confirmed |  | open |
+| REL-3 | P1→P2 | GeM goods categories score as consulting via theme words | relevance | S | re-checked: partially confirmed |  | open |
+| REL-4 | P1→P2 | Generic procurement words plus the doc boost reach exactly 25 | relevance | S | re-checked: partially confirmed |  | open |
+| REL-6 | P2 | Ambiguous tokens: pmu/pmc double-count; strong words override manpower and vehicle negatives | relevance | S | inspector |  | open |
+| REL-7 | P2 | CPPP search keyword injected into the scored scope | relevance | S | inspector |  | open |
+| REL-8 | P2 | No goods/works/services classifier; procurement type ignored except WB CS | relevance | M | inspector |  | open |
+| REL-9 | P2 | Score breakdown is not stored or shown | observability | M | audit-confirmed |  | open |
+| CHG-18 | P3 | rescore() rewrites every row and drops source-supplied location | relevance | S | inspector |  | open |
+| REL-14 | P3 | rescore() discards fetcher locations; no overseas flag | data_integrity | S | inspector |  | open |
+| REL-15 | P3 | No regression tests for scoring or region detection | testing | S | audit-confirmed |  | open |
+
+## Phase 10: DB and sync (6)
+
+| ID | Severity | Title | Category | Effort | Check | Note | Status |
+|---|---|---|---|---|---|---|---|
+| CHG-15 | P2 | Notes/stars/reminder state are per-instance and can be wiped by a seed fallback | sync | M | inspector |  | open |
+| SYNC-10 | P2 | Every write uploads the full uncompressed 5.16 MB DB | performance | M | audit-confirmed |  | open |
+| SYNC-11 | P2 | User state is split between the PC DB and the cloud DB | data_integrity | M | inspector |  | open |
+| SYNC-15 | P2 | download() can swap the DB file under an open connection | sync | M | inspector |  | open |
+| SYNC-18 | P3 | Indexes are not a critical gap; add only a minimal pair later | performance | S | inspector |  | open |
+| SYNC-19 | P3 | Three redundant PC push paths; mirror_all resends every row and stops at the first failure | sync | M | inspector |  | open |
+
+## Phase 11: Scheduling and performance (10)
+
+| ID | Severity | Title | Category | Effort | Check | Note | Status |
+|---|---|---|---|---|---|---|---|
+| FE-5 | P2 | Full 5.9 MB payload every 60 s, with all tabs re-rendered | performance | M | inspector |  | open |
+| REL-12 | P2 | rescore() costs about 10 s per refresh from uncompiled per-word regexes | performance | S | inspector |  | open |
+| SRC-14 | P2 | Serverless refresh has no global budget vs 300 s limit | scheduling | M | inspector |  | open |
+| SYNC-12 | P2 | Nothing stops cron, cloud Refresh and crontrig.py running refreshes at the same time | scheduling | M | inspector |  | open |
+| SYNC-13 | P2 | Local scheduler restarts a full refresh every minute after a failure late in the run | scheduling | S | inspector |  | open |
+| SYNC-16 | P2 | rescore() re-scores all 5,137 rows on every refresh (about 9.6 s) | performance | M | inspector |  | open |
+| SYNC-4 | P1→P2 | Serverless refresh has no overall time budget; a cron over 300 s loses the whole run | scheduling | M | re-checked: partially confirmed |  | open |
+| SYNC-9 | P2 | /api/data sends the whole table (5.88 MB JSON) every 60 s per open tab | performance | M | inspector |  | open |
+| FE-13 | P3 | 'Refresh now' on the cloud version blocks for up to 300 s with no progress | scheduling | S | inspector |  | open |
+| FE-6 | P3 | Hidden NIC tab downloads the 5.1 MB PDF on every cold load | performance | S | inspector |  | open |
+
+## Phase 12: Dashboard (4)
+
+| ID | Severity | Title | Category | Effort | Check | Note | Status |
+|---|---|---|---|---|---|---|---|
+| FE-3 | P2 | Offline copy has no indicator, no 5xx fallback and a stale 'today' | ux | S | inspector |  | open |
+| FE-7 | P2 | Top-of-page strips, inbox and stats ignore relevance | relevance | S | inspector |  | open |
+| FE-16 | P3 | NIC row special-cased by id prefix and counted as a tender | data_integrity | S | inspector |  | open |
+| FE-18 | P3 | Search is a substring AND over 7 fields | ux | S | audit-confirmed |  | open |
+
+## Audit claims checked, per area
+
+| Area | Confirmed | Partially | Refuted | Already fixed | Unverifiable |
+|---|---|---|---|---|---|
+| security | 8 | 5 | 1 | 4 | 0 |
+| cppp | 5 | 6 | 2 | 1 | 0 |
+| stategep | 4 | 2 | 6 | 1 | 0 |
+| sources | 8 | 5 | 5 | 1 | 1 |
+| changes | 9 | 8 | 0 | 0 | 0 |
+| relevance | 5 | 6 | 1 | 0 | 0 |
+| documents | 10 | 3 | 2 | 3 | 0 |
+| sync | 4 | 5 | 4 | 0 | 1 |
+| captcha_ml | 9 | 2 | 4 | 1 | 0 |
+| frontend | 6 | 8 | 1 | 0 | 0 |
+| tests_deps | 9 | 1 | 4 | 1 | 0 |
+
+Gaps proposed by the completeness critic: none recorded.

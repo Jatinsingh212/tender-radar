@@ -1,0 +1,154 @@
+== tables ==
+  meta: 1
+  notify_log: 97
+  opp: 5137
+  portal_check: 1
+  push_sub: 0
+  schedule: 0
+  sqlite_sequence: 1
+== indexes ==
+  sqlite_autoindex_opp_1 on opp (auto)
+  sqlite_autoindex_portal_check_1 on portal_check (auto)
+  sqlite_autoindex_meta_1 on meta (auto)
+  sqlite_autoindex_push_sub_1 on push_sub (auto)
+== opp headline ==
+  total 5137
+  status='closed': 3430
+  status='open': 1350
+  status='awarded': 357
+  open_no_deadline 842
+  open_past_deadline_still_open 91
+  deadline_not_iso 0
+  with_docs 1672
+  distinct_sources 60
+  themes_consultancy 355
+  open_relevance>=25 313
+  open_relevance<25 1037
+  manual_rows 0  starred 1  with_notes 1
+  first_seen range ['2026-10-02T11:55', '2026-11-26T10:07']
+  last_seen max 2026-11-26T10:07
+== per source (total / open / open_no_deadline / with_docs / newest first_seen / newest last_seen) ==
+  GeM                                     2398   303     0   350  fs=2026-11-26 ls=2026-11-26
+  World Bank                               520    15     4     0  fs=2026-11-26 ls=2026-11-26
+  SAIL                                     201    34    14     0  fs=2026-11-26 ls=2026-11-26
+  PGCIL                                    198    45     0     0  fs=2026-11-26 ls=2026-11-26
+  BPCL                                     164    13     0     0  fs=2026-11-26 ls=2026-11-26
+  BHEL                                     147   147   147   117  fs=2026-11-26 ls=2026-11-26
+  Cochin Shipyard                          116    16     0   116  fs=2026-11-26 ls=2026-11-26
+  Oil India                                113    27     0   112  fs=2026-11-26 ls=2026-11-26
+  Invest India                             110   110   110   110  fs=2026-10-08 ls=2026-11-26
+  UNIDO                                    109    30     0   109  fs=2026-11-26 ls=2026-11-26
+  AIIB                                      84     1     0    84  fs=2026-11-26 ls=2026-11-26
+  KVIC                                      63    63    63    63  fs=2026-11-26 ls=2026-11-26
+  NABARD                                    62    62    62    62  fs=2026-11-26 ls=2026-11-26
+  EEPC India                                57     6     0     0  fs=2026-11-26 ls=2026-11-26
+  DFCCIL                                    55    12     0    55  fs=2026-11-26 ls=2026-11-26
+  EXIM Bank                                 43    43    43    38  fs=2026-11-26 ls=2026-11-26
+  NTPC                                      42    42    42    41  fs=2026-11-26 ls=2026-11-26
+  UNDP                                      37    12     0     0  fs=2026-11-26 ls=2026-11-26
+  NIFTEM                                    33     0     0    33  fs=2026-11-04 ls=2026-11-26
+  CPPP                                      32     0     0     0  fs=2026-10-15 ls=2026-10-15
+  SIDBI                                     31    31    31    19  fs=2026-11-26 ls=2026-11-26
+  QCI                                       31    31    31    31  fs=2026-11-26 ls=2026-11-26
+  GIZ India                                 31    31    31    31  fs=2026-11-26 ls=2026-11-26
+  ITC                                       26     8     0    26  fs=2026-11-26 ls=2026-11-26
+  ONGC                                      25    25    25    25  fs=2026-11-26 ls=2026-11-26
+  NSIC                                      25    25    25    25  fs=2026-11-26 ls=2026-11-26
+  NIRDPR                                    25    25    25    25  fs=2026-10-06 ls=2026-11-26
+  BIS                                       25    25    25    25  fs=2026-10-07 ls=2026-11-26
+  MPEDA                                     24    24    24    24  fs=2026-11-26 ls=2026-11-26
+  ECGC                                      22    22    22    22  fs=2026-11-26 ls=2026-11-26
+  ADB                                       21     2     0    21  fs=2026-11-26 ls=2026-11-26
+  Odisha GeP                                19     0     0     0  fs=2026-10-06 ls=2026-10-06
+  REC                                       17     1     0     0  fs=2026-10-11 ls=2026-10-26
+  APEDA                                     17    17    17    17  fs=2026-11-26 ls=2026-11-26
+  HPCL                                      16    16    16    16  fs=2026-11-04 ls=2026-11-26
+  Coffee Board                              16    16    16     0  fs=2026-11-26 ls=2026-11-26
+  UP GeP                                    10     0     0     0  fs=2026-10-05 ls=2026-10-05
+  Tripura GeP                               10     0     0     0  fs=2026-10-06 ls=2026-10-06
+  Rajasthan GeP                             10     0     0     0  fs=2026-10-05 ls=2026-10-05
+  O/o DC-MSME                               10    10    10    10  fs=2026-10-06 ls=2026-11-26
+  NITI Aayog                                10     0     0     7  fs=2026-10-06 ls=2026-11-26
+  NID                                       10    10    10    10  fs=2026-11-26 ls=2026-11-26
+  Meghalaya GeP                             10     0     0     0  fs=2026-10-06 ls=2026-10-06
+  Manipur GeP                               10     0     0     0  fs=2026-10-06 ls=2026-10-06
+  MH GeP                                    10     0     0     0  fs=2026-10-05 ls=2026-10-05
+  Jharkhand GeP                             10     0     0     0  fs=2026-10-06 ls=2026-10-06
+  JK GeP                                    10     0     0     0  fs=2026-10-06 ls=2026-10-06
+  Delhi GeP                                 10     0     0     0  fs=2026-10-06 ls=2026-10-06
+  DPIIT                                     10     8     8    10  fs=2026-10-14 ls=2026-11-26
+  DEA                                       10    10    10    10  fs=2026-10-06 ls=2026-11-26
+  Assam GeP                                 10     0     0     0  fs=2026-10-05 ls=2026-10-05
+  PLEXCONCIL                                 7     7     7     7  fs=2026-10-06 ls=2026-11-26
+  IIFT                                       6     6     6     6  fs=2026-11-26 ls=2026-11-26
+  Pharmexcil                                 4     4     4     4  fs=2026-10-07 ls=2026-11-04
+  NPC                                        4     4     4     4  fs=2026-10-14 ls=2026-10-15
+  GJEPC                                      4     4     4     0  fs=2026-10-25 ls=2026-11-26
+  Tea Board                                  3     3     3     3  fs=2026-10-12 ls=2026-11-04
+  SRTEPC                                     2     2     2     2  fs=2026-10-06 ls=2026-11-26
+  MoSPI                                      1     1     0     1  fs=2026-11-04 ls=2026-11-04
+  DGFT                                       1     1     1     1  fs=2026-10-06 ls=2026-11-26
+== id prefixes ==
+   {'gem': 2398, 'wb': 520, 'sail': 201, 'pgcil': 198, 'bpcl': 164, 'bhel': 147, 'cochin': 116, 'oil': 113, 'invest': 110, 'unido': 109, 'aiib': 84, 'kvic': 63, 'nabard': 62, 'eepc': 57, 'dfccil': 55, 'exim': 43, 'ntpc': 42, 'undp': 37, 'niftem': 33, 'cppp': 32, 'giz': 31, 'qci': 31, 'sidbi': 31, 'itc': 26, 'bis': 25, 'nirdpr': 25, 'nsic': 25, 'ongc': 25, 'mpeda': 24, 'ecgc': 22, 'adb': 21, 'odishagep': 19, 'apeda': 17, 'rec': 17, 'coffee': 16, 'hpcl': 16, 'assamgep': 10, 'dcmsme': 10, 'dea': 10, 'delhigep': 10}
+== meta keys ==
+  last_refresh (1251 chars)
+== last_refresh ==
+  keys: ['at', 'summary', 'errors', 'sources']
+  at: 1795669092.7863686
+  - World Bank: ok=True count=271 new=142 secs=5.7 err=''
+  - ADB: ok=True count=3 new=3 secs=0.7 err=''
+  - UNDP: ok=True count=12 new=12 secs=5.3 err=''
+  - GeM: ok=True count=296 new=290 secs=83.0 err=''
+  - GeM documents: ok=True count=0 new=0 secs=54.8 err=''
+  - Static portals: ok=True count=729 new=280 secs=422.9 err=''
+  - CPPP: ok=True count=0 new=0 secs=8.3 err=''
+  - State portals (GeP): ok=True count=0 new=0 secs=1094.0 err=''
+  - GeM documents: ok=None count=0 new=0 secs=0.0 err=''
+  - Document enrichment: ok=True count=0 new=0 secs=16.1 err=''
+  - Money fields: ok=True count=0 new=0 secs=34.6 err=''
+== notify_log ==
+  total 97
+  app: 26 sent, ok=26, 2026-10-26 .. 2026-11-26
+  desktop: 71 sent, ok=71, 2026-10-02 .. 2026-11-26
+  [11-26 10:28] app ok=1 'URGENT: 218 tender deadline(s) approaching (4/4)' :: '1d | 2026-11-27 | Gurukul soundproof acoustic wall,Gurukul acoustic suspended ceiling,Gurukul high quality floori (0) | 1d | 2026-11-27 | Gel pen stan'
+  [11-26 10:28] desktop ok=1 'URGENT: 218 tender deadline(s) approaching (4/4)' :: '1d | 2026-11-27 | Gurukul soundproof acoustic wall,Gurukul acoustic suspended ceiling,Gurukul high quality floori (0) | 1d | 2026-11-27 | Gel pen stan'
+  [11-26 10:28] app ok=1 'URGENT: 218 tender deadline(s) approaching (3/4)' :: '1d | 2026-11-27 | Mobile Computer Workstation (GEM/2026/R/776319) (25) | 1d | 2026-11-27 | Laser Range Finder (GEM/2026/R/776328) (25) | 1d | 2026-11-'
+  [11-26 10:28] desktop ok=1 'URGENT: 218 tender deadline(s) approaching (3/4)' :: '1d | 2026-11-27 | Mobile Computer Workstation (GEM/2026/R/776319) (25) | 1d | 2026-11-27 | Laser Range Finder (GEM/2026/R/776328) (25) | 1d | 2026-11-'
+  [11-26 10:28] app ok=1 'URGENT: 218 tender deadline(s) approaching (2/4)' :: 'TODAY | 2026-11-26 | Deployment of 01 no. closed Body (Mahindra Bolero or its equivalent) with A/C Diesel Vehicle (M (0) | TODAY | 2026-11-26 | JOB CO'
+  [11-26 10:28] desktop ok=1 'URGENT: 218 tender deadline(s) approaching (2/4)' :: 'TODAY | 2026-11-26 | Deployment of 01 no. closed Body (Mahindra Bolero or its equivalent) with A/C Diesel Vehicle (M (0) | TODAY | 2026-11-26 | JOB CO'
+== source_health rows == 0
+== portal_check == 1
+== schedule == 0  push_sub: 0
+== relevance histogram (open) ==
+    0-  9: 729
+   10- 19: 307
+   20- 29: 214
+   30- 39: 17
+   40- 49: 7
+   50- 59: 37
+   60- 69: 12
+   70- 79: 2
+   80- 89: 14
+   90- 99: 9
+  100-109: 2
+== flags present (all rows) ==
+   {'extension': 158, 'corrigendum': 81, 'cancellation': 15, 're-tender': 6, 'eligibility_change': 1, 'featured': 1}
+== change kinds (all rows) ==
+  rows_with_changes 363  kinds {'(none)': 2390, 'extension': 122, 'documents': 7, 'eligibility_change': 1}  fields {'status': 2368, 'deadline': 122, 'title': 22, 'docs': 7, 'eligibility': 1}
+== docs JSON shapes ==
+   {('bid', 'rfp'): 1672}
+== most repeated reference values ==
+   51x (1 src) 'Request f. Quotation'
+   39x (1 src) 'RFP (1 env.)'
+   32x (1 src) 'Procurement Plan'
+   18x (1 src) 'Specific Procurement Notice'
+   18x (1 src) 'Inv. to Bid (1 env.)'
+   15x (1 src) '10'
+   12x (1 src) 'Request for Expressions of Interest'
+    7x (1 src) 'IN-ARDD-527712-GO-RFQ'
+    7x (1 src) 'IN-ARDD-526874-GO-RFQ'
+    6x (1 src) 'IN-ICMR-555715-GO-RFQ'
+    5x (1 src) 'General Procurement Notice'
+    5x (1 src) 'Business Outreach Event'
+  rows sharing a non-empty reference with another row: 365
+  exact duplicate (title, authority) pairs across different ids: 137

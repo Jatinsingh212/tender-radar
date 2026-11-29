@@ -1,0 +1,173 @@
+# Tender Radar: Engineering Memory
+
+Durable facts for anyone changing this code. Read it before touching anything. It records invariants, traps and
+decisions, not a history: the history is in [TENDER_RADAR_IMPLEMENTATION_LOG.md](TENDER_RADAR_IMPLEMENTATION_LOG.md),
+and open problems are in [TENDER_RADAR_REMAINING_ISSUES.md](TENDER_RADAR_REMAINING_ISSUES.md).
+Line numbers refer to the code as of 2026-11-28 17:57.
+
+## 1. Rules of engagement (from the owner's brief, 2026-11-28)
+
+- **The manager uses this live.** Never:
+  - delete, rotate, revoke or overwrite credentials;
+  - change `VERCEL_OIDC_TOKEN`, `CRON_SECRET` or `push_key`;
+  - remove environment variables;
+  - print or commit secret values.
+- **No deploys without explicit approval.** No production operations from development: no refreshes, `/api/cron`,
+  `push_tenders`, Blob writes or test alerts.
+- **Tests:** isolated DB copies, fake HTTP, mocked notifiers, sockets blocked. Never live portals.
+- **CAPTCHA.**
+  - Preserve every model, weight, threshold and evaluation result; experiment on copies only.
+  - Never submit below-threshold predictions, and never train on unverified labels.
+  - Automated solving only where it is authorised (plan decision D7); otherwise use human verification or an official
+    route.
+- **Data.**
+  - Never merge on title alone, and never overwrite a historical document version.
+  - Never invent tenders, deadlines or documents.
+  - A zero-result scrape is never success.
+- **Live portal checks** need a per-session written approval naming the portal, the request cap and the purpose. Call
+  the fetcher function directly against a temporary `TENDER_DB` and a fixture config: no `[push]`,
+  `mirror_all = false`, notifications off. Never go through `app.py`, `refresh()`, `pushp.py`, `localrefresh.py` or
+  `fetch_stategep_all` with the real config. Log that 0 pushes were made, and write captures to a new folder.
+- **No bypassing portal bot protection** (plan D19). No new browser-fingerprint impersonation.
+- **Deploy only from a clean checkout of the approved commit.**
+- **Secrets:** handle them only with value-blind scripts that print counts, never values. **Never run
+  `vercel env pull`**, because it rewrites `.env.local`.
+- **Work phase by phase.** The plan is approved first. Keep this file, the log and the register current.
+
+## 2. System map
+
+| Part | Where | Notes |
+|---|---|---|
+| Dashboard and API | `tender_dashboard/app.py` (FastAPI) + `dashboard.html` (single file: CSS, JS, PWA) + `sw.js` | Entry for Vercel is `app.py` (`vercel.json`). `api/` is excluded by `.vercelignore`. |
+| Core logic | `tender_dashboard/tenders.py` | `db()`, `upsert()`, `score()`, `refresh()`, notifications, mirror/push |
+| Scrapers | `fetch_static.py` (43 portals), `fetch_stategep.py` (31 NIC-GeP portals: Playwright locally, `curl_cffi` serverless), CPPP / GeM / World Bank / ADB / UNDP in `tenders.py`, `fetch_gem_docs.py` (login, needs `gem_session.json`) | |
+| Cloud sync | `tender_dashboard/cloudsync.py` | One private Blob object `tender-radar/tenders.db`, whole-file PUT, last write wins |
+| Cloudflare mirror | `tender_dashboard/cloudflare/` | `build.mjs` copies the static files into `dist/` (`dashboard.html` → `index.html`). `worker.js` → `_worker.js` forwards every non-static path to Vercel. Deploy with `npm run deploy` (never `--force` after the first create). |
+| CAPTCHA solver | Root `server.py` (FastAPI :8000, `/solve`, `/feedback`, `/health`) + `models/` (672 MB) | Started by hand only. Its `.venv` scripts embed an old folder path. Mode `best` loads PyTorch and PARSeq. |
+| Inline solvers | `tender_dashboard/solver_inline.py` (CPPP int8), `onnx_solver.py`, GeP int8 loaded in `fetch_stategep.py:211-220` | Bundled in `models_quant/` |
+| Local runner | `RUN_TENDER_RADAR.cmd` (system Python, `app.py` only); `DEPLOY_TENDER_RADAR.cmd` / `deploy_live.ps1` (runs `make_seed.py`, `vercel --prod`, `npm run deploy`) | |
+
+**Data flow.**
+- The PC refreshes all sources, then pushes changed rows and **mirrors every row** to production through
+  `/api/push_tenders` with the push key.
+- Vercel cron (02:30 and 14:30 UTC) refreshes a serverless subset and writes the Blob.
+- **Nothing flows from the Blob back to the PC.** The local `tenders.db` is *not* the production database: production
+  has cron-only rows plus user state (stars, notes, reviews, push subscriptions).
+
+## 3. Contracts that must not break
+
+- **`opp.id` is immutable.** Notes, stars, `reviewed_at`, `/api/doc`, `/api/push_tenders` and the live Blob all key on
+  it. Link rows, never merge or delete them.
+- **`upsert()` must never write user columns** (`notes`, `starred`, `reviewed_at`, `alerted_deadline`, `manual`).
+  These are not in `FIELDS` (`tenders.py:288-289`) and never sync between instances.
+- **`upsert()` keeps the old non-empty value when the new one is empty** (`:398`). Clearing a wrong value needs an
+  explicit UPDATE.
+- **`opp.docs`** is `''` or exactly `json.dumps({"bid": b, "rfp": r})`.
+  - `upsert` compares raw strings, so even key order counts as a change.
+  - The UI calls `JSON.parse` on a string.
+  - `push_tenders` truncates the field at 4,000 characters.
+  - `_rfp_boost` adds +10 whenever `rfp` is non-empty.
+- **`meta.last_refresh`** = `{at, summary{new, updated, unchanged, new_ids}, errors[str],
+  sources[{name, enabled, ok, error, count, new, secs, ...}]}`. Add keys, never rename them. Without `ok` the UI shows a
+  source as failed. It is read by `dashboard.html`, `crontrig.py`, `/api/health` and `notify_preview`.
+- **Step names are keys** in `meta` and `source_health`: "World Bank", "ADB", "UNDP", "GeM", "GeM documents",
+  "Static portals", "CPPP", "State portals (GeP)", "Document enrichment", "Money fields".
+- **`/api/push_tenders`:** header `X-Push-Key`, body `{items: [...]}` with at most 500 items, response
+  `{new, updated, unchanged, total}`. Unknown keys are dropped. Local and live may run different code versions, so
+  schema changes must be additive.
+- **`/api/cron`** uses `Authorization: Bearer <CRON_SECRET>`. `crontrig.py` prints `summary` and
+  `sources[name/ok/count/new/secs/error]`.
+- **Vercel.**
+  - `maxDuration` 300 s, region bom1, `/tmp` ephemeral; responses capped at about 4.5 MB; bundle limit about 250 MB.
+  - `config.toml` is read **at import**, so a config change needs a redeploy.
+  - There are no background threads: a refresh runs inside the request, and the Blob upload happens after the handler
+    returns.
+- **Front end.**
+  - Hash routes `#opps #docs #nic #regions #coverage #automation` are used by the manifest shortcuts.
+  - Every fetch path is relative, so one page serves both origins.
+  - `sw.js` caches `/api/data` by its exact URL: bump `CACHE_NAME` whenever caching changes.
+  - Deploy Vercel and Cloudflare `dist/` together.
+- **CAPTCHA.**
+  - `CHARSET` is digits plus lowercase, 37 classes, input 1x64x192 in the range 0..1. The two `config.py` copies must
+    stay identical.
+  - CPPP answers are submitted uppercase; `/feedback` lowercases them.
+  - Ensemble confidence depends on member order and weights: any change means recalibrating.
+  - `/solve` returns `{text, confidence, accepted, mode, ms}`.
+- **`TENDER_DB`** is read on every `db()` call. It is the test-isolation hook.
+
+## 4. Traps (each one has bitten or nearly bitten)
+
+- **Starting `app.py` / `RUN_TENDER_RADAR.cmd`** starts a full refresh within about 60 s if the last one is more than
+  `refresh_hours` old. That means about 29 minutes of scraping, desktop toasts, and a push plus **full mirror to
+  production**. Never start it "just to look".
+- **Import-time side effects.** `tenders.py` resolves the DB at import: it copies `seed.db` locally if `tenders.db` is
+  missing, and downloads the Blob on Vercel. Never import these in tests or tools, because they act at import:
+  - `crontrig.py` calls the production cron;
+  - `pushp.py` pushes to production;
+  - `make_seed.py`, `gem_login.py`, `probe_*.py`, `localrefresh.py`, `pz*.py`, `px*.py`.
+- **A bare `pytest` at the root** walks `data/` (207,851 files) and collects `test_all.py`, which POSTs to the running
+  app. Use the root `pytest.ini` (Phase 0).
+- **onnxruntime quantisation writes `<input>-inferred.onnx` next to the input.** This happened once on 2026-11-28: the
+  file was transient, but it changed the `models/` folder timestamp. Always quantise copies outside `models/`.
+- **Fetchers return `[]` on any exception, and `refresh()` reports `ok=True`.** A count of 0 is never evidence of
+  health until Phase 2 lands.
+- **Serverless rotation uses the day of the year,** and both crons fetch the same slice. Each static portal runs on
+  6 consecutive days, then waits about 37. GeP runs 2 portals a day on a 31-day cycle.
+- **Dates use the server's `date.today()`**, which is UTC on Vercel. Deadlines are date-only strings.
+- **The files edited on 2026-11-28 have CRLF line endings** (`server.py`, `app.py`, `tenders.py`, `fetch_static.py`,
+  `fetch_stategep.py`). Everything else is LF.
+- **`TENDER_RADAR_COMPREHENSIVE_AUDIT.md` §13.1 contains plaintext secrets** until it is redacted (decision D3). Never
+  copy from it.
+- **Vercel preview deployments may carry the production `BLOB_READ_WRITE_TOKEN`.** If so, a preview reads and writes
+  the production DB. Check the variable's environment scoping first.
+- **A cold-start Blob download failure falls back to `seed.db`** (`tenders.py:33-45`). Until Phase 10.1 (or the
+  pull-forward), a following write can upload that seed over production.
+- **`config.toml` ships to Vercel** (it drives keywords, portals and notify settings) and contains `push_key`.
+- **Duplicate step name "GeM documents"** (public and login). Phase 2 renames them.
+- **`improve.py calibrate()` rewrites `models/thresholds.json`** and keeps only the `best` and `fast` keys. Never run
+  it against `models/`.
+- **Opening a tender drawer in the UI POSTs `/api/review`.** On production that writes user state and triggers a
+  whole-database upload, so smoke tests must use direct `/api/doc?id=…` URLs and `curl` without cookies.
+- **The deploy scripts upload the working folder, not a commit.** The Cloudflare script uses `--commit-dirty=true`.
+  `deploy_live.ps1` also reads a `.vercel_deploy_token` file from the root or `tender_dashboard/`, so keep that file
+  out of git and out of the Vercel bundle.
+- **A missing push key silently skips the push** (`tenders.py:1419-1420, 1550`, `fetch_stategep.py:352`). It does
+  not raise an error.
+- **Browser-fingerprint impersonation to get past bot walls:**
+  - ADB, `safari15_5` against a Cloudflare challenge (`tenders.py:559-567`);
+  - DPIIT, `chrome124` against Akamai (`fetch_static.py:1957-1972`);
+  - serverless GeP, `chrome124` (`fetch_stategep.py:271`).
+  Pending decision D19; never extend it.
+- **CAPTCHA automation is still wired on everywhere** (serverless CPPP and GeP, local workers). It fails today only
+  for unrelated reasons, so fixing a parser can silently re-enable it. Plan Phase 1 adds the
+  `[captcha] automation = "off"` switch.
+- **Saved portal pages** (`stategep_*.html`, `manual_result.html`) contain session form tokens. Scrub them before they
+  become fixtures.
+
+## 5. Credentials (names and consumers only)
+
+| Name | Stored | Read by | Notes |
+|---|---|---|---|
+| `VERCEL_OIDC_TOKEN` | `tender_dashboard/.env.local` | nothing | Expired 2026-10-03; excluded from git and Vercel |
+| `CRON_SECRET` | Vercel env; `tender_dashboard/.env.secrets` | `app.py` `/api/cron`, `/api/push/test`; `crontrig.py` | |
+| push key | Vercel env `TENDER_PUSH_KEY` (server side); `config.toml [push].push_key` (clients) | `app.py:600`; `tenders.py` push and mirror, `fetch_stategep.py`, `pushp.py` | Migration plan: plan §9.3 |
+| `TENDER_LOGIN_USER` / `TENDER_LOGIN_PASSWORD` / `TENDER_SESSION_SECRET` | Vercel env (presence unverified) | `app.py:38-57` | Missing ⇒ the app is open (fail-open) |
+| `BLOB_READ_WRITE_TOKEN` | Vercel env | `cloudsync.py:21` | Not present locally |
+| `VAPID_*`, `TENDER_TELEGRAM_*` | Vercel env (unverified); `config.toml` Telegram fields empty | `tenders.py` notifiers | |
+
+## 6. Baseline numbers worth remembering (2026-11-28, local DB copy from the 11-26 run)
+
+- 5,137 rows: 1,350 open, of which 842 have no deadline. 313 open rows score 25 or more. 1,672 rows have documents.
+- CPPP has had no rows since 2026-10-15; GeP none since 2026-10-06. Both are reported `ok=True`.
+- The 11-26 run sent 218 reminders and 569 new-bid lines; most score below 25, and the 80-line cap hid 138.
+- `/api/data` is 5.88 MB raw / 862 KB gzip. Each write uploads the whole 5.16 MB DB. Every SQL query takes 45 ms or
+  less.
+- Relevance precision at 25 is about 0.25-0.34; the prototype v2 reaches about 0.85-0.91 on an AI-labelled holdout.
+
+## 7. Decisions
+
+Recorded as they are made. Plan section 5 lists D1-D18 with their defaults.
+
+| # | Decision | Answer | Date |
+|---|---|---|---|
+| | *(none yet)* | | |
