@@ -13,7 +13,8 @@ def fake_sources(monkeypatch, tmp_db):
     """Every fetcher replaced; CPPP and GeP fail the test if they are called at all."""
     cfg = {"cppp": {"enabled": True}, "stategep": {"enabled": True, "portals": [{"name": "TN GeP"}]},
            "static": {"enabled": True, "portals": ["bhel", "nabard"]}, "gem": {"enabled": True},
-           "notify": {"desktop": False, "include_all": True, "deadlines": {"include_all": True}}}
+           "notify": {"desktop": False, "include_all": True, "deadlines": {"include_all": True}},
+           "captcha": {"automation": "off"}}
     monkeypatch.setattr(T, "load_config", lambda: cfg)
     item = lambda i, src: {"id": f"{src.lower()}:{i}", "source": src, "title": f"RFP for study {i}", "status": "open"}
     monkeypatch.setattr(T, "fetch_worldbank", lambda p, days=60: [item(1, "World Bank")])
@@ -54,8 +55,8 @@ def test_refresh_gates_captcha_portals_and_records_health(fake_sources):
     src = {s["name"]: s for s in lr["sources"]}
     for name in ("CPPP", "State portals (GeP)"):
         assert src[name]["ok"] is False and src[name]["outcome"] == "CAPTCHA_UNAVAILABLE"
-        assert "decision D7" in src[name]["error"]
-        assert health[name]["outcome"] == "CAPTCHA_UNAVAILABLE" and health[name]["error"].startswith("[not_authorised]")
+        assert "switched off" in src[name]["error"]
+        assert health[name]["outcome"] == "CAPTCHA_UNAVAILABLE" and health[name]["error"].startswith("[switched_off]")
     assert src["GeM documents"]["count"] == 3 and src["Money fields"]["count"] == 2  # int counts, not 0
     assert "GeM documents (login)" in src and src["GeM documents (login)"]["enabled"] is False
     assert health["Static: bhel"]["outcome"] == "NETWORK_FAILURE" and health["Static: bhel"]["error"].startswith("[tls]")
@@ -76,7 +77,7 @@ def test_last_success_survives_an_empty_run(fake_sources, monkeypatch):
 
 
 def test_captcha_automation_switch_values():
-    assert not T.captcha_automation({}) and not T.captcha_automation({"captcha": {"automation": "off"}})
+    assert T.captcha_automation({}) and not T.captcha_automation({"captcha": {"automation": "off"}})  # owner, 2026-11-29
     assert T.captcha_automation({"captcha": {"automation": "on"}}) and T.captcha_automation({"captcha": {"automation": True}})
 
 
@@ -131,3 +132,17 @@ def test_static_portal_outcomes_are_classified(monkeypatch):
                    "empty": ("SUCCESS_EMPTY", ""), "ok": ("SUCCESS_WITH_RESULTS", ""),
                    "down": ("NETWORK_FAILURE", "connection")}
     assert len(items) == 2
+
+
+def test_automation_is_on_by_default(fake_sources, monkeypatch):
+    """Owner's decision (2026-11-29): automated CAPTCHA solving is the app's purpose, so CPPP and GeP are not gated."""
+    import fetch_stategep
+    del fake_sources["captcha"]
+    monkeypatch.setattr(T, "fetch_cppp", lambda *a, **k: [])
+    monkeypatch.setattr(fetch_stategep, "fetch_stategep_all", lambda *a, **k: [])
+    monkeypatch.setattr(fetch_stategep, "fetch_stategep_serverless_all", lambda *a, **k: [])
+    T.refresh()
+    lr, _ = _last_refresh()
+    src = {s["name"]: s for s in lr["sources"]}
+    for name in ("CPPP", "State portals (GeP)"):
+        assert src[name].get("outcome") != "CAPTCHA_UNAVAILABLE", src[name]

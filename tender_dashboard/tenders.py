@@ -213,8 +213,8 @@ AUTO_GEP = {"Tamil Nadu", "Madhya Pradesh", "Odisha", "Maharashtra", "Uttar Prad
             "Mizoram", "Nagaland", "Arunachal Pradesh"}
 
 
-CAPTCHA_PAUSED_NOTE = ("Automated search paused: this portal needs a CAPTCHA, and automated solving is off until it is "
-                       "authorised (decision D7). Check it by hand.")
+CAPTCHA_PAUSED_NOTE = ("Automated search paused: this portal needs a CAPTCHA, and automated solving is switched off "
+                       "in config.toml ([captcha] automation). Check it by hand.")
 
 
 def portals(cfg=None):
@@ -1526,10 +1526,11 @@ FAILURE_OUTCOMES = {"NETWORK_FAILURE", "TIMEOUT", "ACCESS_RESTRICTED", "INTEGRAT
 
 
 def captcha_automation(cfg):
-    """True only when config.toml [captcha] automation is explicitly on (plan decision D7). Off by default:
-    CPPP and NIC-GeP are then not searched automatically and say so in the automation table."""
-    v = str(((cfg or {}).get("captcha", {}) or {}).get("automation", "off")).strip().lower()
-    return v in ("on", "true", "yes", "1")
+    """Automated CAPTCHA solving for CPPP and NIC-GeP: ON unless config.toml [captcha] automation is explicitly off.
+    The owner decided on 2026-11-29 that automated solving is the purpose of the app (decision D7, revised).
+    "off" pauses both portals, which then say so in the automation table."""
+    v = str(((cfg or {}).get("captcha", {}) or {}).get("automation", "on")).strip().lower()
+    return v not in ("off", "false", "no", "0")
 
 
 def next_health(prev, outcome, reason="", count=0, new=0, error="", secs=0.0, now=None):
@@ -1616,9 +1617,9 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
             continue
         if name in gated and not automation:
             rec.update(ok=False, outcome="CAPTCHA_UNAVAILABLE",
-                       error="Not searched: automated CAPTCHA solving is off until it is authorised (decision D7). "
-                             "Check this portal by hand.")
-            health_rows.append((name, next_health(health.get(name), "CAPTCHA_UNAVAILABLE", reason="not_authorised",
+                       error="Not searched: automated CAPTCHA solving is switched off ([captcha] automation in "
+                             "config.toml). Check this portal by hand.")
+            health_rows.append((name, next_health(health.get(name), "CAPTCHA_UNAVAILABLE", reason="switched_off",
                                                   error=rec["error"])))
             continue
         sub = lambda msg, f, i=i: progress(msg, (i + min(max(f, 0), 1)) / len(steps))

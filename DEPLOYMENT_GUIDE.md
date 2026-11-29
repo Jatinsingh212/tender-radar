@@ -114,7 +114,7 @@ Each one needs a Vercel redeploy to take effect.
 
 | Switch | Where | Effect |
 |---|---|---|
-| `[captcha] automation = "on"` | `config.toml` | Re-enables automated CAPTCHA solving for CPPP and NIC-GeP. **Only with a recorded authorisation (decision D7).** Default: off. |
+| `[captcha] automation = "off"` | `config.toml` | Pauses automated CAPTCHA solving for CPPP and NIC-GeP; they then show as `CAPTCHA_UNAVAILABLE`. Default: on (owner's decision, 2026-11-29: automated solving is the app's purpose). |
 | `[docs] allowed_hosts_extra = ["host"]` | `config.toml` | Adds a document host to the `/api/doc` allowlist. Look for `/api/doc ... refused: host not on the document allowlist` in the Vercel logs. |
 | `[tls] insecure_hosts = ["host"]` | `config.toml` | Fetches that host without certificate verification, logged on each use, for plain requests and browser (Playwright) pages alike. Keep it empty; it can never cover World Bank, ADB, UNDP, GeM, Vercel, Blob or Telegram. A portal that needs it shows as `NETWORK_FAILURE` with reason `tls` in the source health. The PC app reads it at the next refresh. |
 | `TENDER_SESSION_EPOCH` | Vercel env var | Setting or changing it signs every device out (session revocation, decision D20). |

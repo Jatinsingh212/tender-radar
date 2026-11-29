@@ -11,15 +11,14 @@ sends deadline reminders, and exports to Excel. It runs on your PC and installs 
 |---|---|---|
 | World Bank (India) | automated: official API | every refresh |
 | GeM | automated: public bid listing, keyword search | keywords in `config.toml` → `[gem]`; no login or CAPTCHA involved |
-| CPPP | **manual check while CAPTCHA automation is off** | its search is behind a CAPTCHA; see below |
-| NIC-GeP state portals (12) | **manual check while CAPTCHA automation is off** | its search is behind a CAPTCHA; see below |
+| CPPP | automated: keyword search via the captcha solver + document scan | solver at `127.0.0.1:8000`, mode=cppp |
+| NIC-GeP state portals (12) | automated: worker + solver, docs scanned | local machine only, pushes to live app |
 | ADB | automated: best-effort public feed | anti-bot may block individual runs |
 | PSUs, boards, councils, remaining states/UTs | manual | "Add an opportunity" form, plus a "Checked today" checklist |
 
-CPPP and the state NIC portals put their search behind a CAPTCHA. Automated solving is **off** (`config.toml`
-`[captcha] automation = "off"`, the default) until its use on those portals is authorised (plan decision D7). While
-it is off, a refresh does not search them, records them as `CAPTCHA_UNAVAILABLE`, and the Portal checklist marks
-them for a manual check. The trained solver and its models are kept unchanged.
+CPPP and the state NIC portals put their search behind a CAPTCHA, which the app solves automatically with its
+trained solver: that is the app's purpose (owner's decision, 2026-11-29). `config.toml` `[captcha] automation = "off"`
+pauses both portals; they then show as `CAPTCHA_UNAVAILABLE` and the Portal checklist marks them for a manual check.
 
 ## Run on your PC
 

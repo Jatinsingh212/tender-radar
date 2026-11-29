@@ -210,7 +210,7 @@ Configured in [`tender_dashboard/vercel.json`](tender_dashboard/vercel.json):
 ```
 Vercel calls `/api/cron` twice a day, at 02:30 and 14:30 UTC (08:00 and 20:00 IST), with the `CRON_SECRET` bearer
 token. Each run refreshes the reachable sources, evaluates deadlines and sends the alerts, without keeping a computer
-powered on. CPPP and the NIC-GeP portals are not searched while CAPTCHA automation is off (decision D7). Deploying,
+powered on. CPPP and the NIC-GeP portals are searched with the automated CAPTCHA solver. Deploying,
 verifying and rolling back are described in [`DEPLOYMENT_GUIDE.md`](DEPLOYMENT_GUIDE.md).
 
 ---
