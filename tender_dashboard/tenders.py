@@ -29,6 +29,7 @@ from outcomes import (FAILURE_OUTCOMES, PORTAL_GROUPS, OutcomeError, ParseFailur
                       http_failure, http_outcome, next_health, ran_for, require_module, run_ran, run_result,
                       step_role)
 from rotation import rotate_slice  # noqa: F401  (plan Phase 2 item 6)
+from captcha_image import answer_problem  # plan Phase 4 item 7
 import dates  # plan Phase 3 item 3
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -1253,6 +1254,8 @@ def fetch_cppp(progress, cfg, solver_url="http://127.0.0.1:8000", deadline_ts=No
     mode = c.get("mode", "cppp")   # cppp = the CPPP-fine-tuned model; the general fast ensemble outvotes it on cppp-style CAPTCHAs
     solver_mode = c.get("solver_mode", "")   # "" | "inline" - inline skips the HTTP solver entirely
     max_retries = c.get("max_retries", 8)
+    answer_len = int(c.get("captcha_length", 6))  # every real CPPP CAPTCHA seen has six characters
+    min_conf = float(c.get("min_confidence", 0.0))  # off until calibrated on real labelled CAPTCHAs (Phase 4 item 9)
     # server-side document links from each tender's detail page: off until a captured page proves they work
     # (CPPP-8: they never did, and the detail requests cost time and portal load)
     fetch_details = c.get("fetch_details", False)
@@ -1268,16 +1271,38 @@ def fetch_cppp(progress, cfg, solver_url="http://127.0.0.1:8000", deadline_ts=No
     # otherwise the bundled int8 specialist running in-process (serverless deploys)
     import solver_inline
 
+    solver_headers = captcha_api_headers(cfg)
+    used = {"mode": mode}  # which solver answered the last CAPTCHA (for the label's provenance)
+
     def solve_captcha(img_bytes, session):
+        """(text, confidence) from the local solver server, or from the bundled model in-process."""
         if solver_mode != "inline":
             try:
-                r = requests.post(f"{solver}/solve?mode={mode}", files={"image": img_bytes}, timeout=8)
+                r = requests.post(f"{solver}/solve?mode={mode}", files={"image": img_bytes}, headers=solver_headers,
+                                  timeout=8)
                 r.raise_for_status()
-                return r.json().get("text", "")
+                data = r.json()
+                used["mode"] = mode
+                return data.get("text", ""), float(data.get("confidence") or 0.0)
             except Exception:
                 if not solver_inline.available():
-                    return ""
-        return solver_inline.solve_png(img_bytes)
+                    return "", 0.0
+        used["mode"] = "inline"
+        return solver_inline.solve_png_scored(img_bytes)
+
+    def post_label(img_bytes, text, confidence, verdict, kw):
+        """Send a CAPTCHA and the answer the portal judged to the solver's /feedback, with its provenance (plan Phase 4
+        item 8, CML-6): verdict "portal_accepted" only after a results page, "portal_rejected" for a refused answer.
+        The solver stores only what it can verify came with its API key; nothing here waits for it."""
+        if not solver_headers:
+            return  # /feedback needs the solver's API key (SEC-12); without one no label is written
+        meta = {"source": "cppp", "verdict": verdict, "mode": used["mode"], "confidence": round(confidence, 4),
+                "keyword": kw, "at": time.time()}
+        try:
+            requests.post(f"{solver}/feedback", files={"image": img_bytes},
+                          data={"text": text, "meta": json.dumps(meta)}, headers=solver_headers, timeout=5)
+        except Exception:
+            pass
 
     out = []
 
@@ -1341,7 +1366,8 @@ def fetch_cppp(progress, cfg, solver_url="http://127.0.0.1:8000", deadline_ts=No
                 try:
                     # CPPP validates the answer CASE-SENSITIVELY (portal change 2026-10): it renders the code
                     # in uppercase, our model answers lowercase - submit uppercase
-                    captcha_text = solve_captcha(img_r.content, session).upper()
+                    answer, confidence = solve_captcha(img_r.content, session)
+                    captcha_text = (answer or "").strip().upper()
                 except Exception as e:
                     fail = ("CAPTCHA_UNAVAILABLE", "solver_unavailable",
                             f"the CAPTCHA solver failed: {type(e).__name__}: {e}")
@@ -1354,6 +1380,11 @@ def fetch_cppp(progress, cfg, solver_url="http://127.0.0.1:8000", deadline_ts=No
                     if no_answer >= 3:  # the solver is down: stop instead of fetching more CAPTCHAs from the portal
                         solver_broken = True
                         break
+                    time.sleep(2)
+                    continue
+                problem = answer_problem(captcha_text, answer_len, confidence, min_conf)
+                if problem:  # an answer that cannot be right is not sent: fetch a new CAPTCHA (CPPP-6, CML-3)
+                    fail = ("CAPTCHA_UNAVAILABLE", "low_confidence", f"answer not submitted: {problem}")
                     time.sleep(2)
                     continue
 
@@ -1372,6 +1403,7 @@ def fetch_cppp(progress, cfg, solver_url="http://127.0.0.1:8000", deadline_ts=No
                 res = session.post(url, data=payload, headers=UA, timeout=15)
                 if "the answer you entered for the captcha was not correct" in res.text.lower() or "math question" in res.text.lower():
                     fail = ("CAPTCHA_UNAVAILABLE", "captcha_rejected", "CPPP rejected the CAPTCHA answer")
+                    post_label(img_r.content, captcha_text, confidence, "portal_rejected", kw)
                     time.sleep(2)
                     continue
                 hit = http_failure(res)
@@ -1387,13 +1419,8 @@ def fetch_cppp(progress, cfg, solver_url="http://127.0.0.1:8000", deadline_ts=No
                             "the CPPP answer has no results table and no 'no records' message" + note)
                     break
 
-                # the portal answered with a results page, so (image, captcha_text) is REAL labelled
-                # training data - save it via the solver's /feedback for the next fine-tune
-                try:
-                    requests.post(f"{solver}/feedback", files={"image": img_r.content},
-                                  data={"text": captcha_text}, timeout=5)
-                except Exception:
-                    pass
+                # the portal answered with a results page, so (image, captcha_text) is a portal-verified label
+                post_label(img_r.content, captcha_text, confidence, "portal_accepted", kw)
 
                 for row in rows:
                     cols, hrefs = [c["text"] for c in row], [h for c in row for h in c["hrefs"]]
@@ -1783,6 +1810,30 @@ def enrich_money(progress=lambda m, f: None, cfg=None):
     con.close()
     progress(f"Money fields filled for {done} notices", 1.0)
     return done  # rows updated (refresh() records it as the step count)
+
+
+def captcha_api_key(cfg):
+    """The key the CAPTCHA solver server expects in X-API-Key (its API_KEY): the CAPTCHA_API_KEY environment
+    variable, else config.local.toml [captcha] api_key, else config.toml [captcha] api_key; "" when none is set.
+    Nothing here logs or returns the key anywhere else (SEC-12)."""
+    key = os.environ.get("CAPTCHA_API_KEY", "").strip()
+    if not key:
+        local = os.path.join(HERE, "config.local.toml")
+        if os.path.exists(local):
+            try:
+                with open(local, "rb") as f:
+                    key = str((tomllib.load(f).get("captcha") or {}).get("api_key") or "").strip()
+            except Exception:
+                key = ""
+    if not key:
+        key = str(((cfg or {}).get("captcha") or {}).get("api_key") or "").strip()
+    return key
+
+
+def captcha_api_headers(cfg):
+    """{"X-API-Key": key} for requests to the CAPTCHA solver, or {} without a key."""
+    key = captcha_api_key(cfg)
+    return {"X-API-Key": key} if key else {}
 
 
 def push_settings(cfg):

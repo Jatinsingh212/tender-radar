@@ -41,6 +41,7 @@ the times you add under **Auto → Schedule** (e.g. 8:00, 13:00, 18:00 Mon–Sat
 | `TENDER_HOST` | listen address (default `127.0.0.1`, this PC only) |
 | `TENDER_PUSH_KEY` | key for the PC's pushes to the live app. Read before `config.local.toml` and `config.toml` `[push] push_key`, so the key can move out of the files without a code change (plan 9.3, done with the manager). |
 | `TENDER_TELEGRAM_TOKEN`, `TENDER_TELEGRAM_CHAT_ID` | Telegram alerts (bot from @BotFather, chat ID from @userinfobot) |
+| `CAPTCHA_API_KEY` | the key of the local CAPTCHA solver (`server.py`, its `API_KEY`), sent as `X-API-Key`. Also read from `config.local.toml` `[captcha] api_key`. Without it the solver's `/feedback` stays off, so no CAPTCHA label is saved. |
 | `TENDER_DB` | database location (default `tenders.db` next to the app) |
 
 On this PC the app also refuses cross-site requests to its API and requests for any host name other than this PC's

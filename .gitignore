@@ -21,6 +21,7 @@ config.local.toml
 *.db-journal
 /backups/
 db_backups/
+/experiments/
 diagnostics/
 /doc_store/
 

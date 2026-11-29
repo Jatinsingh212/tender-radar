@@ -28,6 +28,8 @@ Portals and options are configured in config.toml:
     max_docs = 25            # PC: detail pages read per portal for documents
     serverless_per_run = 2   # cloud: portals per run
     serverless_budget = 45   # cloud: time for the whole GeP pass, inside the cron's 300 s
+    captcha_length = 6       # answers of another length are not submitted (Phase 4)
+    min_confidence = 0.0     # off until a threshold is calibrated on real labelled CAPTCHAs (Phase 4)
 """
 import base64
 import html as _html
@@ -52,6 +54,7 @@ DEFAULT_ATTEMPTS = 8
 DEFAULT_BUDGET_SECS = 900.0      # PC pass: about 15 minutes (plan Phase 3 item 7)
 SERVERLESS_BUDGET_SECS = 45.0    # cloud pass: a share of the cron's 300 s
 DEFAULT_MAX_DOCS = 25
+ANSWER_LENGTH = captcha_image.ANSWER_LENGTH  # NIC-GeP CAPTCHAs have six characters
 ACTIVE_PATH = "/nicgep/app?page=FrontEndLatestActiveTenders&service=page"
 # portal name -> {"outcome", "reason", "ran", "count", "error", "secs", "ids"} for the portals of the last
 # fetch_stategep_all() / fetch_stategep_serverless_all() call; refresh() turns them into "GeP: <portal>" rows
@@ -142,8 +145,8 @@ def _inline_gep_solver():
 
 
 def _solve_inline(png):
-    """The bundled GeP model's answer for one CAPTCHA, read from the image composited on white."""
-    return _inline_gep_solver().solve([captcha_image.load_captcha(png)])[0]
+    """The bundled GeP model's (answer, confidence) for one CAPTCHA, read from the image composited on white."""
+    return _inline_gep_solver().solve_scored([captcha_image.load_captcha(png)])[0]
 
 
 class _GepSolver:
@@ -151,19 +154,36 @@ class _GepSolver:
     in-process (STATEGEP-3: the server is often not running on the PC). The CPPP and general models are never used
     for NIC images (CML-7). If the server stops answering mid-run, the rest of the run solves in-process."""
 
-    def __init__(self, solver_url):
+    def __init__(self, solver_url, api_key=""):
         self.url = (solver_url or "").rstrip("/")
+        self.headers = {"X-API-Key": api_key} if api_key else {}
         self.mode = "stategep" if self.url and "stategep" in _solver_modes(self.url) else "inline"
 
     def solve(self, png):
+        """(answer, confidence) for one CAPTCHA."""
         if self.mode == "stategep":
             try:
-                r = requests.post(f"{self.url}/solve?mode=stategep", files={"image": png}, timeout=30)
+                r = requests.post(f"{self.url}/solve?mode=stategep", files={"image": png}, headers=self.headers,
+                                  timeout=30)
                 r.raise_for_status()
-                return r.json().get("text", "")
+                data = r.json()
+                return data.get("text", ""), float(data.get("confidence") or 0.0)
             except Exception:
                 self.mode = "inline"
         return _solve_inline(png)
+
+    def label(self, png, text, confidence, verdict, portal):
+        """Send a CAPTCHA and the portal's verdict on the answer to the solver's /feedback with its provenance (plan
+        Phase 4 item 8; STATEGEP-8: GeP saved nothing). Only with the solver server and its API key; never raises."""
+        if not (self.url and self.headers):
+            return
+        meta = {"source": "stategep", "portal": portal, "verdict": verdict, "mode": self.mode,
+                "confidence": round(float(confidence or 0.0), 4), "at": time.time()}
+        try:
+            requests.post(f"{self.url}/feedback", files={"image": png},
+                          data={"text": text, "meta": json.dumps(meta)}, headers=self.headers, timeout=5)
+        except Exception:
+            pass
 
 
 def _get_captcha_png(page, portal_name="", progress=lambda m, f: None, timeout_ms=15000, visit=None):
@@ -322,12 +342,15 @@ def _finish(items):
 
 # ---------------------------------------------------------------- one portal
 def fetch_portal(portal, progress=lambda m, f: None, solver_url=DEFAULT_SOLVER_URL, attempts=DEFAULT_ATTEMPTS,
-                 visit=None, deadline=None, max_docs=DEFAULT_MAX_DOCS):
+                 visit=None, deadline=None, max_docs=DEFAULT_MAX_DOCS, api_key="", answer_len=ANSWER_LENGTH,
+                 min_confidence=0.0):
     """One captcha'd search pass over one NIC GeP portal in a headless browser -> opportunity dicts. visit (a
-    _Visit) collects why attempts failed; deadline (a time.time() value) stops further attempts and detail pages."""
+    _Visit) collects why attempts failed; deadline (a time.time() value) stops further attempts and detail pages.
+    An answer that cannot be right (captcha_image.answer_problem) is not submitted: the page is reloaded for a new
+    CAPTCHA (plan Phase 4 item 7; STATEGEP-8)."""
     visit = visit if visit is not None else _Visit()
     base = portal["base"].rstrip("/")
-    solver = _GepSolver(solver_url)
+    solver = _GepSolver(solver_url, api_key)
     active = base + ACTIVE_PATH
     items = []
     from playwright.sync_api import sync_playwright
@@ -347,30 +370,40 @@ def fetch_portal(portal, progress=lambda m, f: None, solver_url=DEFAULT_SOLVER_U
                     page.wait_for_timeout(1200)
                     continue
                 try:
-                    text = solver.solve(png)
+                    text, conf = solver.solve(png)
                 except Exception as e:
                     visit.fail("CAPTCHA_UNAVAILABLE", "solver_unavailable",
                                f"the CAPTCHA solver failed: {type(e).__name__}: {e}")
                     progress(f"{portal['name']}: {type(e).__name__}", attempt / attempts)
                     time.sleep(2)
                     continue
+                text = (text or "").strip().upper()
                 if not text:
                     visit.fail("CAPTCHA_UNAVAILABLE", "solver_unavailable", "the CAPTCHA solver gave no answer")
                     page.goto(active, timeout=60000)
                     page.wait_for_timeout(1200)
                     continue
+                problem = captcha_image.answer_problem(text, answer_len, conf, min_confidence)
+                if problem:
+                    visit.fail("CAPTCHA_UNAVAILABLE", "low_confidence", f"answer not submitted: {problem}")
+                    page.goto(active, timeout=60000)
+                    page.wait_for_timeout(1200)
+                    continue
                 progress(f"{portal['name']}: captcha attempt {attempt + 1} ({solver.mode})", attempt / attempts)
-                page.fill("#captchaText", text.upper())
+                page.fill("#captchaText", text)
                 page.locator("#Submit").click()
                 page.wait_for_load_state("domcontentloaded")
                 page.wait_for_timeout(2200)
                 html = page.content()
                 if "Invalid Captcha" in html or html.find("S.No") == -1:
                     _answer_failure(visit, html, portal["name"])
+                    if "Invalid Captcha" in html:
+                        solver.label(png, text, conf, "portal_rejected", portal["name"])
                     page.goto(active, timeout=60000)
                     page.wait_for_timeout(1200)
                     continue
                 visit.accepted(html)
+                solver.label(png, text, conf, "portal_accepted", portal["name"])
                 items = _parse_listing(html, portal)
                 site_files = _site_files(html, base)
                 # server-side document capture: visit each detail page (capped) in this session, so the bid popup
@@ -420,7 +453,8 @@ def _parse_tapestry_form(html):
     return data, True
 
 
-def fetch_portal_serverless(portal, progress=lambda m, f: None, attempts=4, max_docs=5, visit=None, deadline=None):
+def fetch_portal_serverless(portal, progress=lambda m, f: None, attempts=4, max_docs=5, visit=None, deadline=None,
+                            answer_len=ANSWER_LENGTH, min_confidence=0.0):
     """One NIC GeP portal without a browser: plain-HTTP Tapestry form flow.
 
     Proven 2026-10: with a Chrome TLS fingerprint the session is accepted
@@ -460,7 +494,8 @@ def fetch_portal_serverless(portal, progress=lambda m, f: None, attempts=4, max_
                 progress(f"{portal['name']}: no usable CAPTCHA image ({what})", 0)
                 visit.fail("CAPTCHA_UNAVAILABLE", "captcha_blank", f"no usable CAPTCHA image ({what})")
                 return []
-            text = _solve_inline(png)
+            text, conf = _solve_inline(png)
+            text = (text or "").strip().upper()
             data, ok = _parse_tapestry_form(html)
             if not ok:
                 visit.fail("INTEGRATION_ERROR", "no_search_form", "the Active Tenders search form was not on the page")
@@ -468,7 +503,11 @@ def fetch_portal_serverless(portal, progress=lambda m, f: None, attempts=4, max_
             if not text:
                 visit.fail("CAPTCHA_UNAVAILABLE", "solver_unavailable", "the CAPTCHA solver gave no answer")
                 continue
-            data["captchaText"] = text.upper()
+            problem = captcha_image.answer_problem(text, answer_len, conf, min_confidence)
+            if problem:  # not submitted; the next attempt loads a new CAPTCHA (STATEGEP-8)
+                visit.fail("CAPTCHA_UNAVAILABLE", "low_confidence", f"answer not submitted: {problem}")
+                continue
+            data["captchaText"] = text
             html2 = s.post(f"{base}/nicgep/app", data=data, timeout=40).text
             if "Invalid Captcha" in html2 or html2.find("S.No") == -1:
                 _answer_failure(visit, html2, portal["name"])
@@ -542,11 +581,19 @@ def fetch_stategep_serverless_all(progress=lambda m, f: None, cfg=None, per_run=
     pool = enabled_portals(cfg)
     portals = rotation.rotate_slice(pool, int(per_run or sg.get("serverless_per_run", 2)), cursor)
     return _pass(portals, len(pool), fetch_portal_serverless, progress,
-                 float(sg.get("serverless_budget", SERVERLESS_BUDGET_SECS)), cursor, " (serverless)")
+                 float(sg.get("serverless_budget", SERVERLESS_BUDGET_SECS)), cursor, " (serverless)",
+                 answer_len=int(sg.get("captcha_length", ANSWER_LENGTH)),
+                 min_confidence=float(sg.get("min_confidence", 0.0)))
 
 
 def enabled_portals(cfg):
     return [p for p in cfg.get("stategep", {}).get("portals", []) if p.get("enabled", True)]
+
+
+def _api_key(cfg):
+    """The CAPTCHA solver's API key (tenders.captcha_api_key: environment, config.local.toml, config.toml)."""
+    import tenders
+    return tenders.captcha_api_key(cfg)
 
 
 def _app_config():
@@ -569,7 +616,10 @@ def fetch_stategep_all(progress=lambda m, f: None, cfg=None, cursor=None):
     return _pass(portals, len(pool), fetch_portal, progress, float(sg.get("budget_secs", DEFAULT_BUDGET_SECS)), cursor,
                  solver_url=sg.get("solver_url") or DEFAULT_SOLVER_URL,
                  attempts=int(sg.get("captcha_attempts", DEFAULT_ATTEMPTS)),
-                 max_docs=int(sg.get("max_docs", DEFAULT_MAX_DOCS)))
+                 max_docs=int(sg.get("max_docs", DEFAULT_MAX_DOCS)),
+                 api_key=_api_key(cfg),
+                 answer_len=int(sg.get("captcha_length", ANSWER_LENGTH)),
+                 min_confidence=float(sg.get("min_confidence", 0.0)))
 
 
 if __name__ == "__main__":

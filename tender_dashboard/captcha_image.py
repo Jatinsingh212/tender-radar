@@ -58,3 +58,27 @@ def describe(info):
     size = f"{info.get('width', 0)}x{info.get('height', 0)} px" if info.get("width") else "no picture"
     text = f"{info.get('bytes', 0)} bytes, {size}, ink {float(info.get('ink') or 0):.3f}"
     return text + (f": {info['reason']}" if info.get("reason") else "")
+
+
+# ---------------------------------------------------------------- answers (plan Phase 4 item 7)
+ANSWER_LENGTH = 6  # every real CPPP and NIC-GeP CAPTCHA seen so far has six characters
+
+
+def answer_problem(text, expected_len=ANSWER_LENGTH, confidence=None, min_confidence=0.0):
+    """Why a solver's answer must not be submitted, or "" when it may be (CML-3, CPPP-6, STATEGEP-8).
+
+    An answer that cannot be right costs the portal a submission and the run an attempt: an empty answer, characters
+    a CAPTCHA does not use, or the wrong length (2 of the 7 real GeP answers had 5 characters; the length check
+    catches part of the CPPP errors and loses no correct answer, CML-3). min_confidence is off (0) until a threshold
+    is calibrated on independently labelled real CAPTCHAs (plan Phase 4 item 9); the old thresholds were never
+    calibrated on the portals (CML-5)."""
+    t = (text or "").strip()
+    if not t:
+        return "no answer"
+    if not t.isascii() or not t.isalnum():
+        return "characters a CAPTCHA does not use"
+    if expected_len and len(t) != int(expected_len):
+        return f"{len(t)} characters, expected {int(expected_len)}"
+    if min_confidence and confidence is not None and float(confidence) < float(min_confidence):
+        return f"confidence {float(confidence):.2f} is below {float(min_confidence):.2f}"
+    return ""

@@ -63,28 +63,28 @@ def test_compositing_keeps_the_glyphs():
 # ------------------------------------------------------------------ GeP solving: the GeP model only (STATEGEP-3, CML-7)
 def test_gep_solver_uses_the_server_only_for_its_stategep_mode(monkeypatch):
     calls = []
-    monkeypatch.setattr(G, "_solve_inline", lambda png: calls.append("inline") or "abcde")
+    monkeypatch.setattr(G, "_solve_inline", lambda png: calls.append("inline") or ("abcdef", 0.9))
     for modes in ([], ["cppp", "fast"]):
         monkeypatch.setattr(G, "_solver_modes", lambda url, m=modes: m)
         s = G._GepSolver("http://127.0.0.1:8000")
-        assert s.mode == "inline" and s.solve(b"png") == "abcde"
+        assert s.mode == "inline" and s.solve(b"png") == ("abcdef", 0.9)
 
     class R:
         def raise_for_status(self):
             pass
 
         def json(self):
-            return {"text": "srv12"}
+            return {"text": "srv123", "confidence": 0.97}
     posted = []
     monkeypatch.setattr(G, "_solver_modes", lambda url: ["stategep", "cppp"])
     monkeypatch.setattr(G.requests, "post", lambda url, **k: posted.append(url) or R())
     s = G._GepSolver("http://127.0.0.1:8000")
-    assert s.solve(b"png") == "srv12" and posted == ["http://127.0.0.1:8000/solve?mode=stategep"]
+    assert s.solve(b"png") == ("srv123", 0.97) and posted == ["http://127.0.0.1:8000/solve?mode=stategep"]
 
     def down(url, **k):
         raise G.requests.ConnectionError("server stopped")
     monkeypatch.setattr(G.requests, "post", down)
-    assert s.solve(b"png") == "abcde" and s.mode == "inline"  # the rest of the run solves in-process
+    assert s.solve(b"png") == ("abcdef", 0.9) and s.mode == "inline"  # the rest of the run solves in-process
 
 
 @pytest.mark.model
@@ -120,7 +120,7 @@ def fake_curl(monkeypatch):
     monkeypatch.setitem(sys.modules, "curl_cffi", mod)
     monkeypatch.setattr(G, "_inline_gep_solver", lambda: object())
     seen = []
-    monkeypatch.setattr(G, "_solve_inline", lambda png: seen.append(C.check_captcha(png)[0]) or "abc12z")
+    monkeypatch.setattr(G, "_solve_inline", lambda png: seen.append(C.check_captcha(png)[0]) or ("abc12z", 0.95))
     monkeypatch.setattr(G.time, "sleep", lambda s: None)
     return pages, sessions, seen
 
@@ -311,7 +311,7 @@ def fake_cppp(monkeypatch):
             pass
 
         def json(self):
-            return {"text": "abc12"}
+            return {"text": "abc12x"}
     monkeypatch.setattr(T.requests, "Session", Session)
     monkeypatch.setattr(T.requests, "post", lambda url, **k: Solver())
     monkeypatch.setattr(T.time, "sleep", lambda s: None)
@@ -321,7 +321,7 @@ def fake_cppp(monkeypatch):
 def test_cppp_rows_dates_and_scope(fake_cppp):
     out = T.fetch_cppp(lambda m, f: None, {"cppp": {"keywords": ["consultancy"]}})
     assert not isinstance(out, O.Partial) and len(out) == 3
-    assert fake_cppp["posts"][0]["form_build_id"] == "F1" and fake_cppp["posts"][0]["captcha_response"] == "ABC12"
+    assert fake_cppp["posts"][0]["form_build_id"] == "F1" and fake_cppp["posts"][0]["captcha_response"] == "ABC12X"
     by = {o["id"]: o for o in out}
     assert by["cppp:2026_MSME_1_1"]["deadline"] == "2026-11-25" and by["cppp:2026_MSME_1_1"]["published"] == "2026-11-05"
     assert by["cppp:2026_DGFT_2_1"]["deadline"] == ""  # unreadable: empty, never the raw text (CPPP-13)
@@ -338,6 +338,7 @@ def test_cppp_rows_without_their_keyword_are_flagged(fake_cppp):
 
 
 def _feedback_posts(monkeypatch):
+    monkeypatch.setenv("CAPTCHA_API_KEY", "solver-test-key")  # labels are sent only with the solver's key
     posts = []
 
     class Solver:
@@ -345,11 +346,12 @@ def _feedback_posts(monkeypatch):
             pass
 
         def json(self):
-            return {"text": "abc12"}
+            return {"text": "abc12x"}
 
     def post(url, **k):
         if url.endswith("/feedback"):
             posts.append(k["data"]["text"])
+            assert k["headers"] == {"X-API-Key": "solver-test-key"} and json.loads(k["data"]["meta"])["verdict"]
         return Solver()
     monkeypatch.setattr(T.requests, "post", post)
     return posts
@@ -366,7 +368,7 @@ def test_cppp_unrecognised_answer_is_not_a_label(fake_cppp, monkeypatch):
 def test_cppp_no_records_is_a_verified_empty_search(fake_cppp, monkeypatch):
     posts = _feedback_posts(monkeypatch)
     fake_cppp["results"] = "<div>No Records Found</div>"
-    assert T.fetch_cppp(lambda m, f: None, {"cppp": {"keywords": ["study"]}}) == [] and posts == ["ABC12"]
+    assert T.fetch_cppp(lambda m, f: None, {"cppp": {"keywords": ["study"]}}) == [] and posts == ["ABC12X"]
 
 
 def test_cppp_saves_the_unexpected_page_on_the_pc(monkeypatch, tmp_path):

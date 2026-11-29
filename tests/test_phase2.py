@@ -496,7 +496,7 @@ def test_cppp_error_answer_is_not_a_verified_label(monkeypatch):
     def post(url, **k):
         if url.endswith("/feedback"):
             feedback.append(k)
-        return FakeResp(200, "", {"text": "abcde"})
+        return FakeResp(200, "", {"text": "abcdef"})
     s = FakeSession(get=lambda u: FakeResp(200, _cppp_form()), post=lambda u, k: FakeResp(500, "<h1>error</h1>"))
     monkeypatch.setattr(T.requests, "Session", lambda: s)
     monkeypatch.setattr(T.requests, "post", post)

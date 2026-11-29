@@ -1,0 +1,1689 @@
+{
+ "written": "2026-11-29T15:57:08+00:00",
+ "rule": "Only verified_* entries may be used for training or calibration. unverified_self_label entries are the solver's own answers (CML-6) and are kept as they are, unmoved.",
+ "counts": {
+  "unverified_self_label": 210
+ },
+ "files": [
+  {
+   "file": "feedback/22w28t_1791458206580.png",
+   "label": "22w28t",
+   "saved_utc": "2026-10-08T11:16:46.580000+00:00",
+   "sha256": "1d74a5f9ddfb68f75201742c4458766ebd41162abf47a3bddd2279f05e2c1dd6",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/23awt6_1791712384031.png",
+   "label": "23awt6",
+   "saved_utc": "2026-10-11T09:53:04.031000+00:00",
+   "sha256": "27a5ed0925019468a57aa5a3536eeec7e809ee84b78713fd7421f5d594ec3ed5",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/28emxc_1791951802155.png",
+   "label": "28emxc",
+   "saved_utc": "2026-10-14T04:23:22.155000+00:00",
+   "sha256": "ea7b6f162d5169c069be9c586bc1c463953e9e1e0fcb04f612d6a2044500aa27",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/2g6rpm_1791434542476.png",
+   "label": "2g6rpm",
+   "saved_utc": "2026-10-08T04:42:22.476000+00:00",
+   "sha256": "be48e5858b77e8f223d418ecfb8be3255588806347628a6a7d65a13af32cd785",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/2qgnzr_1791519583267.png",
+   "label": "2qgnzr",
+   "saved_utc": "2026-10-09T04:19:43.267000+00:00",
+   "sha256": "2cea92a4bda766d54a9e2a88c9b3e8a5025f5ee39ab502dc34d2568b6e159127",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/2rnhn7_1791543372166.png",
+   "label": "2rnhn7",
+   "saved_utc": "2026-10-09T10:56:12.166000+00:00",
+   "sha256": "9ba7c08a7ddc3b48b7f9ec32e57f339318e1ec7446260d32496a1f25f0909137",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/2tlest_1791250217436.png",
+   "label": "2tlest",
+   "saved_utc": "2026-10-06T01:30:17.436000+00:00",
+   "sha256": "997dc7d64947204cdc2a302efba1cb8e45b31f6dce84ce2a524597b7f93e087d",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/3arkr3_1791182117895.png",
+   "label": "3arkr3",
+   "saved_utc": "2026-10-05T06:35:17.895000+00:00",
+   "sha256": "b41925d20d114de296253488c6eb77839230f0765e4967e975082f9992c3c176",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/3kgwh6_1791458392444.png",
+   "label": "3kgwh6",
+   "saved_utc": "2026-10-08T11:19:52.444000+00:00",
+   "sha256": "0d6a1ea20a857aba54ab4c97b2f7301720334f73be4c691bbe3bf21ae81b8e8a",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/3yzx5z_1791951917116.png",
+   "label": "3yzx5z",
+   "saved_utc": "2026-10-14T04:25:17.116000+00:00",
+   "sha256": "7f195ac4ddf9d585b74524a62c0e1b9dfb403e28bd049f0adbf62463f723f3fd",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/437c4q_1791434694504.png",
+   "label": "437c4q",
+   "saved_utc": "2026-10-08T04:44:54.504000+00:00",
+   "sha256": "31b36483040308ea118dac4d4615cc38ff1a08e4b2963cce64bd495c54cf7752",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/4ba7f8_1791854913785.png",
+   "label": "4ba7f8",
+   "saved_utc": "2026-10-13T01:28:33.785000+00:00",
+   "sha256": "c6e71723d4b28580148c3581d390b9204f40d883763e5849d00c7570c6def6fd",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/4ehxnk_1791879844358.png",
+   "label": "4ehxnk",
+   "saved_utc": "2026-10-13T08:24:04.358000+00:00",
+   "sha256": "ebba7f644f40b4e1a38e66614e6a06950f728aae51e0e7f3babcdd453aacd5c8",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/4fh68n_1791434549687.png",
+   "label": "4fh68n",
+   "saved_utc": "2026-10-08T04:42:29.687000+00:00",
+   "sha256": "73b2d4a155cbe0b2745e1d00db502f034feaf43c6c525ffdecb60624c841cdef",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/4gf8hg_1791978999013.png",
+   "label": "4gf8hg",
+   "saved_utc": "2026-10-14T11:56:39.013000+00:00",
+   "sha256": "305138d35e360486cf2df5ca4bcd6846bc9d91222ef1a7ce210f81b2c26dc476",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/4lxblf_1791434787815.png",
+   "label": "4lxblf",
+   "saved_utc": "2026-10-08T04:46:27.815000+00:00",
+   "sha256": "a1f7adaa47c4555c45e7dc2f6e0510ef3caadf209b0c64a52fd70f2ec6d300a3",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/4qlgyr_1791978932570.png",
+   "label": "4qlgyr",
+   "saved_utc": "2026-10-14T11:55:32.570000+00:00",
+   "sha256": "5e6887ebb2a2b9b8e43d7d8a400a9f02ac689f95e03fcb8936615983fbb3aba8",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/4wgwtx_1791252801576.png",
+   "label": "4wgwtx",
+   "saved_utc": "2026-10-06T02:13:21.576000+00:00",
+   "sha256": "276616e48e1ce7375fb0f494da5fc3cdf29bee42ebe082a437debe2827eeac4a",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/4zrwc5_1791854991034.png",
+   "label": "4zrwc5",
+   "saved_utc": "2026-10-13T01:29:51.034000+00:00",
+   "sha256": "b5abcc0f2b61f0f5b60edaf970729badc34a20bac6dcf84d623a65169b62509e",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/552q27_1792038023236.png",
+   "label": "552q27",
+   "saved_utc": "2026-10-15T04:20:23.236000+00:00",
+   "sha256": "48ddb0461cd2830caff464450f86af52a6e6112244a2525d772ec4c8c49cc2e8",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/5aq63r_1791252795754.png",
+   "label": "5aq63r",
+   "saved_utc": "2026-10-06T02:13:15.754000+00:00",
+   "sha256": "a29140a0d6d60c8f4f193df36004ef5fd0b00452d917bc63697803624e918a72",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/5fqplh_1791181996149.png",
+   "label": "5fqplh",
+   "saved_utc": "2026-10-05T06:33:16.149000+00:00",
+   "sha256": "7fdf7585a9ec91694673192277d0f99e9bfec1a6b04808514438c98b811711ad",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/5pnefn_1791519645014.png",
+   "label": "5pnefn",
+   "saved_utc": "2026-10-09T04:20:45.014000+00:00",
+   "sha256": "2bdcf5eb7b5573cd1210110ecff3840cc158f9626f080554a456a1efc84705db",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/5rllns_1791712338141.png",
+   "label": "5rllns",
+   "saved_utc": "2026-10-11T09:52:18.141000+00:00",
+   "sha256": "bc366743bedb9ab0083fac9e7879a20287a0308be3d6241a09d316d44d0a9f13",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/62plm5_1791458487543.png",
+   "label": "62plm5",
+   "saved_utc": "2026-10-08T11:21:27.543000+00:00",
+   "sha256": "8e538a83ada473aee1e4d4c97d52322e808b900e311adb6e8a2665b2161addb3",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/6essly_1791519693347.png",
+   "label": "6essly",
+   "saved_utc": "2026-10-09T04:21:33.347000+00:00",
+   "sha256": "7830e4ffba1f290094e71b7debc548ed71165b741b5cc91aee9288db8c2ab87b",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/6lb33k_1791879765435.png",
+   "label": "6lb33k",
+   "saved_utc": "2026-10-13T08:22:45.435000+00:00",
+   "sha256": "9d5cbb2991e449c86f18e92de8bef38d38a9802de425d78fbbaee58431e6e3e0",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/6ttmbw_1791182092159.png",
+   "label": "6ttmbw",
+   "saved_utc": "2026-10-05T06:34:52.159000+00:00",
+   "sha256": "ccc355418e28671c02c462f13c29b830be32d1461d6415f4dcb05152b12d52c5",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/7bwk53_1791250308151.png",
+   "label": "7bwk53",
+   "saved_utc": "2026-10-06T01:31:48.151000+00:00",
+   "sha256": "740347cd0f704071eab1a87c2cd92a9081c54a70174f18455f72e0bfac2d1f72",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/7l4qlr_1791181796014.png",
+   "label": "7l4qlr",
+   "saved_utc": "2026-10-05T06:29:56.014000+00:00",
+   "sha256": "ba0e4526731178a5d949a990e50e59b669f13d60997b3d27d22e505a7bde8d1e",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/7nll4q_1791191472947.png",
+   "label": "7nll4q",
+   "saved_utc": "2026-10-05T09:11:12.947000+00:00",
+   "sha256": "3f41c82dc2747677df77b7e696daa3b94a1977944e2eb55984f1724ab4d568fe",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/7ranaf_1791979041862.png",
+   "label": "7ranaf",
+   "saved_utc": "2026-10-14T11:57:21.862000+00:00",
+   "sha256": "a8538dbbe61c7eba910f4e9c9cacd2cd38e18e06d5338a744c193747393526ef",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/7xz3z5_1791543257509.png",
+   "label": "7xz3z5",
+   "saved_utc": "2026-10-09T10:54:17.509000+00:00",
+   "sha256": "93fe5161f909e53ed16f159283eefb60c0a711ef3f9a13379fd38a1b0eecbda7",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/7zyybc_1791543408186.png",
+   "label": "7zyybc",
+   "saved_utc": "2026-10-09T10:56:48.186000+00:00",
+   "sha256": "2ffdc24714b949328c3550c975d46e04c127e6212002635ec461fbd94da1691c",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/8fc8t4_1791543219418.png",
+   "label": "8fc8t4",
+   "saved_utc": "2026-10-09T10:53:39.418000+00:00",
+   "sha256": "f5b772c25bd22934c51be807f41bdefdf6a8c21d2a238f0c58cf5e5a1671aa1d",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/8h4ym8_1791712330178.png",
+   "label": "8h4ym8",
+   "saved_utc": "2026-10-11T09:52:10.178000+00:00",
+   "sha256": "f51c4517e457063d059b098e40acb36617ff821adaf7d86882856531023acd8e",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/8hshgw_1791434454919.png",
+   "label": "8hshgw",
+   "saved_utc": "2026-10-08T04:40:54.919000+00:00",
+   "sha256": "48fde4497a7c4f097fce91c9be818b3dbb20bbecd172869fac774a3d884ea07c",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/8l7ncs_1791978936589.png",
+   "label": "8l7ncs",
+   "saved_utc": "2026-10-14T11:55:36.589000+00:00",
+   "sha256": "159f50b3eda5805248fd6b49f87547619fd73270a52de93c157c7ceffe4cf950",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/8wphhm_1791820677575.png",
+   "label": "8wphhm",
+   "saved_utc": "2026-10-12T15:57:57.575000+00:00",
+   "sha256": "8254f0714b8e734f891b182aea701988f54f2859f165a0f119f53e83107de387",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/aam477_1791854877048.png",
+   "label": "aam477",
+   "saved_utc": "2026-10-13T01:27:57.048000+00:00",
+   "sha256": "7ca24b9e722717c41f0124290dac54328b54faff92c458c0373d36584b7d20be",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/agtbzt_1791712345613.png",
+   "label": "agtbzt",
+   "saved_utc": "2026-10-11T09:52:25.613000+00:00",
+   "sha256": "4b76c9038d310f540a155ab60e27d365230d8d858b988c664fb9316de3cd9749",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/ahrzll_1791786668045.png",
+   "label": "ahrzll",
+   "saved_utc": "2026-10-12T06:31:08.045000+00:00",
+   "sha256": "755afd8a6b0398a873c229dc55d778551281a0ceeb6a6742529ac1d4937f6228",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/ahsnl7_1791434687990.png",
+   "label": "ahsnl7",
+   "saved_utc": "2026-10-08T04:44:47.990000+00:00",
+   "sha256": "3c9e7d51536b064427653f16d879add6aafd1eec8e171a73f60c74f3647b360c",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/anzmrm_1791979037318.png",
+   "label": "anzmrm",
+   "saved_utc": "2026-10-14T11:57:17.318000+00:00",
+   "sha256": "04731d90a0773f7ce1b271fe59968be32586da1d72196ddb8ed2df3d7b5f1883",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/arz2bm_1791275763082.png",
+   "label": "arz2bm",
+   "saved_utc": "2026-10-06T08:36:03.082000+00:00",
+   "sha256": "ebfa2954c525a2a4b9697c4abe3bd211645f50de4055ce5e9e40603dac2c348b",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/b2kg7s_1791181969008.png",
+   "label": "b2kg7s",
+   "saved_utc": "2026-10-05T06:32:49.008000+00:00",
+   "sha256": "def256cb951218a93cd322fd2ea064911f99162b2fb2bae60c9366e03b49657d",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/b5bfle_1791275697862.png",
+   "label": "b5bfle",
+   "saved_utc": "2026-10-06T08:34:57.862000+00:00",
+   "sha256": "285d72dd08ecf5391b4e38af462c5adb7b1c05417e2188507821450abc63d453",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/b6crxp_1791519500547.png",
+   "label": "b6crxp",
+   "saved_utc": "2026-10-09T04:18:20.547000+00:00",
+   "sha256": "a33ba4685802a7a347b5006fb65e248f7c51056f8819b265ffb56f768d165f46",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/bhzhl3_1791979046682.png",
+   "label": "bhzhl3",
+   "saved_utc": "2026-10-14T11:57:26.682000+00:00",
+   "sha256": "a05a5ee5529f660675d3ec0344d07e42ba1813a0b0c9881666511b9d4c3dbb35",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/blzlar_1791951936103.png",
+   "label": "blzlar",
+   "saved_utc": "2026-10-14T04:25:36.103000+00:00",
+   "sha256": "788452499e3ec5b2f7aa5737564e5225a6307917362549a5e7445a22ec0a0c14",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/bwmx6l_1792038270581.png",
+   "label": "bwmx6l",
+   "saved_utc": "2026-10-15T04:24:30.581000+00:00",
+   "sha256": "201e08d0221473af8add7ea749db7de94f6b602f4c009c93f3b1b94af6aa6dac",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/bzakt3_1791204196188.png",
+   "label": "bzakt3",
+   "saved_utc": "2026-10-05T12:43:16.188000+00:00",
+   "sha256": "c9ae7d8afe137ef4483996336e32217b8026b1081ae28362bcab7cc22f31fa68",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/c2b8l5_1791250456020.png",
+   "label": "c2b8l5",
+   "saved_utc": "2026-10-06T01:34:16.020000+00:00",
+   "sha256": "3651fb4b12bfa5ed0fed676ca2267f3232d81d48dfdf9d04d002deb8adb5cae9",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/c5nx4l_1791519641058.png",
+   "label": "c5nx4l",
+   "saved_utc": "2026-10-09T04:20:41.058000+00:00",
+   "sha256": "03d8be44ef2afcbce108627110c724c31d465f9f16b8ff3dcd18ccf175d44491",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/c6mt2q_1791712234311.png",
+   "label": "c6mt2q",
+   "saved_utc": "2026-10-11T09:50:34.311000+00:00",
+   "sha256": "dc5a8fcd36317a04d35086c883e2d385aedfee4fff0c9dd8144a9df82b9e13f9",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/c7snwg_1791820832351.png",
+   "label": "c7snwg",
+   "saved_utc": "2026-10-12T16:00:32.351000+00:00",
+   "sha256": "ee1a63666f465bc54c15eee57a8db79314ece02acbb185b905c1a2f5d9df2b7a",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/cg5wbl_1791458472660.png",
+   "label": "cg5wbl",
+   "saved_utc": "2026-10-08T11:21:12.660000+00:00",
+   "sha256": "2f62daab272cbfc5961e41306f15a7de488eadf2cf4ca94ca3ec5d3c4018c826",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/cq8lal_1791855020899.png",
+   "label": "cq8lal",
+   "saved_utc": "2026-10-13T01:30:20.899000+00:00",
+   "sha256": "977250e40c692f34c1e152ac7ffaee2d7825ab03d3a4815b53d70980fb410ce1",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/e3t7fe_1791784088362.png",
+   "label": "e3t7fe",
+   "saved_utc": "2026-10-12T05:48:08.362000+00:00",
+   "sha256": "a3fc8a113c848925d248dc342aa3b7bceab746d61778343448f5d7afd539a710",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/e6fzxr_1791204054237.png",
+   "label": "e6fzxr",
+   "saved_utc": "2026-10-05T12:40:54.237000+00:00",
+   "sha256": "66a0aa2802c24f9e44b3f9b7a2534388e2ba2102667b6fdab40bbc71c6180ec8",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/e883py_1791519702461.png",
+   "label": "e883py",
+   "saved_utc": "2026-10-09T04:21:42.461000+00:00",
+   "sha256": "925f0d017e6f1af1211735ee3015205c721b127c63481d70e47a6661dfd35ef5",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/ef2745_1791252807492.png",
+   "label": "ef2745",
+   "saved_utc": "2026-10-06T02:13:27.492000+00:00",
+   "sha256": "6d3838c015af36725ef77a0dd9c9fa3cd0301c18e944ad5b4d1dc8475084b2df",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/eqgsb6_1791434727835.png",
+   "label": "eqgsb6",
+   "saved_utc": "2026-10-08T04:45:27.835000+00:00",
+   "sha256": "9e9868445edd8a3ae96efc6409a961a836532beaedfdae6cbc97bbfbba15f0de",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/eqrtwh_1791434573609.png",
+   "label": "eqrtwh",
+   "saved_utc": "2026-10-08T04:42:53.609000+00:00",
+   "sha256": "6ee48284e95540a34c8795e4073ee8fb3aa4b292d1cdcfd8345ca538f425aba8",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/er5qg8_1791250189976.png",
+   "label": "er5qg8",
+   "saved_utc": "2026-10-06T01:29:49.976000+00:00",
+   "sha256": "609ba2555a849ff544c4411b78c6a4b09a6320620b8a861dc3b455bd1413d007",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/ers2x2_1791519636861.png",
+   "label": "ers2x2",
+   "saved_utc": "2026-10-09T04:20:36.861000+00:00",
+   "sha256": "d45c91e731bdf0e5be69e263342385d58e85fc40b3ea1e851fcc1bd0b571348b",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/et8ttc_1791458397298.png",
+   "label": "et8ttc",
+   "saved_utc": "2026-10-08T11:19:57.298000+00:00",
+   "sha256": "28a196a97a40bd22950295e63cced7cadc29a7ba8a73ed6c582096eab185b3c9",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/exctxg_1791275623503.png",
+   "label": "exctxg",
+   "saved_utc": "2026-10-06T08:33:43.503000+00:00",
+   "sha256": "894730211e94e7b8189ce4d1d0a276af67327687ffa00f7aa41a5b1e55dd4a9e",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/f22zrw_1791275616425.png",
+   "label": "f22zrw",
+   "saved_utc": "2026-10-06T08:33:36.425000+00:00",
+   "sha256": "b46dee4138f6185eda9acdb5dbdfcbbb3e98f49bbf97a4e75c060c660729235f",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/f36ws3_1791204170273.png",
+   "label": "f36ws3",
+   "saved_utc": "2026-10-05T12:42:50.273000+00:00",
+   "sha256": "bd33c338f67c4a3380e77113dc9ff0ecc9f396b96bcc52f9fa8f654185a7c4ea",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/f4znla_1791366469449.png",
+   "label": "f4znla",
+   "saved_utc": "2026-10-07T09:47:49.449000+00:00",
+   "sha256": "b7e10995121b224e04b92490b8eace773b505fc9a051364351c4d3440e62bb1f",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/f5c5kk_1791458109144.png",
+   "label": "f5c5kk",
+   "saved_utc": "2026-10-08T11:15:09.144000+00:00",
+   "sha256": "1129254d96fcdcd63d4db1137033d29c1250c172b7b2ee2b0298439947ca6381",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/f65smk_1791543355927.png",
+   "label": "f65smk",
+   "saved_utc": "2026-10-09T10:55:55.927000+00:00",
+   "sha256": "2beb592fc662d9fb90612cc90c89be0910be4d355780b62008c915434f3373b5",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/f7a6tz_1791712265885.png",
+   "label": "f7a6tz",
+   "saved_utc": "2026-10-11T09:51:05.885000+00:00",
+   "sha256": "8f7a841ed3fdd73ca94f3ba6ad0fdb9c68e6239ece0d7a752d64fc1132b995ae",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/f8hea2_1791458451658.png",
+   "label": "f8hea2",
+   "saved_utc": "2026-10-08T11:20:51.658000+00:00",
+   "sha256": "e5eefc13687682c2a628a495514c399e4a537315e7888fa00d2b102324e5d0c6",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/fb7kpl_1791458352754.png",
+   "label": "fb7kpl",
+   "saved_utc": "2026-10-08T11:19:12.754000+00:00",
+   "sha256": "7cacf24059d9f608eb598a80e391ff967680b65fe6be1099a2e2a9aca2d6c079",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/fec7gr_1791712189762.png",
+   "label": "fec7gr",
+   "saved_utc": "2026-10-11T09:49:49.762000+00:00",
+   "sha256": "19b71aebffc0f4e43aa664908892a6565b7a86d139d4d953fe15e8b1f2523cff",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/fgmafs_1791458201630.png",
+   "label": "fgmafs",
+   "saved_utc": "2026-10-08T11:16:41.630000+00:00",
+   "sha256": "08a50d943bd281d7eb9269ecf446523d4510a5395a4bd17695101ec0c02c90bb",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/fkg4al_1791252789292.png",
+   "label": "fkg4al",
+   "saved_utc": "2026-10-06T02:13:09.292000+00:00",
+   "sha256": "d1034853237e5f0ac8eadd571da2f427d8ed8aa4250589bdbe85a2b5e52d2bf3",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/ft4635_1791879503532.png",
+   "label": "ft4635",
+   "saved_utc": "2026-10-13T08:18:23.532000+00:00",
+   "sha256": "a8e057d3a1f618a525136df0769d6097e8412f859595e0ed9e171e887e67af48",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/ftfbrs_1791252736800.png",
+   "label": "ftfbrs",
+   "saved_utc": "2026-10-06T02:12:16.800000+00:00",
+   "sha256": "34a6d5f70abfae0727259c0aa9ba181d6efae0fc5c8b5429238812b3f2c9c830",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/fwhyra_1791458168012.png",
+   "label": "fwhyra",
+   "saved_utc": "2026-10-08T11:16:08.012000+00:00",
+   "sha256": "d32d5ab2863d063ed59b54cacb30d32392babd7d339f29b08e223b1712765cfd",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/g3s5tr_1791979051863.png",
+   "label": "g3s5tr",
+   "saved_utc": "2026-10-14T11:57:31.863000+00:00",
+   "sha256": "b5d339dfe9218578b7432106dc5bc163a69e7f4d62786385c294c0ae1e85e2c6",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/g4h8sl_1791786649838.png",
+   "label": "g4h8sl",
+   "saved_utc": "2026-10-12T06:30:49.838000+00:00",
+   "sha256": "6e965b3b1090a0d06c44b762fbd969dd976a1ef8b6d9c2a8aa836172d05e7220",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/g7c2zg_1791820762958.png",
+   "label": "g7c2zg",
+   "saved_utc": "2026-10-12T15:59:22.958000+00:00",
+   "sha256": "d56dd9483e92da4a7afad1477d3d5bbcb9b1af0b88592f392e5e426a4882e2a2",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/gfprp2_1791712334057.png",
+   "label": "gfprp2",
+   "saved_utc": "2026-10-11T09:52:14.057000+00:00",
+   "sha256": "f7ebf54922f69f2417f140b610039a8ce7964330e8769b29da85ddb482800367",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/gm5ltq_1791951908502.png",
+   "label": "gm5ltq",
+   "saved_utc": "2026-10-14T04:25:08.502000+00:00",
+   "sha256": "bc65cc9a5862a93e50b9d2bebca4cd360f2e04740cb4f0d1d75a05edeb7ade71",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/gp7z6t_1791519632951.png",
+   "label": "gp7z6t",
+   "saved_utc": "2026-10-09T04:20:32.951000+00:00",
+   "sha256": "31cc8190e7f608e662817b1ca70a7d8cf7d895b97ce03276807abbfd935ad2d3",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/gpnp7r_1791854931466.png",
+   "label": "gpnp7r",
+   "saved_utc": "2026-10-13T01:28:51.466000+00:00",
+   "sha256": "0e19d84c5cb7dd4c42745ca7ae7b4666ac111bf0e1e114be6a37d8c6167db55e",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/gsbbhp_1791543403828.png",
+   "label": "gsbbhp",
+   "saved_utc": "2026-10-09T10:56:43.828000+00:00",
+   "sha256": "4e227097be56e5986c0e663a3261731f5c7897c8960ef0e3c77fab6e004fd6b3",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/gserxf_1791250195810.png",
+   "label": "gserxf",
+   "saved_utc": "2026-10-06T01:29:55.810000+00:00",
+   "sha256": "3f0905c3999f713695f82a73721e4ca49795d979a8f138f26772a166cf647297",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/gt3gba_1792038266001.png",
+   "label": "gt3gba",
+   "saved_utc": "2026-10-15T04:24:26.001000+00:00",
+   "sha256": "300821825451c00eafa67ab0577a0d8288a58ee8639fae47a4d5e4ff6c591fcb",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/gtyyhz_1791366502869.png",
+   "label": "gtyyhz",
+   "saved_utc": "2026-10-07T09:48:22.869000+00:00",
+   "sha256": "ac0c507b8ee4e7e6b6d3d73f1dbca4a96f4f6bb77c3ed8487ea4cc9b4df50815",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/gtz7le_1791854949499.png",
+   "label": "gtz7le",
+   "saved_utc": "2026-10-13T01:29:09.499000+00:00",
+   "sha256": "360386e4059353ec9ae457381101fbdd1c74882a03a12c974fd67cc38aa20b92",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/gxa2xr_1792038076399.png",
+   "label": "gxa2xr",
+   "saved_utc": "2026-10-15T04:21:16.399000+00:00",
+   "sha256": "c58ffc72b60722b5b628511ba8d4a4b29093bc45e86044f2da40594d56093e35",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/h47ffp_1791855144821.png",
+   "label": "h47ffp",
+   "saved_utc": "2026-10-13T01:32:24.821000+00:00",
+   "sha256": "58166e607c52af76a84990f6ba9c3cb0bda892714ff0cf48c081bd103d489bc3",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/h4qp7x_1791366509851.png",
+   "label": "h4qp7x",
+   "saved_utc": "2026-10-07T09:48:29.851000+00:00",
+   "sha256": "b2534795a00ecd58234bd844d91bb15b8f21c538b4aa150533e3cff073fe6f75",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/h4ylpg_1791879855220.png",
+   "label": "h4ylpg",
+   "saved_utc": "2026-10-13T08:24:15.220000+00:00",
+   "sha256": "46e52d9cc3e1898957898d9f50449c6871ecb49ab47d2388eb061e5ff5e94866",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/hagm3b_1791786277787.png",
+   "label": "hagm3b",
+   "saved_utc": "2026-10-12T06:24:37.787000+00:00",
+   "sha256": "1e899e8a69096b7645d8c8a9d43cd2eb5a4044a55f110e5f025cf0758a9d89ef",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/hc4tma_1791712314381.png",
+   "label": "hc4tma",
+   "saved_utc": "2026-10-11T09:51:54.381000+00:00",
+   "sha256": "030dc213f1843a982336d03fd0ac41e3219f7751933bc3a05febdbf7f737253d",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/hh3wrq_1791712211939.png",
+   "label": "hh3wrq",
+   "saved_utc": "2026-10-11T09:50:11.939000+00:00",
+   "sha256": "745c23899084c943a869937ba5ed4d115c0bf903bb1f2db36ec7f9f1414fd9a8",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/hkr3xp_1791951912994.png",
+   "label": "hkr3xp",
+   "saved_utc": "2026-10-14T04:25:12.994000+00:00",
+   "sha256": "daa1c324bc8367cb41224b31e5e072d12af175c898174466b58df9157ac48248",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/hnsrgs_1791458074741.png",
+   "label": "hnsrgs",
+   "saved_utc": "2026-10-08T11:14:34.741000+00:00",
+   "sha256": "7b00317d2824b4fda3a0171a62d575ea029ed799a50c07c09ba2849ab7b536a9",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/hqy36h_1791519766709.png",
+   "label": "hqy36h",
+   "saved_utc": "2026-10-09T04:22:46.709000+00:00",
+   "sha256": "dd31424408a3c2cf17379435fe314c87f4316572a916da8e5ffc7d7a208e0424",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/hz8pqg_1791854866759.png",
+   "label": "hz8pqg",
+   "saved_utc": "2026-10-13T01:27:46.759000+00:00",
+   "sha256": "fe16dfb095d7a8b989c14052f5dd6369a3eb1e6355090b75e4fd77cafc067de5",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/k36p27_1791820682548.png",
+   "label": "k36p27",
+   "saved_utc": "2026-10-12T15:58:02.548000+00:00",
+   "sha256": "2cc522d004e4cefe1b8a0b6b82927316c5b5d85949206ba1d1dcae04d989da5a",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/k3r2k7_1791978940518.png",
+   "label": "k3r2k7",
+   "saved_utc": "2026-10-14T11:55:40.518000+00:00",
+   "sha256": "d02f25c14ba83eb24306c9f1166969fcffcee13072d6cd16d21c47e883595cde",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/kcygb8_1791879591166.png",
+   "label": "kcygb8",
+   "saved_utc": "2026-10-13T08:19:51.166000+00:00",
+   "sha256": "aaf2801d4c805a8224e43b3d81f1dffb848c800b2c50d3b4bfa1c91992b87dbe",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/kmy8p5_1791820672940.png",
+   "label": "kmy8p5",
+   "saved_utc": "2026-10-12T15:57:52.940000+00:00",
+   "sha256": "568b1ff9c03ce424622730b63bc936a97c75f2e4329d6e733e6a35e2a2f88d5c",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/kzzew3_1791366585806.png",
+   "label": "kzzew3",
+   "saved_utc": "2026-10-07T09:49:45.806000+00:00",
+   "sha256": "bdbc3ca148ca753742e9b06c53d296a407ead99c28351fd38d43a6edf610f8c9",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/l7sebs_1791204077057.png",
+   "label": "l7sebs",
+   "saved_utc": "2026-10-05T12:41:17.057000+00:00",
+   "sha256": "53759f57cf902bf362bb8c70a2e906b271f9b43ab8708abf60d606570d24ca50",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/laa6y2_1791854909546.png",
+   "label": "laa6y2",
+   "saved_utc": "2026-10-13T01:28:29.546000+00:00",
+   "sha256": "a1199d790db9c1d0e2acf7eee31aa87864d76eedcc5b9fbe8420375ecdeed81f",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/lbk8t6_1792038203708.png",
+   "label": "lbk8t6",
+   "saved_utc": "2026-10-15T04:23:23.708000+00:00",
+   "sha256": "f7263f2b776a3dde0cbea1f0fac257d75bcdaca5c9f07435dda732e5367fa780",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/lbmgga_1791951891796.png",
+   "label": "lbmgga",
+   "saved_utc": "2026-10-14T04:24:51.796000+00:00",
+   "sha256": "c664ff4d5f0abe70a0eb80ec095360b97f9b0e3ad9607cae07d8eadc47e638fa",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/lc23z7_1791275719627.png",
+   "label": "lc23z7",
+   "saved_utc": "2026-10-06T08:35:19.627000+00:00",
+   "sha256": "404241bb95739a92379af999e59dcfac4d9f915d663ea7b3ced79f6f0e63e812",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/lex4rz_1792038091378.png",
+   "label": "lex4rz",
+   "saved_utc": "2026-10-15T04:21:31.378000+00:00",
+   "sha256": "970371ec0e3baf7c8e0af52b3a01f3ca8fbb1990eee52f2f491482380f64a788",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/lg5744_1792038276597.png",
+   "label": "lg5744",
+   "saved_utc": "2026-10-15T04:24:36.597000+00:00",
+   "sha256": "55c4344e3d4fbedbb71539497023abb6aadf1e32924963c634e519e36523bae9",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/lp2r4h_1791820518686.png",
+   "label": "lp2r4h",
+   "saved_utc": "2026-10-12T15:55:18.686000+00:00",
+   "sha256": "f5eb0583f6d6a76aa399b486405d7970385d845c94fffafec37353b537c38c05",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/lq5bkz_1792038087322.png",
+   "label": "lq5bkz",
+   "saved_utc": "2026-10-15T04:21:27.322000+00:00",
+   "sha256": "7593c6a4326373657d17564d3943aef9bd15e26157d4fe42eb8721e8197c1004",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/lyq5rm_1791458446535.png",
+   "label": "lyq5rm",
+   "saved_utc": "2026-10-08T11:20:46.535000+00:00",
+   "sha256": "ca85cbb53c8602bcd33f47277badb69eba87a5e6d0d940cddbd8a9394104d8c0",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/m574nm_1791712375600.png",
+   "label": "m574nm",
+   "saved_utc": "2026-10-11T09:52:55.600000+00:00",
+   "sha256": "f4c2dd4c754b1ed9c212d676132d9fe6b92f6547376dbf5aa00c43e2b976b016",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/mbbxgt_1791786608888.png",
+   "label": "mbbxgt",
+   "saved_utc": "2026-10-12T06:30:08.888000+00:00",
+   "sha256": "fd69ef99c69cd20616ae72f9ea32e1cbc1cc2ce82985a48cbc480d1a0b5e11cc",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/mcncgs_1791786862526.png",
+   "label": "mcncgs",
+   "saved_utc": "2026-10-12T06:34:22.526000+00:00",
+   "sha256": "6af26d8ec56b53277a744f1f61855831c551013238a13c800f759926dba660e2",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/mgqlc7_1792038402606.png",
+   "label": "mgqlc7",
+   "saved_utc": "2026-10-15T04:26:42.606000+00:00",
+   "sha256": "647aa1cfef2aa06b0eaa4fd5db4754883ac30644d8042dad7d601dc841142793",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/mk5cq5_1791519673936.png",
+   "label": "mk5cq5",
+   "saved_utc": "2026-10-09T04:21:13.936000+00:00",
+   "sha256": "7aa0440b84705b224fd5539cade751beaabf02748c6d78a2ed914f5e96a989b1",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/mmbrte_1791854856607.png",
+   "label": "mmbrte",
+   "saved_utc": "2026-10-13T01:27:36.607000+00:00",
+   "sha256": "3902e9cdf016dee0043a5364ff756f8a0d161e86d5a373b7d3889384aed6478b",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/n2lnlb_1791879839521.png",
+   "label": "n2lnlb",
+   "saved_utc": "2026-10-13T08:23:59.521000+00:00",
+   "sha256": "e513b1b1d42133085606c0c154217d4a2dada5a2844f0a19f2fc78f71be796f3",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/n77e6b_1791519678002.png",
+   "label": "n77e6b",
+   "saved_utc": "2026-10-09T04:21:18.002000+00:00",
+   "sha256": "972086f13b83e32d3d900def83f3f4189ad520d379d0214dbc30867c0827b08b",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/n7h5q5_1791879672011.png",
+   "label": "n7h5q5",
+   "saved_utc": "2026-10-13T08:21:12.011000+00:00",
+   "sha256": "0b2a6a59f4a0999defd3cb3e6cdc128436be16c09e933db579c11a099f343a91",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/n7l2b2_1791951761051.png",
+   "label": "n7l2b2",
+   "saved_utc": "2026-10-14T04:22:41.051000+00:00",
+   "sha256": "a37604a68b805fb89edc313555095c814da333861ddf81f3c8619556bfd28bc8",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/na6wck_1791366600351.png",
+   "label": "na6wck",
+   "saved_utc": "2026-10-07T09:50:00.351000+00:00",
+   "sha256": "9b6b983c9ddd307f40f3e1e39f1e6e747fc7b73cee48a009111ab45c6fc15f57",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/ncwqf8_1791252783063.png",
+   "label": "ncwqf8",
+   "saved_utc": "2026-10-06T02:13:03.063000+00:00",
+   "sha256": "0c515fad0f398182b3d820f7f43a98df4c01b94347ea366777bdaea5ba47d650",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/nx7cww_1792038319482.png",
+   "label": "nx7cww",
+   "saved_utc": "2026-10-15T04:25:19.482000+00:00",
+   "sha256": "f8488d97e28f9654111c2bd0b697d4f6d78c9e5159b40679f88ecdcb002786b9",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/nznxel_1791979004796.png",
+   "label": "nznxel",
+   "saved_utc": "2026-10-14T11:56:44.796000+00:00",
+   "sha256": "6e7b47eb25f4b3b568e239d0ef6bce5c6da558677e20e722f0f8097302801856",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/p2fren_1791951926405.png",
+   "label": "p2fren",
+   "saved_utc": "2026-10-14T04:25:26.405000+00:00",
+   "sha256": "ee2064b1693a9ba9a29cfe7104a6cff7908b2c1b6fa973428d933b04107cea6b",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/p3n3ze_1791191485059.png",
+   "label": "p3n3ze",
+   "saved_utc": "2026-10-05T09:11:25.059000+00:00",
+   "sha256": "4f4d02a1cf2ebd039ac158e3c9774918259fb2b72f96358bedad19733aa0c397",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/p46h44_1791250316348.png",
+   "label": "p46h44",
+   "saved_utc": "2026-10-06T01:31:56.348000+00:00",
+   "sha256": "f338a2b8a47f6e27f53809c479fbb3ef72a7c95a74b3dc5d69aa75fcbf185251",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/p4pwwn_1791854981236.png",
+   "label": "p4pwwn",
+   "saved_utc": "2026-10-13T01:29:41.236000+00:00",
+   "sha256": "37248b3cebab5798f1442a4a2c7457c5e92933c99125a5d0438faec1b677f307",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/p87aw7_1791182079174.png",
+   "label": "p87aw7",
+   "saved_utc": "2026-10-05T06:34:39.174000+00:00",
+   "sha256": "db0e5698198c3f51a41daf0e0c1e44929a26f3c77d2b85103bb666a0ccf01146",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/pezekh_1791820758809.png",
+   "label": "pezekh",
+   "saved_utc": "2026-10-12T15:59:18.809000+00:00",
+   "sha256": "878e8509dc0cc4ddc7af5fbbd94dc6da53509eb8124b1265251689aab2251d82",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/pfw4kb_1791252722231.png",
+   "label": "pfw4kb",
+   "saved_utc": "2026-10-06T02:12:02.231000+00:00",
+   "sha256": "b85471fec01d95ac41f312e259e4456b5b37e8f49d2c3e3c9d5b555782b8658e",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/pmc3t6_1791879547052.png",
+   "label": "pmc3t6",
+   "saved_utc": "2026-10-13T08:19:07.052000+00:00",
+   "sha256": "16ac9cba3eafdec175a278c9fb7156edd9f09ff746622c484cb3a9c92146c5e1",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/pw3wk2_1791712341692.png",
+   "label": "pw3wk2",
+   "saved_utc": "2026-10-11T09:52:21.692000+00:00",
+   "sha256": "eabf88521c15e47c454f05e1c82969ab26ed4322cd5642cbb0e0fa9e7fe88c87",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/pw8qwc_1791951939732.png",
+   "label": "pw8qwc",
+   "saved_utc": "2026-10-14T04:25:39.732000+00:00",
+   "sha256": "28fe18186578a60060fe3e4e379a9171541c1fe3f32dec574104dd21541b64d4",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/pwynaz_1791181865937.png",
+   "label": "pwynaz",
+   "saved_utc": "2026-10-05T06:31:05.937000+00:00",
+   "sha256": "851a79f1194c1b447fd9bc8830f5eb0bc2672189958e5bb23792da40b210f445",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/pzclh6_1791182105232.png",
+   "label": "pzclh6",
+   "saved_utc": "2026-10-05T06:35:05.232000+00:00",
+   "sha256": "885ef5ca09087a03dc995ae206ba68ae45cb0ec14acc6c2333bf09041b334e63",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/q4mc2a_1791978811262.png",
+   "label": "q4mc2a",
+   "saved_utc": "2026-10-14T11:53:31.262000+00:00",
+   "sha256": "927c46c91f6eba109b16c156f4e3741623b96413b6c0051dd7b87caf90bd1f26",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/q7skln_1792038141654.png",
+   "label": "q7skln",
+   "saved_utc": "2026-10-15T04:22:21.654000+00:00",
+   "sha256": "73260a2d8f67b85d6e24325b4e68f93623cd394f8df9b151857f481547c6609e",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/qfznaf_1791820444750.png",
+   "label": "qfznaf",
+   "saved_utc": "2026-10-12T15:54:04.750000+00:00",
+   "sha256": "b0c81ab4c9c12a36d6d63af192b78ebd46bc8d5b1968da69d3964610763a9056",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/qm8w77_1791712310421.png",
+   "label": "qm8w77",
+   "saved_utc": "2026-10-11T09:51:50.421000+00:00",
+   "sha256": "798e087543d8a47ee094cf9d1cd54db1c621ee592c618d2631c5db2ad7253eea",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/qsm32k_1791951887703.png",
+   "label": "qsm32k",
+   "saved_utc": "2026-10-14T04:24:47.703000+00:00",
+   "sha256": "aea074df972e6e09073b7df6b66dccea017dcdabed3b0504f7937547e37301ec",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/qwlmsw_1791434484322.png",
+   "label": "qwlmsw",
+   "saved_utc": "2026-10-08T04:41:24.322000+00:00",
+   "sha256": "b719a9e29163ba43aa2265505f260da77dee1e8b32a1d3de4907e4fd4662b7aa",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/qyatsw_1791879634369.png",
+   "label": "qyatsw",
+   "saved_utc": "2026-10-13T08:20:34.369000+00:00",
+   "sha256": "e8cebdc07de8c536c694695d2c2e5838553c3c835bf439b9ed87e52c8bc897a6",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/r24axy_1791978873304.png",
+   "label": "r24axy",
+   "saved_utc": "2026-10-14T11:54:33.304000+00:00",
+   "sha256": "2e6cb94d70f3d75922e0ad74d91611b3a269651a0b513e57287e4d82d40b1d2f",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/r3ak4t_1791366450192.png",
+   "label": "r3ak4t",
+   "saved_utc": "2026-10-07T09:47:30.192000+00:00",
+   "sha256": "f8ce4215e9466ce45fe92deb1e78af58a6ed840bd48138c9379470b50080ef24",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/r54zt4_1791366507102.png",
+   "label": "r54zt4",
+   "saved_utc": "2026-10-07T09:48:27.102000+00:00",
+   "sha256": "9f40e9193f60ce8f4c31161d83451a9e089dcb633dac5b1c3339f823c0b404f1",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/r5yl3y_1791879699673.png",
+   "label": "r5yl3y",
+   "saved_utc": "2026-10-13T08:21:39.673000+00:00",
+   "sha256": "5e3e695755ce633290f1f9aafc81d110b899f49c1af18a542e8d07169b6d513c",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/rb2fz4_1791250439020.png",
+   "label": "rb2fz4",
+   "saved_utc": "2026-10-06T01:33:59.020000+00:00",
+   "sha256": "c74944ec7c097e72e6d61836ce821df57bbbe442a85e54ba55838aab671ca829",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/rhsces_1791458264197.png",
+   "label": "rhsces",
+   "saved_utc": "2026-10-08T11:17:44.197000+00:00",
+   "sha256": "c70e216eba5350489e022b73725e2e36bd17b5b512bb9a8af6f38c9c834b706e",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/rkfh3e_1791712262122.png",
+   "label": "rkfh3e",
+   "saved_utc": "2026-10-11T09:51:02.122000+00:00",
+   "sha256": "6e6cb6788c96f9bb9f0841fa8227b271e9ffbf34e541afcbb7e3814ee77ddd97",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/rtecwb_1791181935467.png",
+   "label": "rtecwb",
+   "saved_utc": "2026-10-05T06:32:15.467000+00:00",
+   "sha256": "b466a36aee6783232d27fdca76b2971b244366d60b0bb01ca71bbfe281b046bf",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/rw6364_1791951748811.png",
+   "label": "rw6364",
+   "saved_utc": "2026-10-14T04:22:28.811000+00:00",
+   "sha256": "8c43e732912591c77a5f991f294ad07fa61de20aad69b6a753bdf94445367e0d",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/sapbps_1791543137138.png",
+   "label": "sapbps",
+   "saved_utc": "2026-10-09T10:52:17.138000+00:00",
+   "sha256": "8c12988f0fbfefffdc588c67c9deb724bf3456336cfb9693db81167bd643bd70",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/scwfs4_1791855060175.png",
+   "label": "scwfs4",
+   "saved_utc": "2026-10-13T01:31:00.175000+00:00",
+   "sha256": "558bfcfb309d91c2e054dc11356c6ba9cfbcc4d09a30bed0ef29d8b1e6436b71",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/sent7b_1791434681576.png",
+   "label": "sent7b",
+   "saved_utc": "2026-10-08T04:44:41.576000+00:00",
+   "sha256": "ec6afccdb922307d7f63ed14e76254c6c9128547fee2d25259dbf2471a1def95",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/sf23ms_1791854965757.png",
+   "label": "sf23ms",
+   "saved_utc": "2026-10-13T01:29:25.757000+00:00",
+   "sha256": "b216eb47717bbb5386213d17a56f14766c4ab2aca0472bee7237c55a20c5ef8b",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/sr4fce_1791434761549.png",
+   "label": "sr4fce",
+   "saved_utc": "2026-10-08T04:46:01.549000+00:00",
+   "sha256": "1fb86e73e6af158dfd4764ab137688c3cca8f0b3b6ac307b8816494745a6cc32",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/syrfp7_1791543266891.png",
+   "label": "syrfp7",
+   "saved_utc": "2026-10-09T10:54:26.891000+00:00",
+   "sha256": "7d3b33c5e7101dbd0ee51d5d4507e1f149a1fc16b75bb65feb61e11564afde81",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/t585wh_1791191466333.png",
+   "label": "t585wh",
+   "saved_utc": "2026-10-05T09:11:06.333000+00:00",
+   "sha256": "db44b1b82acbab063ad68c49e130f711fa4a26d529809402ab0ac2fc98547182",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/tgk46h_1791820473870.png",
+   "label": "tgk46h",
+   "saved_utc": "2026-10-12T15:54:33.870000+00:00",
+   "sha256": "a5b29a7e9faa83e91b89ced9dd2362ee791fb3c2a340a7056f405a0e2d4bdd0f",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/tmxxgs_1791712379254.png",
+   "label": "tmxxgs",
+   "saved_utc": "2026-10-11T09:52:59.254000+00:00",
+   "sha256": "abc8353b9b460576538d6dbab5f0df6375394e4c15e5521d5da56f263cdeed68",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/tq33g6_1791879508522.png",
+   "label": "tq33g6",
+   "saved_utc": "2026-10-13T08:18:28.522000+00:00",
+   "sha256": "86caae26efc61b11e06708f6c19acdbf2f757186c1b7ac39222709afa3a226ee",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/ty3llb_1791820539306.png",
+   "label": "ty3llb",
+   "saved_utc": "2026-10-12T15:55:39.306000+00:00",
+   "sha256": "cd21e1a0d82652726529a7bc741d1c44fe5f890a3bef1c42c94593ac665930e2",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/warymt_1791543304276.png",
+   "label": "warymt",
+   "saved_utc": "2026-10-09T10:55:04.276000+00:00",
+   "sha256": "ef69fcd52f874a0aa4eccdf2ee5ae8f80134e576db3c96fc1a4d8c770afbf70b",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/wcapr3_1791951798565.png",
+   "label": "wcapr3",
+   "saved_utc": "2026-10-14T04:23:18.565000+00:00",
+   "sha256": "9989546ff77328efcbfb76d7f20bb4eff35fad8b38a1f9cbc34039bc0ea66fea",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/wk8fr7_1791855054129.png",
+   "label": "wk8fr7",
+   "saved_utc": "2026-10-13T01:30:54.129000+00:00",
+   "sha256": "75216bd87e6c810d91bfe761fd08378afebaed8b540afd952c8dcb7287ee230c",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/wrw3mr_1792038343663.png",
+   "label": "wrw3mr",
+   "saved_utc": "2026-10-15T04:25:43.663000+00:00",
+   "sha256": "3396f2c02d2e371c7da982d4f265c342cd5b0ed44b6567d49a48311db27d42bc",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/wwapbh_1791204231218.png",
+   "label": "wwapbh",
+   "saved_utc": "2026-10-05T12:43:51.218000+00:00",
+   "sha256": "4159dcab05aa7435435b8666e43a4ac0910fc6b89731266c759e3dd1e62a90fb",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/wx3k6s_1791519706163.png",
+   "label": "wx3k6s",
+   "saved_utc": "2026-10-09T04:21:46.163000+00:00",
+   "sha256": "fdf65aa60ca17452d15f4678c0f555c49f33548c78c958f6b44f0cfe57189f83",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/x3tara_1791784098727.png",
+   "label": "x3tara",
+   "saved_utc": "2026-10-12T05:48:18.727000+00:00",
+   "sha256": "2a5e66162d11f245a2fe2e9ed9e40f315cdede5231b4327e5f59673b353b2e5c",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/x6hr4l_1791366533926.png",
+   "label": "x6hr4l",
+   "saved_utc": "2026-10-07T09:48:53.926000+00:00",
+   "sha256": "b96ec3a2a3aca9ccd7b7e16e40ba024095fa8b72849c52467384776404e4f4c7",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/xb7qag_1791978910511.png",
+   "label": "xb7qag",
+   "saved_utc": "2026-10-14T11:55:10.511000+00:00",
+   "sha256": "912a9d41a472ce95173802a47a35297dddc703eea65669ce265fc224f6fadcf8",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/xft6wr_1791519756940.png",
+   "label": "xft6wr",
+   "saved_utc": "2026-10-09T04:22:36.940000+00:00",
+   "sha256": "72aeab0cf69c5e10ac3864e0ee737ece3191724fead40fc9adf6ef449c3cc0ac",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/xh6q2n_1791275768944.png",
+   "label": "xh6q2n",
+   "saved_utc": "2026-10-06T08:36:08.944000+00:00",
+   "sha256": "f54054dc603e94362dff0063944919578535ad5ed510eb151b73a7043e1c8227",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/xl6ers_1791543283333.png",
+   "label": "xl6ers",
+   "saved_utc": "2026-10-09T10:54:43.333000+00:00",
+   "sha256": "d7b2582ffbf320682c0b6ee886312bf726149bfbc3833979473842010fb0f7c5",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/xnhg5a_1791543163041.png",
+   "label": "xnhg5a",
+   "saved_utc": "2026-10-09T10:52:43.041000+00:00",
+   "sha256": "05c192d952f5d454089555aada7a25f10ad34c7e631586d92dccb26584dd7283",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/xrbsmx_1791951794971.png",
+   "label": "xrbsmx",
+   "saved_utc": "2026-10-14T04:23:14.971000+00:00",
+   "sha256": "9520fa8c11cb175682ef5cc354fbe650faade52313818d6891f0a59d8efb8d50",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/xrnxtw_1791820734085.png",
+   "label": "xrnxtw",
+   "saved_utc": "2026-10-12T15:58:54.085000+00:00",
+   "sha256": "0557cfcbc5065e2d5f6f9a78b9e6f25c1f2983677961c64e74fb31a658365dcf",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/xshlsh_1791458339567.png",
+   "label": "xshlsh",
+   "saved_utc": "2026-10-08T11:18:59.567000+00:00",
+   "sha256": "722f9ab876695f78d568c39974f215ca0ad5cf609eaa412b2f6e7415981e2b9f",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/xwpgzt_1791252708710.png",
+   "label": "xwpgzt",
+   "saved_utc": "2026-10-06T02:11:48.710000+00:00",
+   "sha256": "47dc447854ec281e056c3924e4958d6f0ffae9d41f73b1cc17ee71c85a8f95d4",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/xzscch_1791820565739.png",
+   "label": "xzscch",
+   "saved_utc": "2026-10-12T15:56:05.739000+00:00",
+   "sha256": "b3469fb1f2cf97c0a33c58039f1ea80e28e18633c486fd1f1bfdf05b6e7c4ff6",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/xzzxgx_1791879484374.png",
+   "label": "xzzxgx",
+   "saved_utc": "2026-10-13T08:18:04.374000+00:00",
+   "sha256": "71a565e837afa2c5ba81d8d3cda1c5080c2b5c4a453d83055430f41adf15cf82",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/yf3ra2_1791204186516.png",
+   "label": "yf3ra2",
+   "saved_utc": "2026-10-05T12:43:06.516000+00:00",
+   "sha256": "55f6d62eef71bacb5057e1539af58ef0f0c9974c41c269ea05869bc925fc0b8c",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/ygses6_1791519504703.png",
+   "label": "ygses6",
+   "saved_utc": "2026-10-09T04:18:24.703000+00:00",
+   "sha256": "c2cc0290781d317cf5bb0eae7622b585f36680ed9219d6d0400d6ee93858b7e1",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/ymayz7_1791204096743.png",
+   "label": "ymayz7",
+   "saved_utc": "2026-10-05T12:41:36.743000+00:00",
+   "sha256": "1ee5a57f282892e74424b02016877fe02f6b5d471829b7b86932b6e6d93cc293",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/yy5a7q_1791434619758.png",
+   "label": "yy5a7q",
+   "saved_utc": "2026-10-08T04:43:39.758000+00:00",
+   "sha256": "5d67e8094a226f153769eaa5713abb84f61ed965c10770c8f0357319c6267c74",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/yzl7zc_1791434469903.png",
+   "label": "yzl7zc",
+   "saved_utc": "2026-10-08T04:41:09.903000+00:00",
+   "sha256": "32d3e0f6eeb666f8e894e89803a5a6d66296f8836a3f1cacdc7469981d58725b",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/z5ye8m_1791204178348.png",
+   "label": "z5ye8m",
+   "saved_utc": "2026-10-05T12:42:58.348000+00:00",
+   "sha256": "1fc006bd8102b1afd10550df4b9d1fa9b7959e1aa268e1eed4fa000aedc4e6b7",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/z5ykf3_1791978969440.png",
+   "label": "z5ykf3",
+   "saved_utc": "2026-10-14T11:56:09.440000+00:00",
+   "sha256": "ba56f7910eb60883fb774c9242c98b5761611875e7d01e3d869cf124e1b0a039",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/z8kcyw_1791879756039.png",
+   "label": "z8kcyw",
+   "saved_utc": "2026-10-13T08:22:36.039000+00:00",
+   "sha256": "6e178ab88199285d4430410912a00c24bdc3d555ad018daffb5a3ed2548731ad",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/zas5pb_1791543110009.png",
+   "label": "zas5pb",
+   "saved_utc": "2026-10-09T10:51:50.009000+00:00",
+   "sha256": "6ff650e42a70c703d50648b5142ebbec2733cf473bcda5c0ea42c84f77eaeb55",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/zc8p22_1791879788124.png",
+   "label": "zc8p22",
+   "saved_utc": "2026-10-13T08:23:08.124000+00:00",
+   "sha256": "38a83c0c399ffd5a5dc48305abbc0a1a3972b4328a593f22fb3722bd4b2484ec",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/zf5byk_1791879747337.png",
+   "label": "zf5byk",
+   "saved_utc": "2026-10-13T08:22:27.337000+00:00",
+   "sha256": "e5bae81ac0657795d44bff29261d555f6b5f7364c30a60bf993ccdeae57dd1ac",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/zh7nt8_1791458299309.png",
+   "label": "zh7nt8",
+   "saved_utc": "2026-10-08T11:18:19.309000+00:00",
+   "sha256": "600c1108aa976191287441a8004dffe64f39bd62cd3a102980a85eb366b05264",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/zlk4qh_1791543399944.png",
+   "label": "zlk4qh",
+   "saved_utc": "2026-10-09T10:56:39.944000+00:00",
+   "sha256": "b4bccddd15c856d7f2ed6526c1c4913e645141ab70f29cb424bfee2d6c1d9503",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/zqnaz5_1791366486043.png",
+   "label": "zqnaz5",
+   "saved_utc": "2026-10-07T09:48:06.043000+00:00",
+   "sha256": "d9616e61721320fb12a68164bd5c9793fdbeee02141b4a32bd0587e6e2ed261f",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/zsngz7_1792038326613.png",
+   "label": "zsngz7",
+   "saved_utc": "2026-10-15T04:25:26.613000+00:00",
+   "sha256": "9e03f6f0e347f41f9074196ca882e2ff682f2d416c1f17ccf540f0e759e0f8bf",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/ztrgmc_1791434657544.png",
+   "label": "ztrgmc",
+   "saved_utc": "2026-10-08T04:44:17.544000+00:00",
+   "sha256": "78ebfd6c3f729d9f634938e0a4c9399cbe58cb57f7e6d1767326f75bee19a28c",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/zwhc7t_1791978921330.png",
+   "label": "zwhc7t",
+   "saved_utc": "2026-10-14T11:55:21.330000+00:00",
+   "sha256": "02cae8c40f6c9bf4e8bcdc2f853c4ed084f9c4c11b85d24506ac09a8c2628a82",
+   "status": "unverified_self_label",
+   "sidecar": false
+  },
+  {
+   "file": "feedback/zyxza4_1791252702246.png",
+   "label": "zyxza4",
+   "saved_utc": "2026-10-06T02:11:42.246000+00:00",
+   "sha256": "12595ff22473e796ad73491b0007c98062114c48579f1a0412870f518b70cff2",
+   "status": "unverified_self_label",
+   "sidecar": false
+  }
+ ]
+}

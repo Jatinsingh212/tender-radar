@@ -1,4 +1,7 @@
-# Text CAPTCHA solver API.   docker build -t captcha-solver .   docker run -p 8000:8000 captcha-solver
+# Text CAPTCHA solver API.   docker build -t captcha-solver .
+#   docker run -p 127.0.0.1:8000:8000 -e API_KEY=<a long random key> captcha-solver
+# Publish the port on 127.0.0.1 only: without API_KEY anyone who can reach it can use the solver (SEC-12, TD-14).
+# The Tender Radar clients send the same key from CAPTCHA_API_KEY; /feedback is off without a key.
 FROM python:3.11-slim
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1

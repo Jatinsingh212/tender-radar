@@ -16,12 +16,18 @@ def available():
     return os.path.exists(MODEL)
 
 
-def solve_png(image_bytes):
-    """Image bytes -> predicted text, using the bundled int8 specialist. Transparency is composited on white first
-    (captcha_image.load_captcha): a plain RGB conversion blacks out the background of a transparent image (CPPP-11)."""
+def solve_png_scored(image_bytes):
+    """Image bytes -> (predicted text, confidence), using the bundled int8 specialist. Transparency is composited on
+    white first (captcha_image.load_captcha): a plain RGB conversion blacks out a transparent image (CPPP-11). The
+    confidence is the product of the per-character confidences (plan Phase 4 item 7; CPPP-6)."""
     global _s
     if _s is None:
         from onnx_solver import OnnxSolver
         _s = OnnxSolver(MODEL)
     from captcha_image import load_captcha
-    return _s.solve([load_captcha(image_bytes)])[0]
+    return _s.solve_scored([load_captcha(image_bytes)])[0]
+
+
+def solve_png(image_bytes):
+    """Image bytes -> predicted text (solve_png_scored without the confidence)."""
+    return solve_png_scored(image_bytes)[0]

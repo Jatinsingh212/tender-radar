@@ -7,7 +7,7 @@ for credential values before writing it.
 |---|---|---|
 | `config/test_config.toml` | The app's configuration for tests | Generated from `tender_dashboard/config.toml`. `[push]` is removed (no production URL or push key); CPPP, state GeP and desktop alerts are disabled. |
 | `stategep/2026-10-05/*.html` | Tamil Nadu NIC-GeP listing, probe and results pages | Saved on 2026-10-05. Each `tokenSecret` form value and every session-bound `sp=` link parameter is replaced with `SCRUBBED`. The CAPTCHA images and tender rows are unchanged. |
-| `stategep/captchas/*.png` | Three real NIC-GeP CAPTCHA images | Copied from `tender_dashboard/` (`manual_captcha.png` was solved by a person). |
+| `stategep/captchas/*.png` | Three real NIC-GeP CAPTCHA images | Copied from `tender_dashboard/` (`manual_captcha.png` was solved by a person). `labels.json` holds that one portal-verified label: the person typed `jkP3Zp` and the portal accepted it (`answer.txt`, 2026-10-05). The other two have no label. |
 | `db/opp_sample.json` | 119 `opp` rows (up to two per source, plus `oil:d53c736f2c45`) | Read from `tender_dashboard/seed.db`, the public snapshot that already ships in the Vercel bundle. User-state columns are blank. |
 
 Rules for new fixtures (plan sections 2 and 8):
