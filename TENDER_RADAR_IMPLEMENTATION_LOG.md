@@ -5,6 +5,102 @@ it back.
 
 ---
 
+## 2026-11-29: Phase 2, source diagnostics and honest health (deployed to Vercel and Cloudflare)
+
+**Owner's instructions.** "Yes, start Phase 2", then "stop, and use only opus 5.5 extra not ultracode". The design
+workflow was stopped after six of its eight unit specs were written. The rest was designed and built in this session,
+with no further workflows or subagents.
+
+**Changed** (commit `71feb74` on `main`):
+1. **Schema migrations (item 0; CHG-13, SYNC-17).** New `migrations.py`:
+   - The version lives in `PRAGMA user_version`.
+   - Migration 1 is the old `db()` DDL. Migration 2 adds `source_health.reason` and `ran`, and moves the Phase 1
+     `"[reason] "` prefix out of `error`.
+   - All steps run in one `BEGIN IMMEDIATE` transaction.
+   - The PC writes a pre-migration copy to `db_backups/` first, and does not migrate without it.
+   - `db()` runs no DDL on a current file.
+   - The cold-start restore runs under a lock and off the event loop.
+   - New `DATABASE_SCHEMA.md`.
+2. **Outcome model (items 1, 3, 4).** New `outcomes.py`: the eight outcomes, reasons, `ran`, `OutcomeError`,
+   `ParseFailure`, `Partial`, `run_result()`, `classify_exception()`, `next_health(ran=)`, `aggregate_outcome()` and
+   `health_view()`. In `refresh()`:
+   - each enabled step and portal gets one outcome;
+   - a step made of portals follows its portals, and a stale `LAST_RUN` is cleared first;
+   - `save_health()` is an UPSERT of its own columns only;
+   - reason `partial` goes to the banner, `budget` does not;
+   - the GeM login pass keeps its count, and a missing pypdf is "not run".
+3. **Fetchers stop reporting a failure as "OK, 0 rows".**
+   - World Bank: partial pages and the page cap are reported (SRC-18).
+   - UNDP raises (SRC-1).
+   - GeM: raises when no search worked, keeps partial bids, checks the status and the answer's shape, and reads the
+     token whatever the attribute order (SRC-13).
+   - CPPP:
+     - raises with the dominant failure;
+     - stops after three empty solver answers instead of fetching more CAPTCHAs from the portal;
+     - an HTTP error answer is a failure, and its CAPTCHA is no longer posted to `/feedback` as a verified label;
+     - it honours the automation switch on a direct call.
+   - Static portals: PARSE_FAILURE when the page shows rows none of which parse (REC, NTPC, BPCL, SAIL, EEPC). The
+     four browser portals are "not run" where there is no Playwright, and are left out of the serverless pool.
+4. **GeP per portal (item 2.2; STATEGEP-5).**
+   - Each visit notes why its attempts failed: `captcha_blank` with the image size, `captcha_rejected`,
+     `solver_unavailable`, `unexpected_answer`, `missing_dependency`, or PARSE_FAILURE.
+   - `refresh()` writes `GeP: <portal>` rows.
+   - A call without a cfg reads the app config (TD-12).
+5. **Rotation (item 6; SRC-4, SYNC-5).** New `rotation.py`. Static portals, GeP portals and CPPP keywords continue
+   where the last serverless run stopped (`meta` key `rotation`). Before, both cron runs of a day fetched the same
+   slice.
+6. **Health on the dashboard (item 5).** New `sourcehealth.py`:
+   - `/api/data` gains a `health` block.
+   - Settings gains a "Source health" panel (problems first; "Show all").
+   - The step table shows outcome and reason. An empty run is "No results", never green.
+   - The sync dot turns amber after 13 h without a refresh.
+   - Health is shown on the dashboard only; nothing is sent.
+7. **PC health reaches production (item 12; REV-4).**
+   - New `POST /api/push_health` (X-Push-Key). The rows are validated and stored in `meta` `pc_health`.
+   - The PC pushes after each refresh.
+   - The cloud shows those rows as "PC", stale after 36 h.
+8. **Records.** `TENDER_SOURCE_REGISTRY.md` (item 11). `preview_safe.py` shows sample health.
+
+**Evidence.**
+- Tests: 256 passed, 2 expected xfails. That is 68 new tests in `tests/test_phase2.py`, and the TD-12 strict xfail
+  became a passing test.
+- Migration on copies of the Phase 2 backup of `tenders.db` and of `seed.db`: v0 to v2, 5,137 rows, `opp` content hash
+  unchanged, integrity ok, a backup written first. Older code's DDL and 11-column insert still work on the migrated
+  file; a second `ensure()` is a no-op.
+- Safe preview (throwaway database, network blocked): both tables render, with no console errors and no horizontal
+  scroll at 375 px.
+
+**Deployed.**
+- Vercel `tender-radar-etdbxz5fx`. The first `vercel --prod` answered "Not authorized" although the CLI was signed in
+  (`vercel whoami`, `project ls` both worked); an immediate retry with `vercel deploy --prod` succeeded.
+- Cloudflare `10d8093b`.
+- Smoke test on both sites:
+  - `/api/health` 200, with `last_refresh_at` 1795921968 unchanged (no seed fallback);
+  - `/api/data` 401 without a session;
+  - `/api/push_health` 401 without the key;
+  - the new page is served;
+  - no errors in the runtime log.
+
+**Not done in Phase 2, with reasons.**
+- Live checks (item 8; D8 not approved).
+- Impersonation removal (item 9; D19 waits for the owner's OK).
+- Fixtures (item 10; D22 not approved).
+- SRC-20 fetcher fixes (NSIC charset, DGFT id, SRTEPC HEAD), not started.
+- The portal-checklist badges ("Automated", "Fetched every refresh") are not yet driven by health (CPPP-4, FE-1,
+  STATEGEP-13).
+- `make_seed.py` does not migrate the seed. It does not need to: the seed is migrated on first use.
+
+**Watch.**
+- The PC app keeps the old code until it is restarted. On restart it migrates `tenders.db`, after a copy in
+  `tender_dashboard/db_backups/`, and starts pushing health.
+- From the next refreshes on, CPPP and GeP will show as failed (CAPTCHA_UNAVAILABLE and others) instead of "OK, 0":
+  that is the honest state until Phase 3. The manager should hear about this beforehand.
+
+**Rollback.** `git revert 71feb74`, or promote the previous Vercel deployment `tender-radar-l2oz5cwai`, and redeploy
+Cloudflare from the previous commit. The migration is additive, and older code runs on a migrated file (tested).
+
+---
+
 ## 2026-11-29: Sessions revoked; CAPTCHA automation kept on (the owner's decisions)
 
 **Owner's instructions.** "revoke and start with next phases", and "don't off the automation that's the sole purpose of

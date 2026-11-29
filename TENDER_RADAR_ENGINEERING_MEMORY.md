@@ -162,6 +162,24 @@ Line numbers refer to the code as of 2026-11-28 17:57.
   instead of writing them as literals.
 - **The test harness patches `tenders.CONFIG` before `app` is imported**, because `app.py` reads the config at import.
   Import the app only through the `client` fixture.
+- **The schema is versioned (Phase 2).** `migrations.py` owns it; `db()` only calls `migrations.ensure()`. Never
+  add DDL to `db()`. Append a step to `MIGRATIONS` and keep it additive. Never back up through the migrating
+  connection: inside its own `BEGIN IMMEDIATE` it waits on itself forever. `premigration_backup()` opens its own
+  connection.
+- **Read `source_health` through `outcomes.health_view()`.** Rows written by Phase 1, or by older code after a
+  rollback, keep the reason as a `"[reason] "` prefix of `error`.
+- **A fetcher reports through the outcome contract:**
+  - return its items;
+  - return `Partial(items, error)` when part of it failed, or `Partial(..., reason="budget")` when a time budget left
+    part out;
+  - raise `OutcomeError` when nothing useful was collected.
+
+  Swallowing an error and returning `[]` reads as SUCCESS_EMPTY.
+- **Steps made of portals** (`outcomes.PORTAL_GROUPS`) leave per-portal records in their module's `LAST_RUN`.
+  `refresh()` clears it before the step and writes `Static: <key>` / `GeP: <portal>` rows.
+- **The preview server reads `dashboard.html` once.** Restart the `tender-preview-safe` entry after editing the page.
+- **`vercel --prod` can answer "Not authorized" once although the CLI is signed in.** Check `vercel whoami`, then
+  retry with `vercel deploy --prod --yes --scope adinos`.
 
 ## 5. Credentials (names and consumers only)
 
@@ -213,7 +231,8 @@ Recorded as they are made. Plan section 5 lists D1-D18 with their defaults.
 | Scan files for secrets | `python -B -I tools/secret_scan.py --files <paths>` |
 | Rebuild fixtures | `python -B -I tools/make_fixtures.py` |
 | Rebuild the config example | `python -B -I tools/make_config_example.py` |
-| Look at the page safely | `python -B tools/preview_safe.py` (launch entry `tender-preview-safe`, http://127.0.0.1:8771) |
+| Look at the page safely | `python -B tools/preview_safe.py` (launch entry `tender-preview-safe`, http://127.0.0.1:8771; includes sample source health) |
+| Migrate a copy of a database | `python -B -c "import sys,sqlite3; sys.path.insert(0,'tender_dashboard'); import migrations as M; print(M.ensure(sqlite3.connect(sys.argv[1])))" <copy.db>` (only ever on a copy) |
 | Deploy, smoke test, roll back | `DEPLOYMENT_GUIDE.md` sections 3-5 (these do contact Vercel and Cloudflare) |
 
 - The pre-commit hook lives in `.git/hooks`, which is not versioned. Run `python -B -I tools/install_hooks.py` after

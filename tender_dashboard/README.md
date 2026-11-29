@@ -20,6 +20,11 @@ CPPP and the state NIC portals put their search behind a CAPTCHA, which the app 
 trained solver: that is the app's purpose (owner's decision, 2026-11-29). `config.toml` `[captcha] automation = "off"`
 pauses both portals; they then show as `CAPTCHA_UNAVAILABLE` and the Portal checklist marks them for a manual check.
 
+**Settings → Source health** shows what every source and portal did on its last run: results, no results, or why
+it failed (for example "CAPTCHA not solved (no CAPTCHA image)"), with the last results and the last new tender. An
+empty run is never shown as OK. The cloud copy also lists the PC's sources, which the PC sends after each refresh.
+`TENDER_SOURCE_REGISTRY.md` (one folder up) describes every source.
+
 ## Run on your PC
 
 ```
@@ -91,6 +96,10 @@ path is a static file or a 404. After changing the page, redeploy it: `npm run d
 | `tenders.py` | sources, relevance scoring, storage and change tracking, notifications |
 | `docfetch.py` | document downloads: host allowlist, public-address check on every redirect, real-document check |
 | `tls.py` | certificate checking for every portal request; exceptions only for hosts listed in `[tls]` |
+| `outcomes.py` | how a source reports a run: the eight outcomes, reasons, partial results, health bookkeeping |
+| `migrations.py` | the database schema and its versioned migrations (see `DATABASE_SCHEMA.md`, one folder up) |
+| `rotation.py` | which slice of portals and keywords each cloud run fetches; the next run continues there |
+| `sourcehealth.py` | the Settings → Source health panel: this server's runs plus the PC's pushed health |
 | `dashboard.html` | the app (feed, World Bank/ADB, states, portal checklist, automation) |
 | `config.toml` | refresh interval, GeM keywords, portal lists, notification settings |
 | `manifest.json`, `sw.js`, `icons/`, `generate_pwa_assets.py` | installable app (PWA) |
