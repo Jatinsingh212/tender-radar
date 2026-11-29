@@ -177,6 +177,16 @@ Line numbers refer to the code as of 2026-11-28 17:57.
   Swallowing an error and returning `[]` reads as SUCCESS_EMPTY.
 - **Steps made of portals** (`outcomes.PORTAL_GROUPS`) leave per-portal records in their module's `LAST_RUN`.
   `refresh()` clears it before the step and writes `Static: <key>` / `GeP: <portal>` rows.
+- **CAPTCHA images are judged by content, never by size** (`captcha_image.check_captcha`). Real NIC CAPTCHAs are
+  736-854-byte transparent PNGs. Always composite them on white (`captcha_image.load_captcha`) before a solver
+  sees them: `convert("RGB")` turns them black.
+- **NIC CAPTCHAs go only to the GeP model** (`fetch_stategep._GepSolver`). The CPPP and general models score 0 on
+  them.
+- **`tender_dashboard/diagnostics/` holds raw portal pages saved by the PC**, with live form tokens. It is git- and
+  Vercel-ignored. Scrub a page (as `tools/make_fixtures.py` does) before it becomes a fixture. The tests point
+  `tenders.DIAG_DIR` at their temp folder.
+- **CPPP `/feedback` labels are written only after a verified results page** (a results table or "no records"). Keep
+  it that way: an unverified label trains the model on a wrong answer.
 - **The preview server reads `dashboard.html` once.** Restart the `tender-preview-safe` entry after editing the page.
 - **`vercel --prod` can answer "Not authorized" once although the CLI is signed in.** Check `vercel whoami`, then
   retry with `vercel deploy --prod --yes --scope adinos`.

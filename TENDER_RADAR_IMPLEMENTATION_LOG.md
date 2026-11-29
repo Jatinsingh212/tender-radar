@@ -5,6 +5,82 @@ it back.
 
 ---
 
+## 2026-11-29: Phase 3, CPPP and NIC-GeP, offline part (deployed to Vercel and Cloudflare)
+
+**Owner's instruction.** "Start Phase 3". Built in this session with no workflows or subagents. Portal contact (D8)
+is not approved, so only what can be fixed and tested offline was done.
+
+**Changed** (commit `7350849` on `main`):
+1. **GeP CAPTCHA images (item 5; STATEGEP-1, -2, CML-1).**
+   - New `captcha_image.py`: an image counts when it decodes, is at least 100 px wide, and is 2-50 % dark once
+     composited on white. This replaces both 1,500-byte rules. The 7 real NIC CAPTCHAs (736-854 bytes, ink about 0.23)
+     pass; blanks and noise fail.
+   - Images are composited before solving. The old conversion turned them black: the model read "wwwww", against
+     plausible strings now.
+2. **GeP solving (B-auto, the owner's D7 revision; STATEGEP-3, CML-7).**
+   - Only the GeP model is used: the solver server's `stategep` mode when it answers, else the bundled GeP model
+     in-process.
+   - Empty answers are not submitted.
+3. **GeP budget and options (items 7 and 6; STATEGEP-10, -11).**
+   - `[stategep] budget_secs` (900, PC) and `serverless_budget` (45, cloud). Portals left out are "not run"
+     (`budget`) and come first next time.
+   - `solver_url`, `captcha_attempts`, `max_docs` and `serverless_per_run` are honoured.
+   - The pass no longer pushes by itself.
+4. **GeP data (item 6; STATEGEP-6, -7, -12).**
+   - Stable link (the Active Tenders page) plus the Tender ID. The decoded DirectLink is used only inside the visit.
+   - The site's own files and URLs shared by 3 or more tenders are not documents.
+   - The value is read from the listing's Tender Value column.
+5. **CPPP parsing (item 2; CPPP-1, CPPP-2).**
+   - An HTML parser reads the form with any attribute order or quoting, takes the fields of the form that holds the
+     CAPTCHA (not a site search box), and accepts only an `eprocure.gov.in` image.
+   - The results table is found by its header and read even with unclosed rows.
+   - Runs whose rows contain none of their keywords are flagged `unfiltered`.
+6. **CPPP data (items 3 and 4; CPPP-3, -5, -8, -11, -13, REL-7).**
+   - New `dates.py`: unreadable dates are stored as "".
+   - The keyword is no longer stored in scope or scored; old "Matched keyword:" scopes are ignored by scoring.
+   - `/feedback` gets a label only after a results table or a "no records" page.
+   - Detail pages are off by default.
+   - The inline solver composites transparency.
+   - The PC keeps the last unexpected page and the last results page in `tender_dashboard/diagnostics/`, which is
+     git- and Vercel-ignored and never sent anywhere.
+7. **Other.** `enrich_money` skips NIC session links. `rotation.rotate_slice` rotates a whole pool, so a budget cut
+   continues. The new reason `unfiltered` is shown on the page.
+
+**Evidence.**
+- Tests: 302 passed, 2 expected xfails (46 new in `tests/test_phase3.py`, on the real NIC CAPTCHAs and pages).
+- Rescoring a copy of the Phase 3 backup changes only 23 closed CPPP rows (CPPP rows scoring 25+: 24 to 1).
+- Safe preview: the page renders with no console errors.
+- Before the deploy, the 14:30 UTC cron ran on the Phase 2 code (`last_refresh_at` 1795965559) with no errors logged.
+
+**Deployed.**
+- Vercel `tender-radar-8a0xwagbz` and Cloudflare `568472b6`.
+- Smoke test on both sites:
+  - `/api/health` 200, with `last_refresh_at` 1795965559 unchanged;
+  - `/api/data` 401 and `/api/push_health` 401 without credentials;
+  - the Phase 3 page is served;
+  - no errors in the runtime log.
+- Backup before the phase: `backups/local/tenders-20261129-205154-phase3.db`.
+
+**Not done, with reasons.**
+- D8 live diagnostics and captures (item 1). Coverage beyond the newest 10 GeP rows (item 9, STATEGEP-4).
+- The CPPP keyword field, pagination and ids for non-NIC rows (CPPP-2, CPPP-10). These need a captured results page;
+  the PC now saves one to `diagnostics/` on every run.
+- Solver confidence and validation on real labels (CPPP-6, STATEGEP-8, CML-2), and the solver server (CPPP-7,
+  TD-4): Phase 4.
+- The scheduled worker and human verification (items 8 and B-human). These were written for D7(b), which the owner
+  replaced.
+- E-mail fallback (CPPP-12).
+
+**Watch.**
+- The next cloud runs (02:30 and 14:30 UTC) and the next PC refresh will show whether CPPP gets past its form, and
+  whether GeP CAPTCHAs are now accepted. Settings → Source health shows the reasons.
+- The PC must be restarted to run Phase 2 and 3 code.
+
+**Rollback.** `git revert 7350849`, or promote Vercel `tender-radar-etdbxz5fx`, and redeploy Cloudflare from
+`3168b94`. There is no schema change.
+
+---
+
 ## 2026-11-29: Phase 2, source diagnostics and honest health (deployed to Vercel and Cloudflare)
 
 **Owner's instructions.** "Yes, start Phase 2", then "stop, and use only opus 5.5 extra not ultracode". The design

@@ -5,7 +5,11 @@ commit `3a81615` on `main`. Phase 0 is complete. The section 5.1 defaults are ap
 now go straight from `main` after the tests (owner's instruction, 2026-11-29). No credential value was changed.
 Moved out of Phase 1: SEC-12/TD-14 to Phase 4, TD-8 waits for D24, the page CSP stays in Phase 12. Sessions were revoked (D20) and the owner kept CAPTCHA automation on (D7 revised), both on 2026-11-29. **Phase 2 deployed (2026-11-29):** Vercel `tender-radar-etdbxz5fx` and Cloudflare `10d8093b`, from
 commit `71feb74`. Items 0-7, 11 and 12 are done, except the SRC-20 fetcher fixes and the portal-checklist badges.
-Items 8, 9 and 10 wait for D8, D19 and D22. Next: Phase 3 (CPPP and NIC-GeP).
+Items 8, 9 and 10 wait for D8, D19 and D22.
+**Phase 3, offline part, deployed (2026-11-29):** Vercel `tender-radar-8a0xwagbz` and Cloudflare `568472b6`, from
+commit `7350849`. Done: items 2-7 and 10, without the live-check parts, plus B-auto solving fixes (D7 revised). Items 1
+and 9 wait for D8. Items 8 and B-human were written for D7(b), which the owner replaced. Next: Phase 4 (CAPTCHA
+quality).
 Baseline taken 2026-11-28 (read-only) · plan v2 written 2026-11-29, after an independent three-lens review covering
 factual accuracy, safety and completeness · owner: Claude (principal engineer) · approvals: you and the manager.
 

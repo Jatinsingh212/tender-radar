@@ -105,26 +105,26 @@ How to read the table:
 
 | ID | Severity | Title | Category | Effort | Check | Note | Status |
 |---|---|---|---|---|---|---|---|
-| CML-1 | P0→P1 | Real GeP captchas are rejected as blank, and the serverless path turns them black | captcha | S | re-checked: confirmed | validity check in Track A; compositing for solving only in Track B-auto | open |
-| CPPP-1 | P0→P1 | CPPP has silently returned 0 since 2026-10-15; the last run never reached the CAPTCHA | discovery | M | re-checked: partially confirmed |  | in progress: a failed run is recorded with its reason instead of as an empty success, and an HTTP error answer is no longer posted to /feedback (71feb74, live 2026-11-29); the repair is Phase 3 |
-| CPPP-2 | P0→P1 | Even while 'working' (Oct 5-15), CPPP never applied the keyword and captured at most 1 row per search | discovery | M | re-checked: confirmed |  | open |
-| STATEGEP-1 | P0→P1 | 1500-byte 'blank captcha' check rejects every real NIC-GeP captcha | captcha | S | re-checked: confirmed | validity check in Track A; solving only in Track B-auto | open: reported as CAPTCHA_UNAVAILABLE / captcha_blank with the image size since 71feb74; the fix is Phase 3 |
+| CML-1 | P0→P1 | Real GeP captchas are rejected as blank, and the serverless path turns them black | captcha | S | re-checked: confirmed | validity check in Track A; compositing for solving only in Track B-auto | fixed (7350849, live 2026-11-29): the byte rules are gone and images are composited on white before solving (fetch_stategep, solver_inline); tests/test_phase3.py |
+| CPPP-1 | P0→P1 | CPPP has silently returned 0 since 2026-10-15; the last run never reached the CAPTCHA | discovery | M | re-checked: partially confirmed |  | in progress: the search form is read with an HTML parser (any attribute order or quoting, the fields of the form that holds the CAPTCHA, absolute image URLs) (7350849, live 2026-11-29); the PC saves an unexpected page in diagnostics/. Whether CPPP returns rows again shows in the next runs' health (no live check, D8) |
+| CPPP-2 | P0→P1 | Even while 'working' (Oct 5-15), CPPP never applied the keyword and captured at most 1 row per search | discovery | M | re-checked: confirmed |  | in progress: the results table is found by its header and read with unclosed rows, and runs whose rows contain none of their keywords are flagged 'unfiltered' (7350849, live 2026-11-29); fixing the keyword field needs a captured results page, which the PC now saves in diagnostics/ |
+| STATEGEP-1 | P0→P1 | 1500-byte 'blank captcha' check rejects every real NIC-GeP captcha | captcha | S | re-checked: confirmed | validity check in Track A; solving only in Track B-auto | fixed (7350849, live 2026-11-29): captcha_image.check_captcha() accepts an image by content (decodes, 100 px or wider, 2-50 % dark on white); all 7 real NIC CAPTCHAs pass, blanks and noise fail; tests/test_phase3.py. Whether the answers are right is Phase 4 |
 | STATEGEP-4 | P1 | Only the 10 latest rows per visit, with portals visited in 7-day bursts every 31 days | discovery | M | re-checked: confirmed |  | open |
 | SYNC-6 | P1 | Browser-only sources and full static coverage depend on someone keeping RUN_TENDER_RADAR.cmd open | discovery | M | not re-checked | scheduled local worker in Phase 3 item 8 | open |
-| CML-7 | P2 | GeP fallback routes to the wrong models and never solves in-process | captcha | S | inspector | Track B-auto only (D7) | open |
-| CPPP-3 | P2 | The search keyword stored in scope is scored as tender content | relevance | S | inspector |  | open |
-| CPPP-8 | P2 | CPPP document capture never works, and the detail GETs waste time | documents | S | inspector |  | open |
-| STATEGEP-10 | P2 | No time budget for the GeP step, local or serverless | performance | S | inspector |  | open |
-| STATEGEP-2 | P1→P2 | Serverless path erases captcha text with a naive RGBA->RGB conversion | captcha | S | re-checked: confirmed | Track B-auto only (D7) | open |
-| STATEGEP-3 | P1→P2 | Local worker depends on an unmanaged solver server and falls back to the CPPP mode | captcha | S | re-checked: partially confirmed | Track B-auto only (D7) | open |
-| STATEGEP-6 | P2 | Stored GeP links are session-bound DirectLinks with undecoded &amp; | data_integrity | S | inspector |  | open |
-| STATEGEP-7 | P2 | Document classifier would attach a site-header PDF as every tender's bid document | documents | M | inspector |  | open |
+| CML-7 | P2 | GeP fallback routes to the wrong models and never solves in-process | captcha | S | inspector | Track B-auto only (D7) | fixed (7350849, live 2026-11-29): NIC CAPTCHAs go only to the GeP model, never to the CPPP or general models |
+| CPPP-3 | P2 | The search keyword stored in scope is scored as tender content | relevance | S | inspector |  | fixed (7350849, live 2026-11-29): the keyword is not stored in scope, and old 'Matched keyword:' scopes are ignored by scoring; on a copy of the real database only 23 closed CPPP rows change (CPPP rows scoring 25+: 24 to 1) |
+| CPPP-8 | P2 | CPPP document capture never works, and the detail GETs waste time | documents | S | inspector |  | fixed (7350849, live 2026-11-29): detail pages are off by default ([cppp] fetch_details); rows link to their detail page |
+| STATEGEP-10 | P2 | No time budget for the GeP step, local or serverless | performance | S | inspector |  | fixed (7350849, live 2026-11-29): [stategep] budget_secs (default 900) on the PC and serverless_budget (default 45) in the cloud; portals left out are 'not run' and come first next time |
+| STATEGEP-2 | P1→P2 | Serverless path erases captcha text with a naive RGBA->RGB conversion | captcha | S | re-checked: confirmed | Track B-auto only (D7) | fixed (7350849, live 2026-11-29): the serverless path solves the composited image; the old conversion read 'wwwww' |
+| STATEGEP-3 | P1→P2 | Local worker depends on an unmanaged solver server and falls back to the CPPP mode | captcha | S | re-checked: partially confirmed | Track B-auto only (D7) | fixed (7350849, live 2026-11-29): the solver server's stategep mode when it answers, else the bundled GeP model in-process, also mid-run |
+| STATEGEP-6 | P2 | Stored GeP links are session-bound DirectLinks with undecoded &amp; | data_integrity | S | inspector |  | fixed (7350849, live 2026-11-29): links point to the portal's Active Tenders page and the Tender ID is in reference; the decoded DirectLink is used only inside the visit. Old rows change when they are seen again |
+| STATEGEP-7 | P2 | Document classifier would attach a site-header PDF as every tender's bid document | documents | M | inspector |  | in progress: site files on the listing page and URLs shared by 3 or more tenders are no longer documents (7350849, live 2026-11-29); limiting extraction to the document table needs a captured detail page (D8/D22) |
 | CPPP-10 | P3 | Non-GePNIC CPPP rows get unstable md5 ids and meaningless references | data_integrity | S | inspector |  | open |
 | CPPP-12 | P3 | The documented non-CAPTCHA fallback (CPPP alert e-mails) does not exist | discovery | M | inspector |  | open |
-| CPPP-13 | P3 | Unparsed CPPP dates are stored raw and break the close-by-deadline query | deadlines | S | inspector |  | open |
-| CPPP-14 | P3 | There is no CPPP fixture or test; the saved 'manual_result.html' is a Tamil Nadu NIC page | testing | S | inspector |  | open |
-| STATEGEP-11 | P3 | Dead GeP config keys, stale docs and a redundant push | maintainability | S | inspector |  | open |
-| STATEGEP-12 | P3 | GeP rows lose value and location; serverless form replay differs from the browser | data_integrity | S | inspector |  | open |
+| CPPP-13 | P3 | Unparsed CPPP dates are stored raw and break the close-by-deadline query | deadlines | S | inspector |  | fixed (7350849, live 2026-11-29): dates.py; an unreadable date is stored as '' and counted |
+| CPPP-14 | P3 | There is no CPPP fixture or test; the saved 'manual_result.html' is a Tamil Nadu NIC page | testing | S | inspector |  | in progress: synthetic CPPP page tests (7350849, live 2026-11-29); the PC saves real pages to diagnostics/ for a scrubbed fixture |
+| STATEGEP-11 | P3 | Dead GeP config keys, stale docs and a redundant push | maintainability | S | inspector |  | fixed (7350849, live 2026-11-29): solver_url, captcha_attempts, budget_secs, max_docs, serverless_per_run and serverless_budget are honoured; the pass no longer pushes on its own; documented in TENDER_SOURCE_REGISTRY.md |
+| STATEGEP-12 | P3 | GeP rows lose value and location; serverless form replay differs from the browser | data_integrity | S | inspector |  | in progress: the value is read from the listing's Tender Value column (7350849, live 2026-11-29); location and the serverless form replay remain |
 
 ## Phase 4: CAPTCHA integration quality (14)
 
@@ -134,7 +134,7 @@ How to read the table:
 | CML-4 | P2 | Bundled int8 models are 17-20x slower than fp32 | performance | S | inspector |  | open |
 | CML-5 | P2 | Thresholds are stale, never calibrated on the portals they gate, and not reproducible | captcha | M | inspector | 4B only (D7 a) | open |
 | CML-6 | P2 | feedback/ holds the solver's own unverified answers with no provenance | data_integrity | S | inspector | manifest in 4A; provenance in 4B | open |
-| CPPP-5 | P2 | Feedback labels are written before the portal's success is verified | captcha | S | inspector | 4B only (D7 a) | open |
+| CPPP-5 | P2 | Feedback labels are written before the portal's success is verified | captcha | S | inspector | 4B only (D7 a) | fixed (7350849, live 2026-11-29): a CAPTCHA answer goes to /feedback only after the portal shows a results table or a 'no records' page; anything else is unexpected_answer |
 | CPPP-6 | P2 | Low-confidence CAPTCHA answers are submitted, and the inline path has no confidence at all | captcha | S | audit-confirmed | 4B only (D7 a) | open |
 | CPPP-7 | P2 | Local runs wait on a solver server that is never started, then fall back to a slow, weaker int8 model | performance | S | inspector |  | open |
 | STATEGEP-8 | P2 | Low-confidence and wrong-length answers are submitted; real accuracy is unvalidated | captcha | S | inspector | 4B only (D7 a) | open |
@@ -142,7 +142,7 @@ How to read the table:
 | CML-2 | P1→P3 | GeP model fails on real NIC captchas, with confident errors and an untested case policy | captcha | L | re-checked: partially confirmed |  | open |
 | CML-8 | P3 | Accepted CPPP answers use only 27 symbols: a restricted alphabet or a blind spot | captcha | S | inspector |  | open |
 | CML-9 | P3 | Model accuracy claims and test tooling are unreliable | testing | S | inspector |  | open |
-| CPPP-11 | P3 | Case handling depends on an undetected portal charset, and inline preprocessing skips the RGBA composite | captcha | S | inspector |  | open |
+| CPPP-11 | P3 | Case handling depends on an undetected portal charset, and inline preprocessing skips the RGBA composite | captcha | S | inspector |  | in progress: the inline solver composites transparency (7350849, live 2026-11-29); whether CPPP compares answers case-sensitively is unverified |
 | TD-14 | P3 | Dockerfile builds a 670 MB+ solver image that listens on 0.0.0.0 without an API key | maintainability | S | inspector |  | open |
 
 ## Phase 5: Deadlines (12)
@@ -218,7 +218,7 @@ How to read the table:
 | REL-3 | P1→P2 | GeM goods categories score as consulting via theme words | relevance | S | re-checked: partially confirmed |  | open |
 | REL-4 | P1→P2 | Generic procurement words plus the doc boost reach exactly 25 | relevance | S | re-checked: partially confirmed |  | open |
 | REL-6 | P2 | Ambiguous tokens: pmu/pmc double-count; strong words override manpower and vehicle negatives | relevance | S | inspector |  | open |
-| REL-7 | P2 | CPPP search keyword injected into the scored scope | relevance | S | inspector |  | open |
+| REL-7 | P2 | CPPP search keyword injected into the scored scope | relevance | S | inspector |  | fixed (7350849, live 2026-11-29): with CPPP-3 |
 | REL-8 | P2 | No goods/works/services classifier; procurement type ignored except WB CS | relevance | M | inspector |  | open |
 | REL-9 | P2 | Score breakdown is not stored or shown | observability | M | audit-confirmed |  | open |
 | CHG-18 | P3 | rescore() rewrites every row and drops source-supplied location | relevance | S | inspector |  | open |
