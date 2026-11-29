@@ -1,6 +1,8 @@
 # Tender Radar: Prioritised Execution Plan
 
-Status: **proposal, awaiting approval.** No application code, configuration, credential or data has been changed.
+Status: **Phase 0 complete (2026-11-29)** on branch `phase-0-safety-net`. The section 5.1 defaults are approved;
+D5 and D8 are not. Phase 1 needs a deploy request before it ships. No application code, configuration, credential or
+production data has been changed.
 Baseline taken 2026-11-28 (read-only) · plan v2 written 2026-11-29, after an independent three-lens review covering
 factual accuracy, safety and completeness · owner: Claude (principal engineer) · approvals: you and the manager.
 

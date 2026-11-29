@@ -142,7 +142,14 @@ Line numbers refer to the code as of 2026-11-28 17:57.
   for unrelated reasons, so fixing a parser can silently re-enable it. Plan Phase 1 adds the
   `[captcha] automation = "off"` switch.
 - **Saved portal pages** (`stategep_*.html`, `manual_result.html`) contain session form tokens. Scrub them before they
-  become fixtures.
+  become fixtures. The scrubbed copies are in `tests/fixtures/stategep/`.
+- **The databases are in WAL mode.** Opening a copy with `?mode=ro` still creates `-wal`/`-shm` files next to it, so
+  use `?mode=ro&immutable=1` for read-only checks of a copy. Never open the live `tenders.db` from tools: copy it
+  first, and only when no `-wal`/`-shm` file exists, because then the main file is complete.
+- **The pre-commit secret scan also catches synthetic test secrets.** Assemble positive test cases at run time
+  instead of writing them as literals.
+- **The test harness patches `tenders.CONFIG` before `app` is imported**, because `app.py` reads the config at import.
+  Import the app only through the `client` fixture.
 
 ## 5. Credentials (names and consumers only)
 
@@ -170,4 +177,30 @@ Recorded as they are made. Plan section 5 lists D1-D18 with their defaults.
 
 | # | Decision | Answer | Date |
 |---|---|---|---|
-| | *(none yet)* | | |
+| D1 | Unreviewed 11-28 edits | Keep and fix forward. **Author still unknown.** | 2026-11-29 |
+| D2 | Local git, no remote | Yes. `config.toml` stays out of git while it holds `push_key`. | 2026-11-29 |
+| D3 | Redact the audit's secret values | Done, value-blind; the original is in `backups/` | 2026-11-29 |
+| D4 | `/api/doc` host policy | Config allowlist of observed hosts **plus** a public-IP check on every hop | 2026-11-29 |
+| D6 | First-deploy scope | Phase 1 plus the seed guard, daily Blob backups and failed-upload detection | 2026-11-29 |
+| D7 | CAPTCHA automation | (b) human verification. A code switch keeps automated solving off. | 2026-11-29 |
+| D15 | Session lifetime | 45-day sliding sessions, after you confirm the `TENDER_LOGIN_*` names exist in Vercel | 2026-11-29 |
+| D19 | Bot-protection workarounds | Stop impersonation in the Phase 2 deploy; no new impersonation | 2026-11-29 |
+| D20 | SEC-1 contingency | Worker-only hotfix plus coordinated session revocation if advisory 5 shows exposure | 2026-11-29 |
+| D27 | Worker forwarding scope | Only `/api/*` and the known static paths | 2026-11-29 |
+| D5, D8 | Portal contact (TLS probe, diagnostics) | **Not approved.** Each needs an explicit per-session yes. | 2026-11-29 |
+
+## 8. Working commands (from the project root; nothing here contacts a network)
+
+| Task | Command |
+|---|---|
+| Offline tests | `python -B -m pytest` (live scripts at the root are not collected) |
+| Re-check the preserved assets | `python -B -I tools/asset_manifest.py check` (about 17 s) |
+| Pre-phase backup | `python -B -I tools/backup_local.py --label <phase>` |
+| Scan files for secrets | `python -B -I tools/secret_scan.py --files <paths>` |
+| Rebuild fixtures | `python -B -I tools/make_fixtures.py` |
+| Rebuild the config example | `python -B -I tools/make_config_example.py` |
+
+- The pre-commit hook lives in `.git/hooks`, which is not versioned. Run `python -B -I tools/install_hooks.py` after
+  every fresh clone or worktree.
+- The repository uses `core.autocrlf=false`, and `.gitattributes` stores text as LF. Working files that are CRLF stay
+  CRLF and still show as clean.

@@ -1,6 +1,6 @@
 # Tender Radar: Remaining Issues Register
 
-Generated from the read-only baseline inspection of 2026-11-28 (eleven subsystem inspections, adversarial re-checks of new or audit-corrected P0/P1 findings, and gap reviews). Every item is **open** until a phase closes it with test evidence. Details, evidence (file:line) and proposed fixes are in [engineering/baseline-2026-11-28/](engineering/baseline-2026-11-28/) (`findings_full.txt` and the per-area notes in `notes/`); the plan is [TENDER_RADAR_EXECUTION_PLAN.md](TENDER_RADAR_EXECUTION_PLAN.md).
+Generated from the read-only baseline inspection of 2026-11-28 (eleven subsystem inspections, adversarial re-checks of new or audit-corrected P0/P1 findings, and gap reviews). Every item stays **open** until a phase closes it with test evidence. Status last updated 2026-11-29 (Phase 0). Details, evidence (file:line) and proposed fixes are in [engineering/baseline-2026-11-28/](engineering/baseline-2026-11-28/) (`findings_full.txt` and the per-area notes in `notes/`); the plan is [TENDER_RADAR_EXECUTION_PLAN.md](TENDER_RADAR_EXECUTION_PLAN.md).
 
 **178 findings**, by effective severity: P1 32, P2 100, P3 46.
 
@@ -19,10 +19,10 @@ How to read the table:
 
 | ID | Severity | Title | Category | Effort | Check | Note | Status |
 |---|---|---|---|---|---|---|---|
-| TD-2 | P1 | No automated tests; existing 'tests' are live smoke scripts without assertions | testing | M | audit-confirmed |  | open |
-| REV-3 | P2 | Deploy scripts upload the working folder rather than a commit (Cloudflare uses --commit-dirty=true), and .vercel_deploy_token is not in .gitignore or .vercelignore | security | S | plan review | Phase 0 ignore lists; plan 9.1 | open |
-| TD-11 | P2 | Import-time side effects and frozen globals make modules hard to test | testing | M | inspector |  | open |
-| TD-3 | P1→P2 | No version control: today's five production edits can't be diffed or rolled back | maintainability | S | re-checked: partially confirmed |  | open |
+| TD-2 | P1 | No automated tests; existing 'tests' are live smoke scripts without assertions | testing | M | audit-confirmed |  | fixed (e6efc91): offline pytest suite in tests/, 60 passed + 9 strict xfail, network blocked |
+| REV-3 | P2 | Deploy scripts upload the working folder rather than a commit (Cloudflare uses --commit-dirty=true), and .vercel_deploy_token is not in .gitignore or .vercelignore | security | S | plan review | Phase 0 ignore lists; plan 9.1 | in progress: credential files ignored in git (Phase 0); .vercelignore and deploy-from-commit come in Phase 1 |
+| TD-11 | P2 | Import-time side effects and frozen globals make modules hard to test | testing | M | inspector |  | in progress: the test harness neutralises the import-time effects; the code refactor is still open |
+| TD-3 | P1→P2 | No version control: today's five production edits can't be diffed or rolled back | maintainability | S | re-checked: partially confirmed |  | fixed (c4adc0c): local git; byte-exact baseline commit; secret-scanning pre-commit hook |
 
 ## Phase 1: Security (40)
 
@@ -37,7 +37,7 @@ How to read the table:
 | SRC-3 | P1 | New /api/doc allowlist blocks 78% of captured documents | documents | S | re-checked: confirmed |  | open |
 | SYNC-2 | P1 | Cold-start seed fallback plus a swallowed HEAD failure can replace production with seed.db | data_integrity | M | re-checked: confirmed | pulled into Phase 1 (D6) | open |
 | SYNC-3 | P1 | Failed uploads are swallowed and the client still gets 200 | data_integrity | S | audit-confirmed | failed-upload detection in Phase 1 (D6) | open |
-| SYNC-7 | P1 | No backup or version of the production DB exists anywhere | data_integrity | M | not re-checked | manual backup in Phase 0; daily Blob backups in Phase 1 (D6) | open |
+| SYNC-7 | P1 | No backup or version of the production DB exists anywhere | data_integrity | M | not re-checked | manual backup in Phase 0; daily Blob backups in Phase 1 (D6) | in progress: verified local DB backup (Phase 0); production download by the owner pending; daily Blob backups in Phase 1 |
 | SYNC-8 | P1 | Excel export returns HTTP 500 for the default 'Relevant' scope and for 'Everything' | ux | S | not re-checked |  | open |
 | TD-1 | P1 | New /api/doc host allowlist rejects 78% of captured tender documents | documents | S | re-checked: confirmed |  | open |
 | DOC-10 | P2 | Download delivery: 4.5 MB Vercel cap, generic file names, no caching, wrong download attributes | ux | M | inspector |  | open |
