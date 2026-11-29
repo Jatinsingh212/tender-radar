@@ -1,0 +1,13 @@
+# Store text files with LF line endings in the repository and check them out with LF (the deploy targets are
+# Linux, and the .cmd/.ps1 scripts are LF today). Existing working files are not rewritten: git compares them
+# after normalisation, so the CRLF copies in this folder stay "clean" until someone edits them.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.pdf binary
+*.onnx binary
+*.db binary
+*.zip binary
+*.pt binary
+*.pkl binary
