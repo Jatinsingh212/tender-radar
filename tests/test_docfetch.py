@@ -147,3 +147,73 @@ def test_api_doc_error_carries_the_notice_link(client, public_dns, fake_http):
     fake_http[GOOD] = (200, b"<html>login</html>", {})
     r = c.get("/api/doc", params={"id": "d:1", "which": "bid"})
     assert r.status_code == 502 and "https://tenders.bhel.com/notice/1" in r.json()["detail"]
+
+
+# ------------------------------------------------------------------ review of 8bac8a8: stream errors and deadline
+class _BrokenStream:
+    """A response that sends the start of a PDF and then fails, like a portal that resets mid-download."""
+
+    def __init__(self, url, exc):
+        self.status_code, self.headers, self.url, self._exc = 200, {}, url, exc
+
+    def iter_content(self, n):
+        yield b"%PDF-1.7\n"
+        raise self._exc
+
+    def close(self):
+        pass
+
+
+@pytest.mark.parametrize("exc,status", [
+    (__import__("requests").exceptions.ConnectionError("Read timed out."), 502),
+    (__import__("requests").exceptions.ChunkedEncodingError("broken"), 502),
+    (__import__("requests").exceptions.ReadTimeout("slow"), 504),
+])
+def test_a_download_that_breaks_off_is_a_clean_error(public_dns, monkeypatch, exc, status):
+    import requests
+    monkeypatch.setattr(requests.sessions.Session, "get", lambda self, url, **k: _BrokenStream(url, exc))
+    with pytest.raises(D.DocError) as e:
+        D.fetch(GOOD)
+    assert e.value.status == status
+
+
+def test_overall_deadline(public_dns, fake_http, monkeypatch):
+    fake_http[GOOD] = (200, PDF, {})
+    monkeypatch.setattr(D, "OVERALL_TIMEOUT", -1)
+    with pytest.raises(D.DocError, match="too slow"):
+        D.fetch(GOOD)
+
+
+def test_api_doc_turns_a_broken_download_into_502_with_the_notice_link(client, public_dns, monkeypatch):
+    import requests
+    c, A = client
+    _row_with_docs(json.dumps({"bid": GOOD, "rfp": ""}))
+    monkeypatch.setattr(requests.sessions.Session, "get",
+                        lambda self, url, **k: _BrokenStream(url, requests.exceptions.ConnectionError("reset")))
+    r = c.get("/api/doc", params={"id": "d:1", "which": "bid"})
+    assert r.status_code == 502 and "notice page" in r.json()["detail"]
+
+
+@pytest.mark.parametrize("value,escaped", [
+    ("-2+3+cmd|' /C calc'!A0", True), ("=1+1", True), ("@SUM(A1)", True), ("+91 98", True), ("\t=x", True),
+    ("-5", False), ("-0.25", False), ("RFP - consultancy", False), ("", False),
+])
+def test_csv_formula_neutralisation(value, escaped):
+    import app as A
+    assert A._csv_cell(value).startswith("'") is escaped
+
+
+def test_xlsx_export_is_linear(client):
+    """2,000 rows: the quadratic version took about 52 s on this PC, the fixed loop a few seconds."""
+    import time
+    import tenders as T
+    c, A = client
+    con = T.db()
+    for i in range(2000):
+        T.upsert(con, {"id": f"x:{i}", "source": "Test", "title": f"Consultancy study {i}", "link": f"https://a.gov.in/{i}"},
+                 now=1000 + i)
+    con.commit()
+    con.close()
+    t0 = time.time()
+    r = c.get("/api/export.xlsx", params={"min_rel": 0})
+    assert r.status_code == 200 and time.time() - t0 < 20

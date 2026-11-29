@@ -38,6 +38,9 @@ def test_docs_routes_are_off_on_serverless_only():
     ("https://evil.example/collect", False),
     ("https://fcm.googleapis.com.evil.example/x", False),
     ("http://fcm.googleapis.com/fcm/send/abc", False),
+    (r"https://evil.example\@fcm.googleapis.com/fcm/send/x", False),   # urllib sees FCM, requests would connect to evil
+    ("https://user@fcm.googleapis.com/fcm/send/x", False),
+    ("https://fcm.googleapis.com:8443/fcm/send/x", False),
 ])
 def test_push_subscribe_accepts_only_push_services(client, endpoint, ok):
     c, A = client
@@ -95,15 +98,39 @@ def test_fail_closed_on_serverless_without_sign_in(client, monkeypatch):
     assert c.get("/api/data").status_code == 200
 
 
-def test_login_limiter_keys_on_the_visitor_ip(client, signed_in, monkeypatch):
+def test_login_limiter_keys_on_x_forwarded_for_not_a_client_header(client, signed_in, monkeypatch):
     c, A = client
     monkeypatch.setattr(A, "login_failures", {})
-    monkeypatch.setattr(A.time, "sleep", lambda s: None)
-    for _ in range(10):
-        c.post("/api/login", json={"username": "x", "password": "y"}, headers={"cf-connecting-ip": "203.0.113.9"})
-    assert c.post("/api/login", json={"username": "x", "password": "y"}, headers={"cf-connecting-ip": "203.0.113.9"}).status_code == 429
-    ok = c.post("/api/login", json={"username": "manager", "password": "test-password"}, headers={"cf-connecting-ip": "198.51.100.7"})
-    assert ok.status_code == 200  # another visitor behind the same Cloudflare egress is not locked out
+    monkeypatch.setattr(A.asyncio, "sleep", _nosleep)
+    bad = {"username": "x", "password": "y"}
+    for i in range(10):  # a forged CF-Connecting-IP per guess must not start a fresh bucket (8bac8a8 review)
+        c.post("/api/login", json=bad, headers={"x-forwarded-for": "198.51.100.20", "cf-connecting-ip": f"203.0.113.{i}"})
+    r = c.post("/api/login", json=bad, headers={"x-forwarded-for": "198.51.100.20", "cf-connecting-ip": "203.0.113.99"})
+    assert r.status_code == 429
+    ok = c.post("/api/login", json={"username": "manager", "password": "test-password"},
+                headers={"x-forwarded-for": "192.0.2.50"})
+    assert ok.status_code == 200 and "tr_session=" in ok.headers.get("set-cookie", "")
+
+
+def test_legacy_cookie_is_refused_after_the_cutoff(client, signed_in, monkeypatch):
+    c, A = client
+    old, new = _cookie(A, 399), _cookie(A, 45)
+    monkeypatch.setattr(A, "LEGACY_CUTOFF", time.time() + 3600)
+    assert c.get("/api/data", cookies={"tr_session": old}).status_code == 200
+    monkeypatch.setattr(A, "LEGACY_CUTOFF", time.time() - 1)
+    assert c.get("/api/data", cookies={"tr_session": old}).status_code == 401
+    assert c.get("/api/data", cookies={"tr_session": new}).status_code == 200
+
+
+def test_fail_closed_covers_health_push_test_and_blob_traffic(client, monkeypatch):
+    c, A = client
+    import tenders as T
+    monkeypatch.setattr(T, "SERVERLESS", True)
+    monkeypatch.setattr(A, "AUTH_ON", False)
+    monkeypatch.setattr(A, "ALLOW_OPEN", False)
+    assert set(c.get("/api/health").json()) == {"status", "last_refresh_at"}
+    assert c.post("/api/push/test").status_code == 503
+    assert A._trusted(type("R", (), {"url": type("U", (), {"path": "/api/star"})(), "headers": {}, "cookies": {}})()) is False
 
 
 # ------------------------------------------------------------------ push_tenders (SEC-8)
@@ -234,3 +261,43 @@ def test_unauthenticated_requests_cause_no_blob_traffic(sync_on, monkeypatch):
     c.get("/api/health")
     c.post("/api/star", json={"id": "s:1", "starred": True})
     assert calls["ensure_fresh"] == 0 and calls["upload"] == []
+
+
+def test_seed_guard_switch_allows_writes_in_an_emergency(sync_on, monkeypatch):
+    c, A, T, calls, state = sync_on
+    T.DB_ORIGIN = "seed-after-error"
+    state["download"] = RuntimeError("store unreachable")
+    monkeypatch.setattr(A, "SEED_GUARD", False)
+    assert c.post("/api/star", json={"id": "s:1", "starred": True}).status_code == 200
+
+
+def test_cron_and_push_do_not_run_on_an_unchecked_copy(sync_on, monkeypatch):
+    c, A, T, calls, state = sync_on
+    state["fresh"] = "error"
+    ran = []
+    monkeypatch.setattr(A, "run_refresh", lambda **k: ran.append(k) or True)
+    monkeypatch.setenv("CRON_SECRET", "s" * 24)
+    assert c.get("/api/cron", headers={"authorization": "Bearer " + "s" * 24}).status_code == 503 and ran == []
+    monkeypatch.setenv("TENDER_PUSH_KEY", "k" * 24)
+    r = c.post("/api/push_tenders", json={"items": [{"id": "p:3", "title": "t"}]}, headers={"X-Push-Key": "k" * 24})
+    assert r.status_code == 502 and calls["upload"] == []
+    assert c.post("/api/star", json={"id": "s:1", "starred": True}).status_code == 200  # user writes still go through
+
+
+def test_cron_retries_a_failed_cold_start_reload(sync_on, monkeypatch):
+    c, A, T, calls, state = sync_on
+    T.DB_ORIGIN = "seed-after-error"
+    tries = {"n": 0}
+
+    def flaky_download(path):
+        tries["n"] += 1
+        if tries["n"] < 3:
+            raise RuntimeError("blob read 503")
+        return True
+    import cloudsync
+    monkeypatch.setattr(cloudsync, "download", flaky_download)
+    ran = []
+    monkeypatch.setattr(A, "run_refresh", lambda **k: ran.append(k) or True)
+    monkeypatch.setenv("CRON_SECRET", "s" * 24)
+    r = c.get("/api/cron", headers={"authorization": "Bearer " + "s" * 24})
+    assert r.status_code == 200 and tries["n"] == 3 and len(ran) == 1 and T.DB_ORIGIN == "blob"

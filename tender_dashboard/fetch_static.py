@@ -2046,8 +2046,13 @@ class RecordingSession(requests.Session):
         self.portal = None
         self.events = {}
 
+    def send(self, request, **kwargs):
+        # every hop, redirects included, gets its own TLS policy: an exception for one host never carries over to
+        # the host it redirects to (8bac8a8 review)
+        kwargs["verify"] = tls.verify_for(request.url)
+        return super().send(request, **kwargs)
+
     def request(self, method, url, *args, **kwargs):
-        kwargs.setdefault("verify", tls.verify_for(url))
         try:
             r = super().request(method, url, *args, **kwargs)
         except Exception as e:

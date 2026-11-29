@@ -23,6 +23,7 @@ gem_session.json
 *_token
 *.token
 *.pem
+!certs/extra-ca.pem
 .wrangler/
 probe_*.py
 gem_login.py

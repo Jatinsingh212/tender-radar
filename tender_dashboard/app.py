@@ -43,11 +43,16 @@ import tls
 _DOCS_OFF = {"docs_url": None, "redoc_url": None, "openapi_url": None} if T.SERVERLESS else {}
 app = FastAPI(title="Tender Radar", description="Government tender monitoring dashboard", **_DOCS_OFF)
 CFG = T.load_config()
+tls.configure(CFG)  # [tls] exceptions apply to /api/doc too, not only inside a refresh
 LOGIN_USER = os.environ.get("TENDER_LOGIN_USER", "").strip()
 LOGIN_PASSWORD = os.environ.get("TENDER_LOGIN_PASSWORD", "")
 SESSION_SECRET = os.environ.get("TENDER_SESSION_SECRET", "")
 SESSION_EPOCH = os.environ.get("TENDER_SESSION_EPOCH", "").strip()  # set or change it to sign every device out
 SESSION_DAYS = 45  # sliding: the cookie is renewed each day the device is used, so devices in use never sign out
+# Cookies issued under the old 400-day setting are honoured (and re-issued at 45 days on use) until this moment,
+# 2027-01-15 00:00 UTC; after it a copied old cookie no longer works, while every device in use has a new one.
+LEGACY_CUTOFF = 1799971200
+SEED_GUARD = os.environ.get("TENDER_SEED_GUARD", "1") != "0"  # emergency switch for the D6 seed guard
 COOKIE = "tr_session"
 AUTH_ON = bool(LOGIN_USER and LOGIN_PASSWORD)
 ALLOW_OPEN = os.environ.get("TENDER_ALLOW_OPEN", "") == "1"
@@ -78,7 +83,10 @@ def session_expiry(cookie):
         body, sig = cookie.rsplit(".", 1)
         payload = base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)).decode()
         user, exp = payload.rsplit("|", 1)
-        ok = hmac.compare_digest(sig, _sign(payload)) and user == LOGIN_USER and int(exp) > time.time()
+        now = time.time()
+        ok = hmac.compare_digest(sig, _sign(payload)) and user == LOGIN_USER and int(exp) > now
+        if ok and int(exp) - now > SESSION_DAYS * 86400 + 3600 and now >= LEGACY_CUTOFF:
+            ok = False  # a cookie from the old 400-day setting, after the cutoff (a copied one stops working)
         return int(exp) if ok else 0
     except Exception:
         return 0
@@ -119,13 +127,17 @@ def me(request: Request):
     return {"auth_required": AUTH_ON, "signed_in": bool(signed), "user": LOGIN_USER if AUTH_ON and signed else ""}
 
 
+_login_delay_lock = asyncio.Lock()
+
+
 @app.post("/api/login")
-def login(request: Request, response: Response, username: str = Body(""), password: str = Body("")):
+async def login(request: Request, response: Response, username: str = Body(""), password: str = Body("")):
     if not AUTH_ON:
         return {"ok": True, "user": ""}
-    # per client: through Cloudflare every visitor shares the worker's address, so prefer the visitor's own IP
-    ip = (request.headers.get("cf-connecting-ip") or
-          request.headers.get("x-forwarded-for", request.client.host if request.client else "?").split(",")[0]).strip()
+    # Keyed on X-Forwarded-For, which Vercel sets and a caller cannot forge. A client-sent CF-Connecting-IP would let
+    # every guess start a fresh bucket (review of 8bac8a8), so it is not used. Behind the Cloudflare worker visitors
+    # share Cloudflare's address; a per-visitor key needs a worker-signed header (open item).
+    ip = request.headers.get("x-forwarded-for", request.client.host if request.client else "?").split(",")[0].strip()
     now = time.time()
     if len(login_failures) > 1000:  # bounded memory: forget clients with no recent failures
         for k in [k for k, v in login_failures.items() if not v or now - v[-1] > 900]:
@@ -137,10 +149,11 @@ def login(request: Request, response: Response, username: str = Body(""), passwo
     pass_ok = hmac.compare_digest(password.encode(), LOGIN_PASSWORD.encode())
     if not (user_ok and pass_ok):
         login_failures[ip] = recent + [now]
-        # every failure is slow; many failures across all clients (e.g. a forged CF-Connecting-IP per try) slow
-        # failures further. Successful sign-ins are never delayed, so this cannot lock the manager out.
+        # Every failure is slow, and failures are slowed one after another (a lock, without holding a worker thread),
+        # so parallel requests cannot multiply the guess rate. Successful sign-ins are never delayed.
         failures_15m = sum(1 for v in login_failures.values() for t in v if now - t < 900)
-        time.sleep(0.6 if failures_15m <= 100 else 2.0)
+        async with _login_delay_lock:
+            await asyncio.sleep(0.6 if failures_15m <= 100 else 2.0)
         raise HTTPException(401, "wrong username or password")
     login_failures.pop(ip, None)
     _set_session(request, response)
@@ -162,7 +175,7 @@ def _trusted(request):
     """True for callers allowed to make this instance talk to the Blob store: a signed-in session (or sign-in off),
     the cron secret, or the push key. Anyone else is answered from the instance's current copy (SEC-6)."""
     if not AUTH_ON:
-        return True
+        return (not T.SERVERLESS) or ALLOW_OPEN  # serverless without sign-in fails closed: no Blob traffic either
     path = request.url.path
     secret = os.environ.get("CRON_SECRET", "")
     if path in ("/api/cron", "/api/push/test") and secret and hmac.compare_digest(
@@ -175,7 +188,10 @@ def _trusted(request):
 
 
 def _save_blocked():
-    """Why this instance must not upload its copy, or "" (plan D6: never overwrite the store with seed.db)."""
+    """Why this instance must not upload its copy, or "" (plan D6: never overwrite the store with seed.db).
+    TENDER_SEED_GUARD=0 (Vercel env) switches the guard off in an emergency."""
+    if not SEED_GUARD:
+        return ""
     if T.DB_ORIGIN == "seed-after-error":
         return "the saved database could not be loaded on this server"
     if T.DB_ORIGIN == "absent" and not BLOB_INIT:
@@ -187,9 +203,14 @@ def _save_blocked():
 async def cloud_sync(request, call_next):
     """Before an API call: pick up changes saved by another instance. After a change: save the database.
 
-    Safety (plan Phase 1, D6): a copy restored from seed.db after a failed download is never uploaded; the first
-    change of the day writes a gzip backup of the freshly downloaded copy; and a failed save is reported to the
-    caller (503 / 502) instead of being swallowed."""
+    Safety (plan Phase 1, D6, and the 8bac8a8 review):
+    * a copy restored from seed.db after a failed download is never uploaded, and a first-ever copy only creates the
+      store (create-only), never replaces it;
+    * a failed freshness check is retried once; the cron and PC pushes do not run on a copy that could not be
+      checked, because a long run on a stale copy would overwrite newer data;
+    * the first change of the day writes a gzip backup of the freshly downloaded copy;
+    * a failed save is reported to the caller (503 / 502) instead of being swallowed;
+    * while a change is in flight, background reads do not swap the database file underneath it."""
     path = request.url.path
     if not (SYNC and path.startswith("/api/")):
         return await call_next(request)
@@ -198,41 +219,65 @@ async def cloud_sync(request, call_next):
         return await call_next(request)  # no Blob traffic for unauthenticated callers
     changed = request.method in ("POST", "DELETE") or path == "/api/cron"
     saving = changed and path not in NO_SAVE
+    heavy = path in HEAVY_WRITERS
     # a change always starts from the newest saved copy, so two instances can't overwrite each other's work
     status = await run_in_threadpool(cloudsync.ensure_fresh, T.get_db_path(), 0 if changed else 30)
+    if saving and status == "error":
+        await asyncio.sleep(1)
+        status = await run_in_threadpool(cloudsync.ensure_fresh, T.get_db_path(), 0)
     if status == "downloaded":
         T.set_db_origin("blob")
+    verified = status in ("fresh", "downloaded")
     if saving and T.DB_ORIGIN != "blob":
-        # a copy that did not come from the store: try a direct download on every change (GAP3-10)
-        try:
-            found = await run_in_threadpool(cloudsync.download, T.get_db_path())
-            T.set_db_origin("blob" if found else "absent")
-        except Exception as e:
-            print(f"cloud reload failed ({T.DB_ORIGIN}): {type(e).__name__}: {e}")
+        # a copy that did not come from the store: try a direct download on every change (GAP3-10); the cron, which
+        # cannot be retried by a person, tries three times over about 15 s
+        attempts = 3 if path == "/api/cron" else 1
+        for attempt in range(attempts):
+            try:
+                found = await run_in_threadpool(cloudsync.download, T.get_db_path())
+                T.set_db_origin("blob" if found else "absent")
+                verified = bool(found) or verified
+                break
+            except Exception as e:
+                print(f"cloud reload failed ({T.DB_ORIGIN}, attempt {attempt + 1}): {type(e).__name__}: {e}")
+                if attempt + 1 < attempts:
+                    await asyncio.sleep(5)
     if saving:
         blocked = _save_blocked()
         if blocked:
             print(f"cloud save refused before {path}: {blocked} (origin={T.DB_ORIGIN}, check={status})")
             return JSONResponse({"detail": f"Not saved: {blocked}. Try again in a minute."}, status_code=503)
+        if heavy and not verified and SEED_GUARD:
+            print(f"{path} not run: the saved copy could not be checked (check={status})")
+            return JSONResponse({"detail": "Cloud storage could not be checked, so this run was skipped. Try again later."},
+                                status_code=503 if path == "/api/cron" else 502)
         if T.DB_ORIGIN == "blob":
             await run_in_threadpool(cloudsync.backup_daily, T.get_db_path())
-    response = await call_next(request)
-    if saving and response.status_code < 400:
-        create_only = T.DB_ORIGIN != "blob"  # a first-ever copy may create the store, never replace it
-        for attempt in (1, 2):
-            try:
-                await run_in_threadpool(cloudsync.upload, T.get_db_path(), not create_only)
-                if create_only:
-                    T.set_db_origin("blob")
-                break
-            except Exception as e:
-                print(f"cloud save failed (attempt {attempt}): {type(e).__name__}: {e}")
-                if attempt == 2:
-                    code = 502 if path in ("/api/cron", "/api/push_tenders") else 503
-                    return JSONResponse({"detail": "The change could not be saved to cloud storage. Try again in a minute."},
-                                        status_code=code)
-                await asyncio.sleep(0.5)
-    return response
+        cloudsync.writer_started()
+    try:
+        response = await call_next(request)
+        if saving and response.status_code < 400:
+            create_only = T.DB_ORIGIN != "blob"  # a first-ever copy may create the store, never replace it
+            for attempt in (1, 2):
+                try:
+                    await run_in_threadpool(cloudsync.upload, T.get_db_path(), not create_only)
+                    if create_only:
+                        T.set_db_origin("blob")
+                    break
+                except Exception as e:
+                    print(f"cloud save failed (attempt {attempt}): {type(e).__name__}: {e}")
+                    if attempt == 2:
+                        code = 502 if heavy else 503
+                        return JSONResponse({"detail": "The change could not be saved to cloud storage. Try again in a minute."},
+                                            status_code=code)
+                    await asyncio.sleep(0.5)
+        return response
+    finally:
+        if saving:
+            cloudsync.writer_finished()
+
+
+HEAVY_WRITERS = {"/api/cron", "/api/push_tenders"}
 
 
 SECURITY_HEADERS = {"X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin"}
@@ -261,11 +306,44 @@ if not T.SERVERLESS:
         app.add_middleware(TrustedHostMiddleware, allowed_hosts=sorted(_hosts))
     elif os.environ.get("TENDER_ALLOWED_HOSTS"):
         app.add_middleware(TrustedHostMiddleware, allowed_hosts=sorted(_hosts))
+    _origin_hosts = {h.strip("[]") for h in _hosts}
+
+    @app.middleware("http")
+    async def local_cross_site_guard(request, call_next):
+        """The PC app has no sign-in, so another website open in the manager's browser could POST to it (start a
+        refresh, clear the 'new' markers, send test alerts). API changes, and /api/cron, are refused when the browser
+        reports a cross-site request or a foreign Origin. Scripts and curl send neither header and keep working."""
+        p = request.url.path
+        if p.startswith("/api/") and (request.method not in ("GET", "HEAD") or p == "/api/cron"):
+            origin = request.headers.get("origin", "")
+            foreign = bool(origin) and (urllib.parse.urlsplit(origin).hostname or "") not in _origin_hosts
+            if request.headers.get("sec-fetch-site", "") == "cross-site" or foreign:
+                return JSONResponse({"detail": "refused: this request came from another website"}, status_code=403)
+        return await call_next(request)
 
 
 # ---- phone / browser push notifications (Web Push) ----
 PUSH_SERVICE_HOSTS = ("fcm.googleapis.com", "android.googleapis.com", "updates.push.services.mozilla.com",
                       "push.services.mozilla.com", "notify.windows.com", "push.apple.com")
+
+
+def _push_service_host(endpoint):
+    """The host of a Web Push endpoint when it is plainly a known push service, else "" (SEC-15). urllib and the
+    urllib3 parser that requests uses must agree on the host, and backslashes, user info and odd ports are refused
+    (https://evil.example\\@fcm.googleapis.com/... looks like FCM to urllib but connects to evil.example)."""
+    if not endpoint.startswith("https://") or "\\" in endpoint:
+        return ""
+    try:
+        from urllib3.util import parse_url
+        p = urllib.parse.urlsplit(endpoint)
+        port = p.port
+        other = (parse_url(endpoint).host or "").lower()
+    except Exception:
+        return ""
+    host = (p.hostname or "").lower()
+    if "@" in p.netloc or port not in (None, 443) or other != host:
+        return ""
+    return host if any(host == d or host.endswith("." + d) for d in PUSH_SERVICE_HOSTS) else ""
 
 
 @app.get("/api/push/key", dependencies=[Depends(require_token)])
@@ -278,9 +356,7 @@ def push_key():
 @app.post("/api/push/subscribe", dependencies=[Depends(require_token)])
 def push_subscribe(request: Request, subscription: dict = Body(...)):
     endpoint = str(subscription.get("endpoint") or "")
-    host = (urllib.parse.urlsplit(endpoint).hostname or "").lower() if endpoint.startswith("https://") else ""
-    if not any(host == d or host.endswith("." + d) for d in PUSH_SERVICE_HOSTS) or \
-            not (subscription.get("keys") or {}).get("p256dh"):
+    if not _push_service_host(endpoint) or not (subscription.get("keys") or {}).get("p256dh"):
         raise HTTPException(400, "invalid subscription")  # only real browser push services (SEC-15)
     ua = request.headers.get("user-agent", "")
     device = "iPhone/iPad" if "iPhone" in ua or "iPad" in ua else "Android" if "Android" in ua else \
@@ -300,6 +376,8 @@ def push_test(request: Request, device: str = "", authorization: str = Header(de
     by_secret = bool(secret) and hmac.compare_digest(authorization.encode(), f"Bearer {secret}".encode())
     if AUTH_ON and not by_secret and not valid_session(request.cookies.get(COOKIE, "")):
         raise HTTPException(401, "sign-in required")
+    if not AUTH_ON and not by_secret and T.SERVERLESS and not ALLOW_OPEN:
+        raise HTTPException(503, "sign-in is not configured on this server")  # fail closed, like require_token
     if not T.VAPID_PRIVATE:
         raise HTTPException(503, "push notifications are not set up on this server")
     with closing(T.db()) as con:
@@ -488,7 +566,7 @@ def health():
         count = con.execute("SELECT COUNT(*) FROM opp").fetchone()[0]
         meta = con.execute("SELECT v FROM meta WHERE k='last_refresh'").fetchone()
     last = json.loads(meta["v"]) if meta else None
-    if AUTH_ON:  # public endpoint: only say whether it is alive
+    if AUTH_ON or (T.SERVERLESS and not ALLOW_OPEN):  # public endpoint: only say whether it is alive
         return {"status": "ok", "last_refresh_at": last["at"] if last else None}
     return {"status": "ok", "opportunities": count, "last_refresh": last}
 
@@ -811,10 +889,10 @@ FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
 
 
 def _csv_cell(v):
-    """CSV value that spreadsheets will not run as a formula (SEC-16): a leading = + @ tab or CR, or a '-' that does
-    not start a number, gets a leading apostrophe."""
+    """CSV value that spreadsheets will not run as a formula (SEC-16): anything starting with = + - @ tab or CR gets a
+    leading apostrophe, except a plain number such as -5 or -0.25 (-2+3+cmd|... is not a number)."""
     s = "" if v is None else str(v)
-    if s and (s[0] in "=+@\t\r" or (s[0] == "-" and len(s) > 1 and not (s[1].isdigit() or s[1] == "."))):
+    if s and s[0] in "=+-@\t\r" and not re.fullmatch(r"-?\d+(\.\d+)?", s):
         return "'" + s
     return s
 
@@ -853,15 +931,18 @@ def export_xlsx(min_rel: int = 0, status: str = "", starred: bool = False):
         c.font, c.fill = Font(bold=True, color="FFFFFF"), PatternFill("solid", fgColor="2F3B52")
     keys = [k for k, _ in COLS]
     link_cols = [keys.index(k) + 1 for k in ("link", "docs_bid", "docs_rfp")]  # was len(COLS): wrong column (DOC-14)
-    for o in export_rows(min_rel, status, starred):
-        ws.append([_xlsx_value(o.get(k, "")) for k in keys])
-        for cell in ws[ws.max_row]:
-            if isinstance(cell.value, str) and cell.value.startswith(FORMULA_START):
-                cell.data_type = "s"  # text, never a formula (SEC-16)
+    # the row number is tracked here: ws.max_row scans every cell, which made the loop quadratic (8bac8a8 review)
+    for r, o in enumerate(export_rows(min_rel, status, starred), start=2):
+        vals = [_xlsx_value(o.get(k, "")) for k in keys]
+        ws.append(vals)
+        for col, v in enumerate(vals, 1):
+            if isinstance(v, str) and v.startswith(FORMULA_START):
+                ws.cell(row=r, column=col).data_type = "s"  # text, never a formula (SEC-16)
         for col in link_cols:
-            cell = ws.cell(row=ws.max_row, column=col)
-            if isinstance(cell.value, str) and re.match(r"(?i)^https?://", cell.value):
-                cell.hyperlink, cell.font = cell.value, Font(color="1D4ED8", underline="single")
+            v = vals[col - 1]
+            if isinstance(v, str) and re.match(r"(?i)^https?://", v):
+                cell = ws.cell(row=r, column=col)
+                cell.hyperlink, cell.font = v, Font(color="1D4ED8", underline="single")
     widths = [9, 10, 60, 35, 28, 60, 16, 12, 12, 12, 14, 12, 40, 30, 35, 20, 18, 11, 30, 50, 50, 50]
     for i, width in enumerate(widths, 1):
         ws.column_dimensions[get_column_letter(i)].width = width

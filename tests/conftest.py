@@ -113,6 +113,7 @@ urllib.request.urlopen = lambda url, *a, **k: _refuse("urlopen", getattr(url, "f
 
 import requests  # noqa: E402
 
+ORIGINAL_SESSION_REQUEST = requests.sessions.Session.request  # for tests that fake the transport below it
 _REQUESTS_REFUSER = lambda self, method, url, *a, **k: _refuse("requests", f"{method} {url}")  # noqa: E731
 requests.sessions.Session.request = _REQUESTS_REFUSER
 

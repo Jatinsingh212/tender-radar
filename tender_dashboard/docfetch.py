@@ -15,12 +15,14 @@ import ipaddress
 import os
 import re
 import socket
+import time
 import urllib.parse
 
 import requests
 
 MAX_HOPS = 5
 CONNECT_TIMEOUT, READ_TIMEOUT = 10, 30
+OVERALL_TIMEOUT = 60  # the whole download, all hops: a portal that trickles bytes cannot hold a worker for minutes
 LOCAL_MAX_BYTES = 50 * 1024 * 1024
 SERVERLESS_MAX_BYTES = 4 * 1024 * 1024   # Vercel caps function responses at about 4.5 MB
 UA = {"User-Agent": "tender-dashboard/1.0 (document download)"}
@@ -155,7 +157,10 @@ def fetch(url, cfg=None, serverless=False, verify=True, session=None):
     limit = SERVERLESS_MAX_BYTES if serverless else LOCAL_MAX_BYTES
     s = session or requests.Session()
     current = url
+    deadline = time.monotonic() + OVERALL_TIMEOUT
     for _hop in range(MAX_HOPS + 1):
+        if time.monotonic() > deadline:
+            raise DocError(504, "the portal is too slow to send the document")
         check_url(current, hosts)
         try:
             r = s.get(current, headers=UA, timeout=(CONNECT_TIMEOUT, READ_TIMEOUT), stream=True,
@@ -182,13 +187,20 @@ def fetch(url, cfg=None, serverless=False, verify=True, session=None):
                     return ("redirect", current)
                 raise DocError(413, "the document is larger than 50 MB")
             chunks, total = [], 0
-            for chunk in r.iter_content(65536):
-                total += len(chunk)
-                if total > limit:
-                    if serverless:
-                        return ("redirect", current)
-                    raise DocError(413, "the document is larger than 50 MB")
-                chunks.append(chunk)
+            try:
+                for chunk in r.iter_content(65536):
+                    total += len(chunk)
+                    if total > limit:
+                        if serverless:
+                            return ("redirect", current)
+                        raise DocError(413, "the document is larger than 50 MB")
+                    if time.monotonic() > deadline:
+                        raise DocError(504, "the portal is sending the document too slowly")
+                    chunks.append(chunk)
+            except requests.exceptions.Timeout:
+                raise DocError(504, "the portal stopped sending the document") from None
+            except requests.exceptions.RequestException as e:  # reset, broken chunking, bad encoding mid-body
+                raise DocError(502, f"the download from the portal broke off: {type(e).__name__}") from None
             body = b"".join(chunks)
         finally:
             r.close()

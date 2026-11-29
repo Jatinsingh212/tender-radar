@@ -12,12 +12,15 @@ import json
 import os
 import re
 import sqlite3
+import sys
 import time
 import tomllib
 from datetime import date, datetime, timedelta
 
 import requests
 import urllib3
+
+from docfetch import valid_doc_value  # module level: an import problem must fail loudly, never blank documents
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -73,9 +76,9 @@ def get_db_path():
         elif not DB_ORIGIN:
             try:
                 with open(tmp_db + ".origin", encoding="utf-8") as f:
-                    DB_ORIGIN = f.read().strip() or "blob"
-            except OSError:
-                DB_ORIGIN = "blob"
+                    DB_ORIGIN = f.read().strip() or "seed-after-error"
+            except OSError:  # unknown origin: treat it as unsafe; the first change re-downloads
+                DB_ORIGIN = "seed-after-error"
         return tmp_db
     local_db = os.path.join(HERE, "tenders.db")
     seed = os.path.join(HERE, "seed.db")
@@ -406,7 +409,6 @@ def upsert(con, item, now=None):
         else:
             # documents may only be web links or the one bundled file (SEC-5): anything else is dropped here,
             # because /api/doc would otherwise be asked to serve it. Valid values keep their exact stored form.
-            from docfetch import valid_doc_value
             bid, rfp = _dj.get("bid") or "", _dj.get("rfp") or ""
             if not (valid_doc_value(bid) and valid_doc_value(rfp)):
                 bid = bid if valid_doc_value(bid) else ""
@@ -1653,7 +1655,7 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
         if name == "Static portals":
             # per-portal outcomes recorded by fetch_static_all (plan items 2.1-2.2): a failing portal is listed,
             # never hidden inside an "OK" step
-            portal_runs = getattr(__import__("fetch_static"), "LAST_RUN", {}) or {}
+            portal_runs = getattr(sys.modules.get("fetch_static"), "LAST_RUN", None) or {}  # no re-import outside the try
             failed = []
             for key, run in portal_runs.items():
                 pname = f"Static: {key}"

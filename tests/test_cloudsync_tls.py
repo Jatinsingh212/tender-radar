@@ -31,7 +31,7 @@ class FakeResp:
 
     def raise_for_status(self):
         if not self.ok:
-            raise requests.HTTPError(f"HTTP {self.status_code}")
+            raise requests.HTTPError(f"HTTP {self.status_code}", response=self)  # as requests does
 
     def json(self):
         return self._js or {}
@@ -189,3 +189,69 @@ def test_no_tls_bypass_outside_the_policy():
     unexpected = {f: v for f, v in found.items()
                   if [x for x in v if x != "ignore_https_errors"] or v.count("ignore_https_errors") > ALLOWED_IGNORE_HTTPS.get(f, 0)}
     assert not unexpected, unexpected
+
+
+# ------------------------------------------------------------------ review of 8bac8a8
+def test_reads_do_not_swap_the_file_during_a_change(blob, monkeypatch, tmp_path):
+    monkeypatch.setattr(cloudsync.requests, "head", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no HEAD")))
+    cloudsync.writer_started()
+    try:
+        assert cloudsync.ensure_fresh(str(tmp_path / "t.db"), max_age=30) == "skipped"
+    finally:
+        cloudsync.writer_finished()
+    assert cloudsync._state["writers"] == 0
+
+
+def test_backup_create_only_conflict_counts_as_exists(blob, monkeypatch, tmp_path):
+    db = tmp_path / "live.db"
+    db.write_bytes(_sqlite_bytes(tmp_path, "src3.db"))
+    monkeypatch.setattr(cloudsync.requests, "head", lambda url, **k: FakeResp(404))
+    monkeypatch.setattr(cloudsync.requests, "put", lambda *a, **k: FakeResp(400))
+    assert cloudsync.backup_daily(str(db), day="2026-12-01") == "exists"
+    assert cloudsync.backup_daily(str(db), day="2026-12-01") == "skipped"
+
+
+def test_backup_failure_backs_off(blob, monkeypatch, tmp_path):
+    db = tmp_path / "live.db"
+    db.write_bytes(_sqlite_bytes(tmp_path, "src4.db"))
+    monkeypatch.setattr(cloudsync.requests, "head", lambda url, **k: FakeResp(503))
+    monkeypatch.setattr(cloudsync.requests, "put", lambda *a, **k: FakeResp(500))
+    assert cloudsync.backup_daily(str(db), day="2026-12-02") == "error"
+    assert cloudsync.backup_daily(str(db), day="2026-12-02") == "skipped"  # no new attempt for 10 minutes
+
+
+def test_existing_copy_without_sidecar_is_treated_as_unsafe(serverless_path, monkeypatch):
+    Path(T.SERVERLESS_DB).write_bytes(b"")  # a /tmp copy from an earlier process, origin unknown
+    T.get_db_path()
+    assert T.DB_ORIGIN == "seed-after-error"
+
+
+def test_vercelignore_keeps_the_extra_ca_bundle():
+    lines = [l.strip() for l in (TD / ".vercelignore").read_text(encoding="utf-8").splitlines()]
+    assert lines.index("!certs/extra-ca.pem") > lines.index("*.pem")
+
+
+def test_each_redirect_hop_gets_its_own_tls_policy(monkeypatch, tmp_path):
+    import conftest
+    import fetch_static as F
+    monkeypatch.setattr(tls, "EXTRA_CA", str(tmp_path / "missing.pem"))
+    tls.configure({"tls": {"insecure_hosts": ["old.portal.gov.in"]}})
+    seen = []
+
+    def fake_send(self, request, **kwargs):
+        seen.append((request.url, kwargs.get("verify")))
+        r = requests.models.Response()
+        r.request, r.url, r._content, r._content_consumed = request, request.url, b"", True
+        if "old.portal.gov.in" in request.url:
+            r.status_code = 302
+            r.headers["location"] = "https://search.worldbank.org/next"
+        else:
+            r.status_code = 200
+        return r
+    monkeypatch.setattr(requests.sessions.Session, "request", conftest.ORIGINAL_SESSION_REQUEST)
+    monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", fake_send)
+    try:
+        F.RecordingSession().get("https://old.portal.gov.in/list")
+    finally:
+        tls.configure({})
+    assert seen == [("https://old.portal.gov.in/list", False), ("https://search.worldbank.org/next", True)]

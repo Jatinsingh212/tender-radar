@@ -30,8 +30,19 @@ BACKUP_PREFIX = "tender-radar/backups/daily-"
 TOKEN = os.environ.get("BLOB_READ_WRITE_TOKEN", "")
 STORE_ID = TOKEN.split("_")[3] if TOKEN.count("_") >= 4 else ""
 ENABLED = bool(TOKEN and STORE_ID)
+# TENDER_SEED_GUARD=0 is the emergency switch for the D6 guard: downloads are then checked for the SQLite header only
+SEED_GUARD = os.environ.get("TENDER_SEED_GUARD", "1") != "0"
 _lock = threading.Lock()
-_state = {"etag": None, "checked": 0.0, "backup_day": ""}
+_state = {"etag": None, "checked": 0.0, "backup_day": "", "backup_retry_at": 0.0, "writers": 0}
+
+
+def writer_started():
+    """A change is in flight on this instance: background reads must not swap the database file underneath it."""
+    _state["writers"] = _state.get("writers", 0) + 1
+
+
+def writer_finished():
+    _state["writers"] = max(0, _state.get("writers", 0) - 1)
 
 
 def _blob_url(pathname=PATHNAME):
@@ -42,12 +53,14 @@ def _auth():
     return {"authorization": f"Bearer {TOKEN}"}
 
 
-def valid_sqlite(path):
-    """True when the file is a SQLite database that passes quick_check."""
+def valid_sqlite(path, quick_check=True):
+    """True when the file is a SQLite database (header) that passes PRAGMA quick_check (unless quick_check=False)."""
     try:
         with open(path, "rb") as f:
             if f.read(16) != b"SQLite format 3\x00":
                 return False
+        if not quick_check:
+            return True
         con = sqlite3.connect(f"file:{path}?mode=ro&immutable=1", uri=True)
         try:
             return con.execute("PRAGMA quick_check").fetchone()[0] == "ok"
@@ -67,7 +80,7 @@ def download(dest):
     tmp = dest + ".download"
     with open(tmp, "wb") as f:
         f.write(r.content)
-    if not valid_sqlite(tmp):
+    if not valid_sqlite(tmp, quick_check=SEED_GUARD):
         os.remove(tmp)
         raise ValueError("the stored database is not a valid SQLite file")
     for suffix in ("-wal", "-shm"):
@@ -136,6 +149,8 @@ def ensure_fresh(db_path, max_age=30):
     Returns "skipped", "fresh", "downloaded" or "error" (the store could not be checked; the local copy is kept)."""
     if not ENABLED or time.time() - _state["checked"] < max_age:
         return "skipped"
+    if max_age and _state.get("writers"):
+        return "skipped"  # a read during a change keeps the local copy (the change re-checks before it runs)
     with _lock:
         _state["checked"] = time.time()
         try:
@@ -151,18 +166,25 @@ def backup_daily(db_path, day=None):
     """Write today's snapshot (gzip) to backups/daily-<UTC date>.db.gz unless it already exists.
     Returns "done", "exists", "skipped" (already handled today on this instance) or "error". Never raises."""
     day = day or time.strftime("%Y-%m-%d", time.gmtime())
-    if not ENABLED or _state["backup_day"] == day:
+    if not ENABLED or _state["backup_day"] == day or time.time() < _state.get("backup_retry_at", 0.0):
         return "skipped"
     pathname = f"{BACKUP_PREFIX}{day}.db.gz"
     try:
-        head = requests.head(_blob_url(pathname), headers=_auth(), timeout=15)
+        head = requests.head(_blob_url(pathname), params={"cache": "0"}, headers=_auth(), timeout=15)
         if head.status_code == 200:
             _state["backup_day"] = day
             return "exists"
         data = gzip.compress(_snapshot(db_path), compresslevel=6)
-        _put(pathname, data, "application/gzip", overwrite=False)
+        try:
+            _put(pathname, data, "application/gzip", overwrite=False)
+        except requests.HTTPError as e:
+            if getattr(e.response, "status_code", None) in (400, 409, 412):  # create-only refused: it exists already
+                _state["backup_day"] = day
+                return "exists"
+            raise
         _state["backup_day"] = day
         return "done"
     except Exception as e:
+        _state["backup_retry_at"] = time.time() + 600  # a failing store costs one attempt per 10 minutes, not every write
         print(f"daily backup failed: {type(e).__name__}: {e}")
         return "error"
