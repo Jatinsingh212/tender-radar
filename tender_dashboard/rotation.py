@@ -13,14 +13,16 @@ from datetime import date
 
 def rotate_slice(pool, size, cursor=None):
     """The next `size` items of `pool`, wrapping around, starting at cursor["start"] (a dict, updated in place with
-    "start" and "next"), or at the day of the year when there is no cursor (scripts, tests). The whole pool when it
-    fits in one slice."""
+    "start" and "next"), or at the day of the year when there is no cursor (scripts, tests). When the pool fits in
+    one slice it is returned whole, rotated to cursor["start"] (0 without a cursor), so a run cut short by a time
+    budget can set cursor["next"] to the first item it did not reach."""
     pool = list(pool)
     n = len(pool)
     if size <= 0 or size >= n:
+        start = int(cursor.get("start") or 0) % n if isinstance(cursor, dict) and n else 0
         if isinstance(cursor, dict):
-            cursor.update(start=0, next=0)
-        return pool
+            cursor.update(start=start, next=start)
+        return pool[start:] + pool[:start]
     if isinstance(cursor, dict):
         start = int(cursor.get("start") or 0) % n
         cursor.update(start=start, next=(start + size) % n)

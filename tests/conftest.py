@@ -155,6 +155,7 @@ if str(PROJECT / "tools") not in sys.path:
 import tenders as T  # noqa: E402
 
 T.CONFIG = str(TEST_CONFIG)
+T.DIAG_DIR = os.path.join(SESSION_DIR, "diagnostics")  # saved portal pages never land in the project
 
 
 def _fake_send_push(con, title, body, url="/", device=None):

@@ -6,7 +6,6 @@ quantized specialist (models_quant/rescrnn_cppp_int8.onnx, 11.7 MB - the same
 Kaggle-trained weights, compressed) and solves in-process. Loaded lazily on
 first use so health checks stay fast.
 """
-import io
 import os
 
 _s = None
@@ -18,11 +17,11 @@ def available():
 
 
 def solve_png(image_bytes):
-    """Image bytes -> predicted text, using the bundled int8 specialist."""
+    """Image bytes -> predicted text, using the bundled int8 specialist. Transparency is composited on white first
+    (captcha_image.load_captcha): a plain RGB conversion blacks out the background of a transparent image (CPPP-11)."""
     global _s
     if _s is None:
         from onnx_solver import OnnxSolver
         _s = OnnxSolver(MODEL)
-    from PIL import Image
-    img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
-    return _s.solve([img])[0]
+    from captcha_image import load_captcha
+    return _s.solve([load_captcha(image_bytes)])[0]

@@ -2,34 +2,57 @@
 
 These portals run the same Tapestry app with a captcha-gated "Active Tenders"
 search. Plain-HTTP submissions are rejected ("session in the client area has
-expired"), so this worker drives a headless browser (Playwright) and solves the
-captcha through the solver API - mode=stategep when available, fast/cppp as
-fallback. Playwright needs a real machine: this source is skipped on serverless.
+expired") unless the client looks like a browser, so the PC worker drives a
+headless browser (Playwright) and the serverless pass uses curl_cffi.
+
+CAPTCHAs (plan Phase 3, items 5 and B-auto; the owner keeps automated solving on, decision D7 revised):
+  * an image is used when captcha_image.check_captcha() accepts it (it decodes, is wide enough and has a plausible
+    share of dark pixels on white), whatever its size in bytes (STATEGEP-1, CML-1);
+  * images are composited on white before solving, because NIC CAPTCHAs keep their glyphs in the alpha channel
+    (STATEGEP-2);
+  * only the GeP model solves them: the solver server's "stategep" mode when it answers, otherwise the bundled GeP
+    model in-process; never the CPPP or general models, which score 0 on NIC images (STATEGEP-3, CML-7).
 
     python fetch_stategep.py        # one pass over every enabled portal
 
-Portals are configured in config.toml:
+Portals and options are configured in config.toml:
     [stategep]
     portals = [
         { name = "TN GeP", base = "https://tntenders.gov.in" },
         { name = "MP GeP", base = "https://mptenders.gov.in" },
     ]
+    per_run = 7              # PC: portals per run, continued by the next run (default: all)
+    solver_url = "http://127.0.0.1:8000"
+    captcha_attempts = 8     # PC: CAPTCHA attempts per portal
+    budget_secs = 900        # PC: time for the whole GeP pass (STATEGEP-10)
+    max_docs = 25            # PC: detail pages read per portal for documents
+    serverless_per_run = 2   # cloud: portals per run
+    serverless_budget = 45   # cloud: time for the whole GeP pass, inside the cron's 300 s
 """
 import base64
+import html as _html
+import json
 import os
 import re
 import time
-from datetime import date, datetime
+from collections import Counter
 
 import requests
 
+import captcha_image
+import dates
 import outcomes
 import rotation
 import tls
 
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126 Safari/537.36"
 HERE = os.path.dirname(os.path.abspath(__file__))
-CAPTCHA_MIN_BYTES = 1500  # both paths treat a smaller CAPTCHA image as a placeholder (STATEGEP-1, plan Phase 3)
+DEFAULT_SOLVER_URL = "http://127.0.0.1:8000"
+DEFAULT_ATTEMPTS = 8
+DEFAULT_BUDGET_SECS = 900.0      # PC pass: about 15 minutes (plan Phase 3 item 7)
+SERVERLESS_BUDGET_SECS = 45.0    # cloud pass: a share of the cron's 300 s
+DEFAULT_MAX_DOCS = 25
+ACTIVE_PATH = "/nicgep/app?page=FrontEndLatestActiveTenders&service=page"
 # portal name -> {"outcome", "reason", "ran", "count", "error", "secs", "ids"} for the portals of the last
 # fetch_stategep_all() / fetch_stategep_serverless_all() call; refresh() turns them into "GeP: <portal>" rows
 LAST_RUN = {}
@@ -91,6 +114,11 @@ def _answer_failure(visit, html, portal_name):
                    f"{portal_name}: the answer page has neither results nor 'Invalid Captcha'")
 
 
+def _expired(deadline):
+    return bool(deadline) and time.time() > deadline
+
+
+# ---------------------------------------------------------------- solving (GeP model only)
 def _solver_modes(solver_url):
     try:
         return list(requests.get(f"{solver_url}/health", timeout=5).json().get("modes", {}))
@@ -98,24 +126,57 @@ def _solver_modes(solver_url):
         return []
 
 
-def _solve(png, solver_url, mode):
-    r = requests.post(f"{solver_url}/solve?mode={mode}", files={"image": png}, timeout=30)
-    r.raise_for_status()
-    return r.json().get("text", "")
+_GEP_SOLVER = None
+
+
+def _inline_gep_solver():
+    """Lazy singleton: bundled int8 GeP specialist (serverless-safe, onnxruntime only)."""
+    global _GEP_SOLVER
+    if _GEP_SOLVER is None:
+        import sys as _sys
+        if HERE not in _sys.path:
+            _sys.path.insert(0, HERE)  # onnx_solver and its config module live next to this file
+        from onnx_solver import OnnxSolver
+        _GEP_SOLVER = OnnxSolver(os.path.join(HERE, "models_quant", "rescrnn_gep_int8.onnx"))
+    return _GEP_SOLVER
+
+
+def _solve_inline(png):
+    """The bundled GeP model's answer for one CAPTCHA, read from the image composited on white."""
+    return _inline_gep_solver().solve([captcha_image.load_captcha(png)])[0]
+
+
+class _GepSolver:
+    """Answers GeP CAPTCHAs: the solver server's "stategep" mode when it lists one, else the bundled GeP model
+    in-process (STATEGEP-3: the server is often not running on the PC). The CPPP and general models are never used
+    for NIC images (CML-7). If the server stops answering mid-run, the rest of the run solves in-process."""
+
+    def __init__(self, solver_url):
+        self.url = (solver_url or "").rstrip("/")
+        self.mode = "stategep" if self.url and "stategep" in _solver_modes(self.url) else "inline"
+
+    def solve(self, png):
+        if self.mode == "stategep":
+            try:
+                r = requests.post(f"{self.url}/solve?mode=stategep", files={"image": png}, timeout=30)
+                r.raise_for_status()
+                return r.json().get("text", "")
+            except Exception:
+                self.mode = "inline"
+        return _solve_inline(png)
 
 
 def _get_captcha_png(page, portal_name="", progress=lambda m, f: None, timeout_ms=15000, visit=None):
-    """Read a REAL captcha image (Tapestry serves a tiny placeholder until it renders).
+    """The page's CAPTCHA image once it is a real one (Tapestry shows a placeholder until the image renders).
 
-    The page initially carries an ~800-byte blank that always fails; submitting
-    it wastes an attempt and trains nothing. Wait for a full image instead.
-    """
-    import time as _t
-    deadline = _t.time() + timeout_ms / 1000
-    last_len = 0
-    while _t.time() < deadline:
+    An image counts when captcha_image.check_captcha() accepts it; its size in bytes does not matter (STATEGEP-1:
+    real NIC CAPTCHAs are 736-854 bytes, below the old 1,500-byte rule). Returns b"" and notes captcha_blank with
+    what the last image looked like when no usable image appears in time."""
+    deadline = time.time() + timeout_ms / 1000
+    last = None
+    while time.time() < deadline:
         try:
-            data = page.get_attribute("#captchaImage", "src") or ""
+            data = page.get_attribute("#captchaImage", "src", timeout=2000) or ""
         except Exception:
             data = ""
         if "," in data:
@@ -123,39 +184,56 @@ def _get_captcha_png(page, portal_name="", progress=lambda m, f: None, timeout_m
                 png = base64.b64decode(data.split(",", 1)[1])
             except Exception:
                 png = b""
-            if len(png) > CAPTCHA_MIN_BYTES:
+            ok, last = captcha_image.check_captcha(png)
+            if ok:
                 return png
-            last_len = len(png)
         page.wait_for_timeout(700)
-    progress(f"{portal_name}: captcha image never rendered (last {last_len}b)", 0)
+    what = captcha_image.describe(last) if last else "no CAPTCHA image on the page"
+    progress(f"{portal_name}: no usable CAPTCHA image ({what})", 0)
     if visit is not None:
-        visit.fail("CAPTCHA_UNAVAILABLE", "captcha_blank",
-                   f"the CAPTCHA image never passed the {CAPTCHA_MIN_BYTES}-byte check (last {last_len} bytes)")
+        visit.fail("CAPTCHA_UNAVAILABLE", "captcha_blank", f"no usable CAPTCHA image ({what})")
     return b""
 
 
-def _extract_docs(html, base):
+# ---------------------------------------------------------------- parsing
+DOC_LINK = re.compile(r"(?i)\.(pdf|rar|zip|docx?|xlsx?)(\?|$)")
+
+
+def _links(html, base):
+    """(absolute URL, label) for every link on a page, with &amp; and other entities decoded (STATEGEP-6)."""
+    out = []
+    for href, label in re.findall(r'<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>', html or "", re.S | re.I):
+        h = _html.unescape(href.strip())
+        if not h or h.startswith(("#", "javascript")):
+            continue
+        if h.startswith("/"):
+            h = base.rstrip("/") + h
+        elif not h.startswith("http"):
+            continue
+        text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", _html.unescape(label))).strip().lower()
+        out.append((h, text))
+    return out
+
+
+def _site_files(html, base):
+    """Document links that are part of the site itself (they are on the listing page, e.g. a header PDF): never a
+    tender's document (STATEGEP-7)."""
+    return {h for h, _ in _links(html, base) if DOC_LINK.search(h)}
+
+
+def _extract_docs(html, base, exclude=()):
     """Scan a tender detail page for per-tender Bid Document / RFP links.
 
     Mirrors tenders.tender_docs (CPPP): keep per-tender files only, classify
     RFP when the label/URL says RFP / request for proposal, else bid.
-    Returns {"bid": url, "rfp": url} with absolute URLs.
+    Returns {"bid": url, "rfp": url} with absolute URLs. Links in `exclude` (the site's own files) are skipped.
     """
     docs = {"bid": "", "rfp": ""}
     try:
-        links = re.findall(r'<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>', html, re.S | re.I)
-        for href, label in links:
-            text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", label)).strip().lower()
-            h = href.strip()
-            if not h or h.startswith(("#", "javascript")):
+        for h, text in _links(html, base):
+            if h in exclude or re.search(r"(?i)helpdoc|standard_bidding|rulesandproc|certificate/", h):
                 continue
-            if h.startswith("/"):
-                h = base.rstrip("/") + h
-            elif not h.startswith("http"):
-                continue
-            if re.search(r"(?i)helpdoc|standard_bidding|rulesandproc|certificate/", h):
-                continue
-            is_doc = re.search(r"(?i)\.(pdf|rar|zip|docx?|xlsx?)(\?|$)", h) or \
+            is_doc = DOC_LINK.search(h) or \
                 re.search(r"(?i)biddoc|tenderdoc|tender\s*doc|download|document|directlink|service=direct|tendervalue", h + " " + text)
             if not is_doc:
                 continue
@@ -168,36 +246,54 @@ def _extract_docs(html, base):
     return docs
 
 
+def _drop_shared_docs(items, limit=2):
+    """Remove a document URL that more than `limit` tenders of one visit share: it belongs to the site, not to a
+    tender (STATEGEP-7)."""
+    def urls(it):
+        try:
+            d = json.loads(it.get("docs") or "{}")
+        except ValueError:
+            return {}
+        return d if isinstance(d, dict) else {}
+    counts = Counter(u for it in items for u in set(v for v in urls(it).values() if v))
+    for it in items:
+        d = urls(it)
+        if not d:
+            continue
+        d = {k: ("" if v and counts[v] > limit else v) for k, v in d.items()}
+        it["docs"] = json.dumps(d) if (d.get("bid") or d.get("rfp")) else ""
+
+
 def _parse_listing(html, portal):
-    """Rows of the Active Tenders table -> opportunity dicts."""
+    """Rows of the Active Tenders table -> opportunity dicts.
+
+    link is the portal's Active Tenders page: the tender's own link is a session-bound DirectLink that fails outside
+    the visit (STATEGEP-6), so the Tender ID in reference identifies it. The DirectLink, decoded, is kept in "_detail"
+    for the document pass of this visit only; upsert() ignores it and the fetchers remove it before returning. The
+    value comes from the "Tender Value in ₹" column when the portal shows one (STATEGEP-12)."""
     i = html.find("S.No")
     if i == -1:
         return []
     seg = html[i:i + 60000]
     rows = re.findall(r'<tr[^>]*class="(?:odd|even)"[^>]*>(.*?)</tr>', seg, re.S | re.I)
     slug = portal["name"].split()[0].lower()
+    base = portal["base"].rstrip("/")
+    host = "https://" + base.split("//", 1)[1]
     items = []
-
-    def _d(s):
-        try:
-            return datetime.strptime(s.strip()[:11], "%d-%b-%Y").strftime("%Y-%m-%d")
-        except Exception:
-            return ""
-
     for row in rows:
         cells = re.findall(r"<td[^>]*>(.*?)</td>", row, re.S | re.I)
         if len(cells) < 6:
             continue
-        txt = lambda c: re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", cells[c])).strip()
-        title_block = cells[4]
-        href = re.search(r'href="([^"]+)"', title_block)
+        txt = lambda c: re.sub(r"\s+", " ", _html.unescape(re.sub(r"<[^>]+>", " ", cells[c]))).strip()
+        href = re.search(r'href="([^"]+)"', cells[4])
         refs = re.findall(r"\[([^\]]+)\]", txt(4))
         m_title = re.search(r"\[([^\]]+)\]", txt(4))
         title = m_title.group(1) if m_title else txt(4)
         ref = next((x for x in reversed(refs) if re.match(r"^\d{4}_", x)), refs[-1] if refs else "")
         if not ref:
             continue
-        link = "https://" + portal["base"].split("//", 1)[1] + href.group(1) if href else portal["base"]
+        value = txt(6) if len(cells) > 6 else ""
+        value = "₹" + value if re.fullmatch(r"[\d,]+(\.\d{1,2})?", value) and len(value) >= 3 else ""
         items.append({
             "id": f"{slug}gep:{ref}",
             "source": portal["name"],
@@ -205,23 +301,34 @@ def _parse_listing(html, portal):
             "authority": txt(5).replace("||", " / ")[:160],
             "reference": ref,
             "scope": "",
-            "published": _d(txt(1)),
-            "deadline": _d(txt(2)),
-            "link": link,
+            "published": dates.parse_date(txt(1)),
+            "deadline": dates.parse_date(txt(2)),
+            "value": value,
+            "link": host + ACTIVE_PATH,
+            "_detail": host + _html.unescape(href.group(1)) if href else "",
             "docs": "",
             "status": "open",
         })
     return items
 
 
-def fetch_portal(portal, progress=lambda m, f: None, solver_url="http://127.0.0.1:8000", attempts=8, visit=None):
-    """One captcha'd search pass over one NIC GeP portal -> opportunity dicts. visit (a _Visit) collects why
-    attempts failed."""
+def _finish(items):
+    """Drop shared site files and the session-bound detail links before the items leave the visit."""
+    _drop_shared_docs(items)
+    for it in items:
+        it.pop("_detail", None)
+    return items
+
+
+# ---------------------------------------------------------------- one portal
+def fetch_portal(portal, progress=lambda m, f: None, solver_url=DEFAULT_SOLVER_URL, attempts=DEFAULT_ATTEMPTS,
+                 visit=None, deadline=None, max_docs=DEFAULT_MAX_DOCS):
+    """One captcha'd search pass over one NIC GeP portal in a headless browser -> opportunity dicts. visit (a
+    _Visit) collects why attempts failed; deadline (a time.time() value) stops further attempts and detail pages."""
     visit = visit if visit is not None else _Visit()
     base = portal["base"].rstrip("/")
-    modes = _solver_modes(solver_url)
-    mode = "stategep" if "stategep" in modes else ("fast" if "fast" in modes else "cppp")
-    active = f"{base}/nicgep/app?page=FrontEndLatestActiveTenders&service=page"
+    solver = _GepSolver(solver_url)
+    active = base + ACTIVE_PATH
     items = []
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
@@ -230,6 +337,9 @@ def fetch_portal(portal, progress=lambda m, f: None, solver_url="http://127.0.0.
         page.goto(active, timeout=60000)
         page.wait_for_timeout(1500)
         for attempt in range(attempts):
+            if _expired(deadline):
+                visit.fail("TIMEOUT", "budget", "the GeP time budget ran out during this portal")
+                break
             try:
                 png = _get_captcha_png(page, portal["name"], progress, visit=visit)
                 if not png:
@@ -237,14 +347,19 @@ def fetch_portal(portal, progress=lambda m, f: None, solver_url="http://127.0.0.
                     page.wait_for_timeout(1200)
                     continue
                 try:
-                    text = _solve(png, solver_url, mode)
+                    text = solver.solve(png)
                 except Exception as e:
                     visit.fail("CAPTCHA_UNAVAILABLE", "solver_unavailable",
                                f"the CAPTCHA solver failed: {type(e).__name__}: {e}")
                     progress(f"{portal['name']}: {type(e).__name__}", attempt / attempts)
                     time.sleep(2)
                     continue
-                progress(f"{portal['name']}: captcha attempt {attempt + 1} ({mode})", attempt / attempts)
+                if not text:
+                    visit.fail("CAPTCHA_UNAVAILABLE", "solver_unavailable", "the CAPTCHA solver gave no answer")
+                    page.goto(active, timeout=60000)
+                    page.wait_for_timeout(1200)
+                    continue
+                progress(f"{portal['name']}: captcha attempt {attempt + 1} ({solver.mode})", attempt / attempts)
                 page.fill("#captchaText", text.upper())
                 page.locator("#Submit").click()
                 page.wait_for_load_state("domcontentloaded")
@@ -257,55 +372,37 @@ def fetch_portal(portal, progress=lambda m, f: None, solver_url="http://127.0.0.
                     continue
                 visit.accepted(html)
                 items = _parse_listing(html, portal)
-                # server-side document capture: visit each detail page (capped)
-                # so the bid popup can offer RFP + bid-doc downloads via /api/doc.
-                try:
-                    for it in items[:25]:
-                        link = it.get("link", "")
-                        if not link or not link.startswith("http"):
-                            continue
-                        try:
-                            page.goto(link, timeout=30000)
-                            page.wait_for_timeout(1200)
-                            dhtml = page.content()
-                            docs = _extract_docs(dhtml, base)
-                            import json as _json
-                            it["docs"] = _json.dumps(docs) if (docs["bid"] or docs["rfp"]) else ""
-                        except Exception:
-                            pass
-                except Exception:
-                    pass
+                site_files = _site_files(html, base)
+                # server-side document capture: visit each detail page (capped) in this session, so the bid popup
+                # can offer RFP + bid-doc downloads via /api/doc
+                for it in items[:max_docs]:
+                    if _expired(deadline):
+                        break
+                    link = it.get("_detail", "")
+                    if not link.startswith("http"):
+                        continue
+                    try:
+                        page.goto(link, timeout=30000)
+                        page.wait_for_timeout(1200)
+                        docs = _extract_docs(page.content(), base, exclude=site_files)
+                        it["docs"] = json.dumps(docs) if (docs["bid"] or docs["rfp"]) else ""
+                    except Exception:
+                        pass
                 break
             except Exception as e:
                 visit.error(e)
                 progress(f"{portal['name']}: {type(e).__name__}", attempt / attempts)
                 time.sleep(2)
         browser.close()
-    return items
-
-
-_GEP_SOLVER = None
-
-
-def _inline_gep_solver():
-    """Lazy singleton: bundled int8 GeP specialist (serverless-safe, onnxruntime only)."""
-    global _GEP_SOLVER
-    if _GEP_SOLVER is None:
-        import sys as _sys
-        _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-        from onnx_solver import OnnxSolver
-        _GEP_SOLVER = OnnxSolver(os.path.join(
-            HERE, "models_quant", "rescrnn_gep_int8.onnx"))
-    return _GEP_SOLVER
+    return _finish(items)
 
 
 def _parse_captcha_png(html):
-    import base64 as _b64
     m = re.search(r'id="captchaImage" src="data:image/png;base64,([^"]+)"', html)
     if not m:
         return b""
     try:
-        return _b64.b64decode(re.sub(r"\s+", "", m.group(1)))
+        return base64.b64decode(re.sub(r"\s+", "", m.group(1)))
     except Exception:
         return b""
 
@@ -323,55 +420,55 @@ def _parse_tapestry_form(html):
     return data, True
 
 
-def fetch_portal_serverless(portal, progress=lambda m, f: None, attempts=4, max_docs=5, visit=None):
+def fetch_portal_serverless(portal, progress=lambda m, f: None, attempts=4, max_docs=5, visit=None, deadline=None):
     """One NIC GeP portal without a browser: plain-HTTP Tapestry form flow.
 
     Proven 2026-10: with a Chrome TLS fingerprint the session is accepted
     (wrong codes get "Invalid Captcha", not "session expired"). Needs
-    curl_cffi + onnxruntime; returns [] where captchas come back blank
-    (IP-blocked network) instead of burning attempts. visit (a _Visit) collects why attempts failed.
+    curl_cffi + onnxruntime; returns [] where the page carries no usable CAPTCHA
+    (an IP-blocked network) instead of burning attempts. visit (a _Visit) collects why attempts failed; deadline
+    (a time.time() value) stops further attempts and detail pages.
     """
     visit = visit if visit is not None else _Visit()
     base = portal["base"].rstrip("/")
-    active = f"{base}/nicgep/app?page=FrontEndLatestActiveTenders&service=page"
+    active = base + ACTIVE_PATH
     try:
         from curl_cffi import requests as cr
     except ImportError:
         visit.fail("INTEGRATION_ERROR", "missing_dependency", "curl_cffi is not installed here")
         return []
     try:
-        solver = _inline_gep_solver()
+        _inline_gep_solver()
     except Exception as e:
         progress(f"{portal['name']}: no inline solver ({type(e).__name__})", 0)
         visit.fail("CAPTCHA_UNAVAILABLE", "solver_unavailable",
                    f"the bundled GeP solver could not be loaded: {type(e).__name__}: {e}")
         return []
-    try:
-        from PIL import Image
-        import io as _io
-    except ImportError:
-        visit.fail("INTEGRATION_ERROR", "missing_dependency", "Pillow is not installed here")
-        return []
     s = cr.Session(impersonate="chrome124", verify=True)
     s.headers["User-Agent"] = UA
     items = []
     for attempt in range(attempts):
+        if _expired(deadline):
+            visit.fail("TIMEOUT", "budget", "the GeP time budget ran out during this portal")
+            break
         try:
             html = s.get(active, timeout=35).text
             png = _parse_captcha_png(html)
-            if len(png) < CAPTCHA_MIN_BYTES:
-                progress(f"{portal['name']}: blank captcha ({len(png)}b) - network blocked", 0)
-                visit.fail("CAPTCHA_UNAVAILABLE", "captcha_blank",
-                           f"the CAPTCHA image is {len(png)} bytes, below the {CAPTCHA_MIN_BYTES}-byte check")
+            ok, info = captcha_image.check_captcha(png)
+            if not ok:
+                what = captcha_image.describe(info)
+                progress(f"{portal['name']}: no usable CAPTCHA image ({what})", 0)
+                visit.fail("CAPTCHA_UNAVAILABLE", "captcha_blank", f"no usable CAPTCHA image ({what})")
                 return []
-            img = Image.open(_io.BytesIO(png)).convert("RGB")
-            text = solver.solve([img])[0]
-            t0 = text[0] if isinstance(text, (list, tuple)) else text
+            text = _solve_inline(png)
             data, ok = _parse_tapestry_form(html)
             if not ok:
                 visit.fail("INTEGRATION_ERROR", "no_search_form", "the Active Tenders search form was not on the page")
                 continue
-            data["captchaText"] = (t0 or "").upper()
+            if not text:
+                visit.fail("CAPTCHA_UNAVAILABLE", "solver_unavailable", "the CAPTCHA solver gave no answer")
+                continue
+            data["captchaText"] = text.upper()
             html2 = s.post(f"{base}/nicgep/app", data=data, timeout=40).text
             if "Invalid Captcha" in html2 or html2.find("S.No") == -1:
                 _answer_failure(visit, html2, portal["name"])
@@ -380,15 +477,16 @@ def fetch_portal_serverless(portal, progress=lambda m, f: None, attempts=4, max_
                 continue
             visit.accepted(html2)
             items = _parse_listing(html2, portal)
-            import json as _json
+            site_files = _site_files(html2, base)
             for it in items[:max_docs]:
-                link = it.get("link", "")
-                if not link or not link.startswith("http"):
+                if _expired(deadline):
+                    break
+                link = it.get("_detail", "")
+                if not link.startswith("http"):
                     continue
                 try:
-                    dhtml = s.get(link, timeout=25).text
-                    docs = _extract_docs(dhtml, base)
-                    it["docs"] = _json.dumps(docs) if (docs["bid"] or docs["rfp"]) else ""
+                    docs = _extract_docs(s.get(link, timeout=25).text, base, exclude=site_files)
+                    it["docs"] = json.dumps(docs) if (docs["bid"] or docs["rfp"]) else ""
                 except Exception:
                     pass
             break
@@ -396,31 +494,55 @@ def fetch_portal_serverless(portal, progress=lambda m, f: None, attempts=4, max_
             visit.error(e)
             progress(f"{portal['name']}: {type(e).__name__}", attempt / attempts)
             time.sleep(2)
-    return items
+    return _finish(items)
 
 
-def _run_portal(fetch, portal, progress):
-    """Search one portal with fetch(portal, progress, visit=...) and leave its record in LAST_RUN; never raises."""
+# ---------------------------------------------------------------- one pass
+def _run_portal(fetch, portal, progress, **kw):
+    """Search one portal with fetch(portal, progress, visit=..., **kw) and leave its record in LAST_RUN; never
+    raises."""
     visit, t0, items = _Visit(), time.time(), []
     try:
-        items = fetch(portal, progress, visit=visit) or []
+        items = fetch(portal, progress, visit=visit, **kw) or []
     except Exception as e:  # portal down / flow changed / no browser here: keep the rest
         visit.error(e)
     LAST_RUN[portal["name"]] = visit.record(items, time.time() - t0)
     return items
 
 
-def fetch_stategep_serverless_all(progress=lambda m, f: None, cfg=None, per_run=2, cursor=None):
-    """A small slice of GeP portals per serverless run: from cursor["start"] when refresh() gives a cursor dict (the
-    next run continues after this slice, plan Phase 2 item 6), else from the day of the year."""
-    cfg = cfg or {}
-    LAST_RUN.clear()
-    portals = rotation.rotate_slice(enabled_portals(cfg), per_run, cursor)
-    items = []
+def _not_reached(portal, budget):
+    LAST_RUN[portal["name"]] = {
+        "outcome": "TIMEOUT", "reason": "budget", "ran": False, "count": 0, "secs": 0.0, "ids": [],
+        "error": f"not searched: the {budget:.0f}-second GeP budget was used up; the next run starts here"}
+
+
+def _pass(portals, pool_size, fetch, progress, budget, cursor, label="", **kw):
+    """Visit portals in order until the time budget is used up; portals not reached are recorded as not run, and
+    the next run starts with the first of them (cursor["next"])."""
+    t0, items, reached = time.time(), [], 0
     for i, portal in enumerate(portals):
-        progress(f"State portals: {portal['name']} (serverless)", i / max(len(portals), 1))
-        items += _run_portal(fetch_portal_serverless, portal, progress)
+        if time.time() - t0 > budget:
+            _not_reached(portal, budget)
+            continue
+        progress(f"State portals: {portal['name']}{label}", i / max(len(portals), 1))
+        items += _run_portal(fetch, portal, progress, deadline=t0 + budget, **kw)
+        reached += 1
+    if isinstance(cursor, dict) and reached < len(portals) and pool_size:
+        cursor["next"] = (int(cursor.get("start") or 0) + reached) % pool_size
     return items
+
+
+def fetch_stategep_serverless_all(progress=lambda m, f: None, cfg=None, per_run=None, cursor=None):
+    """A small slice of GeP portals per serverless run: from cursor["start"] when refresh() gives a cursor dict (the
+    next run continues after this slice, plan Phase 2 item 6), else from the day of the year. The pass stops at
+    [stategep] serverless_budget seconds (default 45), so the cron keeps time to save its work."""
+    cfg = cfg or {}
+    sg = cfg.get("stategep", {}) or {}
+    LAST_RUN.clear()
+    pool = enabled_portals(cfg)
+    portals = rotation.rotate_slice(pool, int(per_run or sg.get("serverless_per_run", 2)), cursor)
+    return _pass(portals, len(pool), fetch_portal_serverless, progress,
+                 float(sg.get("serverless_budget", SERVERLESS_BUDGET_SECS)), cursor, " (serverless)")
 
 
 def enabled_portals(cfg):
@@ -435,30 +557,19 @@ def _app_config():
 
 
 def fetch_stategep_all(progress=lambda m, f: None, cfg=None, cursor=None):
-    """Every enabled NIC GeP portal, one pass; also pushes results to the live app
-    when [push] live_url + push_key are configured (so the phone sees local scraping).
-    With [stategep] per_run set, a slice per run, continued by the next run (cursor, plan Phase 2 item 6)."""
+    """Every enabled NIC GeP portal (or [stategep] per_run of them, continued by the next run), one pass in a
+    headless browser, within [stategep] budget_secs (default 900, STATEGEP-10). refresh() pushes the results to the
+    live app with the rest of the run (this pass no longer pushes on its own: STATEGEP-11)."""
     cfg = cfg or _app_config()
+    sg = cfg.get("stategep", {}) or {}
     LAST_RUN.clear()
-    items = []
-    portals = enabled_portals(cfg)
-    # rotate a subset per run (a full 22-portal pass would exceed refresh budgets)
-    per_run = int(cfg.get("stategep", {}).get("per_run", 0) or len(portals))
-    portals = rotation.rotate_slice(portals, per_run, cursor)
-    for i, portal in enumerate(portals):
-        progress(f"State portals: {portal['name']}", i / max(len(portals), 1))
-        items += _run_portal(fetch_portal, portal, progress)
-    push_cfg = cfg.get("push", {})
-    if items and push_cfg.get("live_url") and push_cfg.get("push_key"):
-        try:
-            r = requests.post(f"{push_cfg['live_url'].rstrip('/')}/api/push_tenders",
-                              json={"items": items},
-                              headers={"X-Push-Key": push_cfg["push_key"]}, timeout=60)
-            if r.ok:
-                progress(f"State portals: pushed {len(items)} to the live app", 1.0)
-        except Exception:
-            pass
-    return items
+    pool = enabled_portals(cfg)
+    per_run = int(sg.get("per_run", 0) or len(pool))
+    portals = rotation.rotate_slice(pool, per_run, cursor)
+    return _pass(portals, len(pool), fetch_portal, progress, float(sg.get("budget_secs", DEFAULT_BUDGET_SECS)), cursor,
+                 solver_url=sg.get("solver_url") or DEFAULT_SOLVER_URL,
+                 attempts=int(sg.get("captcha_attempts", DEFAULT_ATTEMPTS)),
+                 max_docs=int(sg.get("max_docs", DEFAULT_MAX_DOCS)))
 
 
 if __name__ == "__main__":

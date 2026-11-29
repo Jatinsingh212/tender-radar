@@ -395,7 +395,7 @@ def test_visit_records(script, expected):
 def test_serverless_gep_pass_records_each_portal_and_rotates(monkeypatch):
     portals = [{"name": f"P{i}", "base": f"https://p{i}"} for i in range(5)]
 
-    def fake(portal, progress, visit=None):
+    def fake(portal, progress, visit=None, **kw):
         if portal["name"] == "P2":
             visit.fail("CAPTCHA_UNAVAILABLE", "captcha_blank", "the CAPTCHA image is 800 bytes")
             return []

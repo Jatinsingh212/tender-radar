@@ -16,7 +16,9 @@ import sys
 import threading
 import time
 import tomllib
+import urllib.parse
 from datetime import date, datetime, timedelta
+from html.parser import HTMLParser
 
 import requests
 import urllib3
@@ -27,6 +29,7 @@ from outcomes import (FAILURE_OUTCOMES, PORTAL_GROUPS, OutcomeError, ParseFailur
                       http_failure, http_outcome, next_health, ran_for, require_module, run_ran, run_result,
                       step_role)
 from rotation import rotate_slice  # noqa: F401  (plan Phase 2 item 6)
+import dates  # plan Phase 3 item 3
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -388,6 +391,16 @@ FLAG_WORDS = {"corrigendum": "corrigendum", "addendum": "corrigendum", "amendmen
               "re-tender": "re-tender", "retender": "re-tender"}
 
 
+_KEYWORD_SCOPE = re.compile(r"^\s*Matched keyword:[^|]*\|?\s*", re.I)
+
+
+def scored_text(title, scope, authority):
+    """The text relevance, themes and flags are read from: title, scope and authority. A scope that starts with
+    "Matched keyword: <kw>" (CPPP rows stored before Phase 3) names the search, not the tender, and is left out:
+    'consultancy' or 'PMU' gave works and goods tenders 55-80 points (CPPP-3, REL-7)."""
+    return " ".join(str(x or "") for x in (title, _KEYWORD_SCOPE.sub("", str(scope or "")), authority))
+
+
 def upsert(con, item, now=None):
     now = now or time.time()
     item = {k: (item.get(k) or "") for k in FIELDS} | {"id": item["id"]}
@@ -409,7 +422,7 @@ def upsert(con, item, now=None):
                 item["docs"] = ""  # no empty {"bid": "", "rfp": ""} rows
     except Exception:
         item["docs"] = ""
-    text = " ".join(str(item[k]) for k in ("title", "scope", "authority"))
+    text = scored_text(item["title"], item["scope"], item["authority"])
     rel, themes = score(text, item.get("kind", ""))
     rel = _rfp_boost(rel, item.get("docs", ""))
     flags = sorted({v for k, v in FLAG_WORDS.items() if k in text.lower()})
@@ -466,7 +479,7 @@ def _rfp_boost(rel, docs_json):
 def rescore(con):
     """Re-apply the current relevance rules and region detection to every stored row."""
     for r in con.execute("SELECT id,title,scope,authority,kind,location,source,manual,docs FROM opp").fetchall():
-        rel, themes = score(" ".join(str(r[k] or "") for k in ("title", "scope", "authority")), r["kind"] or "")
+        rel, themes = score(scored_text(r["title"], r["scope"], r["authority"]), r["kind"] or "")
         rel = _rfp_boost(rel, r["docs"])
         loc = r["location"]
         if not r["manual"]:
@@ -1035,6 +1048,182 @@ def _gem_first(d, key, default=""):
     return v[0] if isinstance(v, list) and v else (v if v != [] else default)
 
 
+# ---------------------------------------------------------------- CPPP page parsing (plan Phase 3 item 2)
+CPPP_URL = "https://eprocure.gov.in/cppp/latestactivetendersnew/cpppdata"
+CPPP_HOST = "eprocure.gov.in"
+DIAG_DIR = os.path.join(HERE, "diagnostics")  # PC only, git- and Vercel-ignored: pages to build fixtures from
+
+
+class _PageParser(HTMLParser):
+    """The inputs, images and tables of a page. Tolerant of unclosed <tr> and <td> (CPPP-2: a regex over <tr>...</tr>
+    read at most one row per search) and of any attribute order or quoting (CPPP-1: the form-token patterns needed
+    name="..." directly before value="...")."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.inputs, self.images, self.tables, self._open = {}, [], [], []
+        self.forms, self._form = [], None  # each form's inputs: a page can hold several (a site search box, ...)
+
+    def handle_starttag(self, tag, attrs):
+        a = {k: (v or "") for k, v in attrs}
+        if tag == "form":
+            self._form = {}
+            self.forms.append(self._form)
+        elif tag == "input" and a.get("name"):
+            self.inputs.setdefault(a["name"], a.get("value", ""))
+            if self._form is not None:
+                self._form.setdefault(a["name"], a.get("value", ""))
+        elif tag == "img" and a.get("src"):
+            self.images.append(a["src"])
+        elif tag == "table":
+            self._open.append({"rows": [], "row": None, "cell": None})
+        elif self._open:
+            t = self._open[-1]
+            if tag == "tr":
+                self._end_row(t)
+                t["row"] = []
+            elif tag in ("td", "th"):
+                self._end_cell(t)
+                if t["row"] is None:
+                    t["row"] = []
+                t["cell"] = {"text": [], "hrefs": [], "th": tag == "th"}
+            elif tag == "a" and a.get("href") and t["cell"] is not None:
+                t["cell"]["hrefs"].append(a["href"])
+
+    def handle_endtag(self, tag):
+        if tag == "form":
+            self._form = None
+        if not self._open:
+            return
+        t = self._open[-1]
+        if tag in ("td", "th"):
+            self._end_cell(t)
+        elif tag == "tr":
+            self._end_row(t)
+        elif tag == "table":
+            self._end_table()
+
+    def handle_data(self, data):
+        if self._open and self._open[-1]["cell"] is not None:
+            self._open[-1]["cell"]["text"].append(data)
+
+    def close(self):
+        super().close()
+        while self._open:
+            self._end_table()
+
+    @staticmethod
+    def _end_cell(t):
+        c = t["cell"]
+        if c is not None:
+            t["row"].append({"text": re.sub(r"\s+", " ", " ".join(c["text"])).strip(), "hrefs": c["hrefs"], "th": c["th"]})
+            t["cell"] = None
+
+    def _end_row(self, t):
+        self._end_cell(t)
+        if t["row"]:
+            t["rows"].append(t["row"])
+        t["row"] = None
+
+    def _end_table(self):
+        t = self._open.pop()
+        self._end_row(t)
+        self.tables.append(t["rows"])
+
+
+def _parse_page(text):
+    p = _PageParser()
+    try:
+        p.feed(text or "")
+        p.close()
+    except Exception:
+        pass
+    return p
+
+
+def cppp_form(page_html):
+    """The CPPP search form's hidden fields and CAPTCHA image URL, or None when the page has no such form.
+    {"form_build_id", "captcha_sid", "captcha_token", "form_id", "image"}; the image URL is absolute and must be on
+    eprocure.gov.in."""
+    p = _parse_page(page_html)
+    need = ("form_build_id", "captcha_sid", "captcha_token")
+    # the form that carries the CAPTCHA: a site search box elsewhere on the page has its own form_build_id and form_id
+    form = next((f for f in p.forms if all(f.get(k) for k in need)), None)
+    fields = form if form is not None else p.inputs
+    if not all(fields.get(k) for k in need):
+        return None
+    srcs = [s for s in p.images if "image-captcha-generate" in s] or [s for s in p.images if "captcha" in s.lower()]
+    if not srcs:
+        return None
+    image = urllib.parse.urljoin(CPPP_URL, html.unescape(srcs[0]))
+    if (urllib.parse.urlparse(image).hostname or "").lower() != CPPP_HOST:
+        return None
+    form_id = (form or {}).get("form_id") or "latestactivetendersnew_form"
+    return {**{k: fields[k] for k in need}, "form_id": form_id, "image": image}
+
+
+NO_RECORDS = re.compile(r"(?i)no\s+(?:records?|tenders?|data|results?)\s+(?:found|available)")
+
+
+def cppp_result_rows(page_html):
+    """The data rows of the CPPP results table, each a list of cells {"text", "hrefs", "th"}.
+
+    The table is the one whose header names the title and a date column ("Title/Ref.No./Tender Id", "e-Published
+    Date", "Bid Submission Closing Date"); when no table has such a header, the rows of the first <tbody> are used,
+    as before. Only rows with six cells or more are returned."""
+    return cppp_results_table(page_html)[1]
+
+
+def cppp_results_table(page_html):
+    """(found, rows): found is True when the page has a table with the results header; rows as cppp_result_rows()."""
+    p = _parse_page(page_html)
+    best = None
+    for rows in p.tables:
+        if not rows:
+            continue
+        head = " ".join(c["text"].lower() for c in rows[0])
+        if "title" in head and ("closing" in head or "published" in head):
+            body = [r for r in rows[1:] if len(r) >= 6 and not all(c["th"] for c in r)]
+            if best is None or len(body) > len(best):
+                best = body
+    if best is not None:
+        return True, best
+    tbody = re.search(r"<tbody>(.*?)</tbody>", page_html or "", re.S | re.I)
+    if not tbody:
+        return False, []
+    return False, [r for rows in _parse_page("<table>" + tbody.group(1) + "</table>").tables for r in rows if len(r) >= 6]
+
+
+def keyword_in(keyword, text):
+    """1 when every word of the keyword (or its first five letters, for plurals and -ing forms) is in the text."""
+    words = re.findall(r"[a-z0-9]+", (text or "").lower())
+    joined = " ".join(words)
+    return int(all(w in words or w[:5] in joined for w in re.findall(r"[a-z0-9]+", (keyword or "").lower())))
+
+
+def cppp_keyword_check(rows, matched):
+    """A warning when a run returned rows but none of them contains its keyword: the portal's keyword field may not
+    be applied, so the rows are simply the newest tenders (CPPP-2). "" otherwise."""
+    if len(rows) >= 3 and not any(matched.values()):
+        return (f"none of the {len(rows)} rows contains its search keyword: the keyword may not be applied by the "
+                "portal (CPPP-2)")
+    return ""
+
+
+def _save_diagnostic(name, text):
+    """PC only: keep the last copy of a portal page in diagnostics/<name> (overwritten each time, never sent anywhere)
+    so a fixture can be built from it after scrubbing its form tokens. Returns a note for the error text, or ""."""
+    if SERVERLESS or not text:
+        return ""
+    try:
+        os.makedirs(DIAG_DIR, exist_ok=True)
+        with open(os.path.join(DIAG_DIR, name), "w", encoding="utf-8") as f:
+            f.write(text)
+        return f"; the page is saved in diagnostics/{name}"
+    except OSError:
+        return ""
+
+
 def fetch_cppp(progress, cfg, solver_url="http://127.0.0.1:8000", deadline_ts=None, cursor=None):
     """CPPP (eprocure.gov.in) keyword searches behind an image CAPTCHA -> opportunity dicts.
 
@@ -1064,7 +1253,9 @@ def fetch_cppp(progress, cfg, solver_url="http://127.0.0.1:8000", deadline_ts=No
     mode = c.get("mode", "cppp")   # cppp = the CPPP-fine-tuned model; the general fast ensemble outvotes it on cppp-style CAPTCHAs
     solver_mode = c.get("solver_mode", "")   # "" | "inline" - inline skips the HTTP solver entirely
     max_retries = c.get("max_retries", 8)
-    fetch_details = c.get("fetch_details", True)   # server-side: resolve per-tender document links
+    # server-side document links from each tender's detail page: off until a captured page proves they work
+    # (CPPP-8: they never did, and the detail requests cost time and portal load)
+    fetch_details = c.get("fetch_details", False)
     keywords = list(c.get("keywords", ["consultancy", "study", "research", "PMU", "evaluation", "MSME", "export promotion", "investment promotion", "industrial development"]))
     start = 0
     if deadline_ts and keywords:
@@ -1120,6 +1311,7 @@ def fetch_cppp(progress, cfg, solver_url="http://127.0.0.1:8000", deadline_ts=No
         return docs
 
     searched, failed, skipped, reached = 0, [], 0, 0  # failed: (keyword, (outcome, reason, message))
+    bad_dates, matched = 0, {}  # dates that could not be read (stored as ""); rows per keyword that contain it
     for kw_idx, kw in enumerate(keywords):
         if deadline_ts and time.time() > deadline_ts:
             progress("CPPP: time budget reached", kw_idx / max(len(keywords), 1))
@@ -1135,22 +1327,16 @@ def fetch_cppp(progress, cfg, solver_url="http://127.0.0.1:8000", deadline_ts=No
                 session = requests.Session()
                 session.verify = True
 
-                url = "https://eprocure.gov.in/cppp/latestactivetendersnew/cpppdata"
+                url = CPPP_URL
                 r = session.get(url, headers=UA, timeout=15)
-                html_text = r.text
-
-                form_build_id = re.search(r'name="form_build_id"\s+value="([^"]+)"', html_text)
-                captcha_sid = re.search(r'name="captcha_sid"\s+value="([^"]+)"', html_text)
-                captcha_token = re.search(r'name="captcha_token"\s+value="([^"]+)"', html_text)
-                img_path = re.search(r'<img[^>]*src="(/cppp/image-captcha-generate/[^"]+)"', html_text)
-
-                if not (form_build_id and captcha_sid and captcha_token and img_path):
+                form = cppp_form(r.text)
+                if not form:
                     fail = http_failure(r) or ("INTEGRATION_ERROR", "no_search_form",
-                                               "the CPPP search form was not found (site changed or a check page)")
+                                               "the CPPP search form was not found (site changed or a check page)"
+                                               + _save_diagnostic("cppp_last_unexpected.html", r.text))
                     break
 
-                img_url = "https://eprocure.gov.in" + img_path.group(1)
-                img_r = session.get(img_url, headers=UA, timeout=10)
+                img_r = session.get(form["image"], headers=UA, timeout=10)
 
                 try:
                     # CPPP validates the answer CASE-SENSITIVELY (portal change 2026-10): it renders the code
@@ -1175,11 +1361,11 @@ def fetch_cppp(progress, cfg, solver_url="http://127.0.0.1:8000", deadline_ts=No
                     "s_keyword": kw,
                     "s_state": "",
                     "s_prod_type": "",
-                    "captcha_sid": captcha_sid.group(1),
-                    "captcha_token": captcha_token.group(1),
+                    "captcha_sid": form["captcha_sid"],
+                    "captcha_token": form["captcha_token"],
                     "captcha_response": captcha_text,
-                    "form_build_id": form_build_id.group(1),
-                    "form_id": "latestactivetendersnew_form",
+                    "form_build_id": form["form_build_id"],
+                    "form_id": form["form_id"],
                     "op": "Search"
                 }
 
@@ -1193,7 +1379,15 @@ def fetch_cppp(progress, cfg, solver_url="http://127.0.0.1:8000", deadline_ts=No
                     fail = hit[:2] + (f"the CPPP search answered {hit[2]}",)
                     break
 
-                # the portal accepted our answer, so (image, captcha_text) is REAL labelled
+                note = _save_diagnostic("cppp_last_results.html", res.text)  # PC only: the page to build a fixture from
+                found, rows = cppp_results_table(res.text)
+                if not (found or rows or NO_RECORDS.search(res.text)):
+                    # neither a results table nor a "no records" message: not a verified search (CPPP-5)
+                    fail = ("INTEGRATION_ERROR", "unexpected_answer",
+                            "the CPPP answer has no results table and no 'no records' message" + note)
+                    break
+
+                # the portal answered with a results page, so (image, captcha_text) is REAL labelled
                 # training data - save it via the solver's /feedback for the next fine-tune
                 try:
                     requests.post(f"{solver}/feedback", files={"image": img_r.content},
@@ -1201,57 +1395,48 @@ def fetch_cppp(progress, cfg, solver_url="http://127.0.0.1:8000", deadline_ts=No
                 except Exception:
                     pass
 
-                tbody = re.search(r'<tbody>(.*?)</tbody>', res.text, re.DOTALL | re.IGNORECASE)
-                if tbody:
-                    for row in re.findall(r'<tr[^>]*>(.*?)</tr>', tbody.group(1), re.DOTALL | re.IGNORECASE):
-                        cols = [re.sub(r'<[^>]+>', ' ', c).strip() for c in re.findall(r'<td[^>]*>(.*?)</td>', row, re.DOTALL | re.IGNORECASE)]
-                        cols = [re.sub(r'\s+', ' ', c) for c in cols]
-                        if len(cols) >= 6:
-                            published = cols[1].split(' ')[0] if len(cols) > 1 else ""
-                            deadline = cols[2].split(' ')[0] if len(cols) > 2 else ""
-                            try:
-                                if published: published = datetime.strptime(published, "%d-%b-%Y").strftime("%Y-%m-%d")
-                            except: pass
-                            try:
-                                if deadline: deadline = datetime.strptime(deadline, "%d-%b-%Y").strftime("%Y-%m-%d")
-                            except: pass
+                for row in rows:
+                    cols, hrefs = [c["text"] for c in row], [h for c in row for h in c["hrefs"]]
+                    if len(cols) < 6:
+                        continue
+                    published, deadline = dates.parse_date(cols[1]), dates.parse_date(cols[2])
+                    bad_dates += (bool(cols[1].strip()) and not published) + (bool(cols[2].strip()) and not deadline)
+                    title_ref = cols[4]
+                    auth = cols[5] or "CPPP"
 
-                            title_ref = cols[4] if len(cols) > 4 else ""
-                            auth = cols[5] if len(cols) > 5 else "CPPP"
+                    tid_match = re.search(r'(202\d_[A-Z0-9_]+)', title_ref)
+                    tid = tid_match.group(1) if tid_match else hashlib.md5(title_ref.encode()).hexdigest()[:12]
+                    tid = f"cppp:{tid}"
 
-                            tid_match = re.search(r'(202\d_[A-Z0-9_]+)', title_ref)
-                            tid = tid_match.group(1) if tid_match else hashlib.md5(title_ref.encode()).hexdigest()[:12]
-                            tid = f"cppp:{tid}"
+                    # the row links to the per-tender detail page; resolve document links there (server-side)
+                    link = CPPP_URL
+                    docs = {"bid": "", "rfp": ""}
+                    detail = next((h for h in hrefs if "tendersfullview" in h or "tenderdetails" in h), "")
+                    # skip known duplicates and skip detail scans once the time budget is out
+                    if tid in {o["id"] for o in out}:
+                        continue
+                    if detail and fetch_details and (not deadline_ts or time.time() < deadline_ts):
+                        if detail.startswith("/"):
+                            detail = "https://eprocure.gov.in" + detail
+                        link = detail
+                        docs = tender_docs(detail, session)
+                    elif detail:
+                        link = detail if detail.startswith("http") else "https://eprocure.gov.in" + detail
 
-                            # the row links to the per-tender detail page; resolve document links there (server-side)
-                            link = "https://eprocure.gov.in/cppp/latestactivetendersnew/cpppdata"
-                            docs = {"bid": "", "rfp": ""}
-                            detail = next((h for h in re.findall(r'href="([^"]+)"', row, re.IGNORECASE)
-                                           if "tendersfullview" in h or "tenderdetails" in h), "")
-                            # skip known duplicates and skip detail scans once the time budget is out
-                            if tid in {o["id"] for o in out}:
-                                continue
-                            if detail and fetch_details and (not deadline_ts or time.time() < deadline_ts):
-                                if detail.startswith("/"):
-                                    detail = "https://eprocure.gov.in" + detail
-                                link = detail
-                                docs = tender_docs(detail, session)
-                            elif detail:
-                                link = detail if detail.startswith("http") else "https://eprocure.gov.in" + detail
-
-                            out.append({
-                                "id": tid,
-                                "source": "CPPP",
-                                "title": title_ref[:220],
-                                "authority": auth[:120],
-                                "reference": tid.split(":", 1)[1],
-                                "scope": f"Matched keyword: {kw}",
-                                "published": published,
-                                "deadline": deadline,
-                                "link": link,
-                                "docs": json.dumps(docs) if (docs["bid"] or docs["rfp"]) else "",
-                                "status": "open"
-                            })
+                    out.append({
+                        "id": tid,
+                        "source": "CPPP",
+                        "title": title_ref[:220],
+                        "authority": auth[:120],
+                        "reference": tid.split(":", 1)[1],
+                        "scope": "",  # the keyword is not tender content (CPPP-3); see cppp_keyword_check()
+                        "published": published,
+                        "deadline": deadline,
+                        "link": link,
+                        "docs": json.dumps(docs) if (docs["bid"] or docs["rfp"]) else "",
+                        "status": "open"
+                    })
+                    matched[kw] = matched.get(kw, 0) + keyword_in(kw, title_ref)
                 accepted = True
                 break
             except Exception as e:
@@ -1274,7 +1459,15 @@ def fetch_cppp(progress, cfg, solver_url="http://127.0.0.1:8000", deadline_ts=No
             break
     if deadline_ts and isinstance(cursor, dict) and keywords:
         cursor.update(start=start, next=(start + max(reached, 1)) % len(keywords))
-    return run_result(out, searched, failed, skipped, what="CPPP keyword searches")
+    if bad_dates:
+        progress(f"CPPP: {bad_dates} dates could not be read and were left empty", 1.0)
+    result = run_result(out, searched, failed, skipped, what="CPPP keyword searches")
+    note = cppp_keyword_check(out, matched)
+    if note:  # the rows do not contain their keywords: the search field may not be applied (CPPP-2)
+        prior = getattr(result, "error", "")
+        result = Partial(result, (prior + "; " if prior else "") + note,
+                         reason="partial" if getattr(result, "reason", "") == "partial" else "unfiltered")
+    return result
 
 
 # ---------------------------------------------------------------- notifications and deadlines
@@ -1564,7 +1757,7 @@ def enrich_money(progress=lambda m, f: None, cfg=None):
     cap = 8 if serverless else 20
     con = db()
     rows = con.execute(
-        "SELECT id, link FROM opp WHERE status='open' AND link LIKE 'http%' "
+        "SELECT id, link FROM opp WHERE status='open' AND link LIKE 'http%' AND link NOT LIKE '%/nicgep/app%' "
         "AND (emd='' OR value='') ORDER BY relevance DESC").fetchall()
     done = 0
     for n, r in enumerate(rows[:cap]):
@@ -1872,7 +2065,7 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
             con.commit()
             rec["count"] = count
             outcome, ran = ("SUCCESS_WITH_RESULTS" if count > 0 else "SUCCESS_EMPTY"), True
-            if reason == "partial" and error:  # "budget" is by design (serverless slices) and stays off the banner
+            if reason in ("partial", "unfiltered") and error:  # "budget" is by design and stays off the banner
                 errors.append(f"{name}: {error}")
         except Exception as e:
             raised = True

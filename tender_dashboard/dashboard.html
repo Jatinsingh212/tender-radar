@@ -1809,7 +1809,7 @@ const OUTCOME_TEXT = { SUCCESS_WITH_RESULTS: 'Results', SUCCESS_EMPTY: 'No resul
   PARSE_FAILURE: 'Page not readable', NETWORK_FAILURE: 'Not reachable', TIMEOUT: 'Timed out', ACCESS_RESTRICTED: 'Access refused',
   INTEGRATION_ERROR: 'Fetcher error' };
 const REASON_TEXT = { tls: 'certificate problem', connection: 'connection failed', partial: 'part of it failed', budget: 'part of the list this run',
-  captcha_blank: 'no CAPTCHA image', captcha_rejected: 'answers rejected', low_confidence: 'answers too unsure', solver_unavailable: 'solver unavailable',
+  captcha_blank: 'no CAPTCHA image', unfiltered: 'keyword not applied', captcha_rejected: 'answers rejected', low_confidence: 'answers too unsure', solver_unavailable: 'solver unavailable',
   switched_off: 'automation switched off', disabled: 'switched off', missing_dependency: 'not installed here', no_search_form: 'search form missing',
   no_token: 'no search token', not_json: 'unexpected answer', unexpected_answer: 'unexpected answer', no_http_observed: 'not verified',
   human_required: 'needs a person', human_timeout: 'nobody answered' };
@@ -1821,6 +1821,7 @@ function stepStatusHTML(s) {
   if (s.ran === false) return `<span class="warn-text">Not run${why ? ': ' + esc(why) : ''}</span>${err}`;
   if (!s.ok) return `<span style="color:var(--bad-text)">${esc(OUTCOME_TEXT[s.outcome] || 'Failed')}${why ? ' (' + esc(why) + ')' : ''}</span>${err}`;
   if (s.reason === 'partial') return `<span class="warn-text">Partly failed</span>${err}`;
+  if (s.reason === 'unfiltered') return `<span class="warn-text">Results not filtered by keyword</span>${err}`;
   if (s.outcome === 'SUCCESS_EMPTY' || (!s.outcome && !s.count)) return `<span class="dim">No results${s.role === 'maintenance' ? ' to update' : ''}</span>`;
   return `<span class="ok-text">OK</span>${s.reason === 'budget' ? '<div class="small muted">Part of the list this run; the next run continues</div>' : ''}`;
 }

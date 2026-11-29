@@ -39,6 +39,7 @@ REASONS = {
     "connection": "DNS failure, refused, reset or unreachable connection (NETWORK_FAILURE)",
     "no_http_observed": "empty, and the request recorder saw no request: browser or curl_cffi fetcher (SUCCESS_EMPTY)",
     "partial": "results were kept, but part of the source failed: pages, keywords or portals (see Partial)",
+    "unfiltered": "results were kept, but none contains its search keyword: the keyword may not be applied (CPPP-2)",
     "budget": "a time budget or page cap left part of the source out, or the source never started (TIMEOUT if nothing ran)",
     "captcha_blank": "the portal served no usable CAPTCHA image (CAPTCHA_UNAVAILABLE)",
     "captcha_rejected": "the portal rejected every CAPTCHA answer (CAPTCHA_UNAVAILABLE)",

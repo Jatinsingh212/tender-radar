@@ -4,7 +4,8 @@ source_health rows (this server's own runs) and the rows the PC pushes (POST /ap
 records, each with a level the dashboard colours:
 
     ok      the last run returned results
-    warn    results, but part of the source failed (reason "partial"); or a discovery source that has returned
+    warn    results, but part of the source failed (reason "partial") or the search keyword was not applied
+            (reason "unfiltered"); or a discovery source that has returned
             nothing for STALE_RUNS runs in a row; or an empty answer the recorder could not see (no_http_observed)
     empty   the last run worked and found nothing new: never shown as green
     off     not run on purpose or not possible here (paused, a missing browser or library): check it by hand
@@ -31,7 +32,7 @@ def level(view):
         return "off"
     if outcome in outcomes.FAILURE_OUTCOMES or outcome not in outcomes.OUTCOMES:
         return "fail"
-    if reason == "partial":
+    if reason in ("partial", "unfiltered"):
         return "warn"
     if outcome == "SUCCESS_WITH_RESULTS":
         return "ok"
