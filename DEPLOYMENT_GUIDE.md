@@ -153,3 +153,4 @@ through a crafted link. To invalidate every session:
 |---|---|---|---|---|
 | 2026-11-29 | SEC-1 worker fix (Cloudflare only) | `b3def83` | Cloudflare `2417d427` | `//example.com/` 404; page, API, `sw.js`, icons, favicon and NIC PDF 200 |
 | 2026-11-29 07:29 | Phase 1 server changes and review fixes (Vercel) | `07aba0f` | Vercel `tender-radar-iu7omjd08` (previous: `tender-radar-24q7bwbqn`) | Health 200 on both sites, `last_refresh_at` unchanged (1795921968, no seed fallback); `/api/data`, `/api/stats`, `/api/export.csv` and other ids on `/api/doc` 401; NIC PDF 200; headers present; no runtime errors |
+| 2026-11-29 07:54 | Phase 1b: browser TLS policy, page fixes FE-2/FE-4/FE-14, service worker `v8` (both sites) | `3a81615` | Vercel `tender-radar-5z4h62xkn`; Cloudflare `e4337061` | Both sites serve the new page and `sw.js` `v8`; `last_refresh_at` unchanged; `/api/data` 401; NIC PDF 200; `/docs` and `/openapi.json` 404; `//example.com/` 404; no runtime errors |

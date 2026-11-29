@@ -138,9 +138,21 @@ Line numbers refer to the code as of 2026-11-28 17:57.
   - DPIIT, `chrome124` against Akamai (`fetch_static.py:1957-1972`);
   - serverless GeP, `chrome124` (`fetch_stategep.py:271`).
   Pending decision D19; never extend it.
-- **CAPTCHA automation is still wired on everywhere** (serverless CPPP and GeP, local workers). It fails today only
-  for unrelated reasons, so fixing a parser can silently re-enable it. Plan Phase 1 adds the
-  `[captcha] automation = "off"` switch.
+- **CAPTCHA automation is gated by `[captcha] automation`** (off by default since Phase 1). The gate sits in
+  `tenders.refresh()`; CPPP and GeP must only ever be reached through it. A new entry point that calls
+  `fetch_cppp` or `fetch_stategep_*` directly would bypass D7.
+- **`python app.py` is not a safe way to look at the page.** It opens the real database and starts the scheduler,
+  which runs a full refresh (portals, then a push to production) whenever the last refresh is older than
+  `refresh_hours`. Use `python -B tools/preview_safe.py`: a throwaway database, outbound connections blocked.
+- **`CF-Connecting-IP` is client-controlled on Vercel.** Anyone can call the Vercel origin directly and set it, so the
+  login limiter keys on the first `X-Forwarded-For` hop, which Vercel sets. Requests through the Cloudflare copy all
+  arrive from Cloudflare's address (SEC-17).
+- **Fakes of `requests` errors must carry the response:** `requests.HTTPError(..., response=self)`, as the real
+  `raise_for_status()` does. Code that reads `e.response.status_code` silently takes the wrong branch otherwise.
+- **`python -m py_compile` writes a `.pyc` even with `-B`.** Delete it afterwards, or check syntax with
+  `ast.parse` instead.
+- **Vercel's screenshot service loads a new deployment's own URL** (`tender-radar-<id>-adinos.vercel.app`) right
+  after each deploy. Those requests in the runtime log are not users.
 - **Saved portal pages** (`stategep_*.html`, `manual_result.html`) contain session form tokens. Scrub them before they
   become fixtures. The scrubbed copies are in `tests/fixtures/stategep/`.
 - **The databases are in WAL mode.** Opening a copy with `?mode=ro` still creates `-wal`/`-shm` files next to it, so
@@ -157,8 +169,8 @@ Line numbers refer to the code as of 2026-11-28 17:57.
 |---|---|---|---|
 | `VERCEL_OIDC_TOKEN` | `tender_dashboard/.env.local` | nothing | Expired 2026-10-03; excluded from git and Vercel |
 | `CRON_SECRET` | Vercel env; `tender_dashboard/.env.secrets` | `app.py` `/api/cron`, `/api/push/test`; `crontrig.py` | |
-| push key | Vercel env `TENDER_PUSH_KEY` (server side); `config.toml [push].push_key` (clients) | `app.py:600`; `tenders.py` push and mirror, `fetch_stategep.py`, `pushp.py` | Migration plan: plan §9.3 |
-| `TENDER_LOGIN_USER` / `TENDER_LOGIN_PASSWORD` / `TENDER_SESSION_SECRET` | Vercel env (presence unverified) | `app.py:38-57` | Missing ⇒ the app is open (fail-open) |
+| push key | Vercel env `TENDER_PUSH_KEY` (server side); `config.toml [push].push_key` (clients) | `app.py` `/api/push_tenders`; clients through `T.push_settings()` (env `TENDER_PUSH_KEY`, then `config.local.toml`, then `config.toml`): `tenders.py` push and mirror, `fetch_stategep.py`, `pushp.py` | Migration plan: plan §9.3 |
+| `TENDER_LOGIN_USER` / `TENDER_LOGIN_PASSWORD` / `TENDER_SESSION_SECRET` | Vercel env (sign-in confirmed live: `/api/me` reports `auth_required`) | `app.py:47-70` | Missing on serverless ⇒ 503 (fail-closed) unless `TENDER_ALLOW_OPEN=1`. The password is part of the session key, so changing it signs every device out |
 | `BLOB_READ_WRITE_TOKEN` | Vercel env | `cloudsync.py:21` | Not present locally |
 | `VAPID_*`, `TENDER_TELEGRAM_*` | Vercel env (unverified); `config.toml` Telegram fields empty | `tenders.py` notifiers | |
 
@@ -188,6 +200,8 @@ Recorded as they are made. Plan section 5 lists D1-D18 with their defaults.
 | D20 | SEC-1 contingency | Worker-only hotfix plus coordinated session revocation if advisory 5 shows exposure | 2026-11-29 |
 | D27 | Worker forwarding scope | Only `/api/*` and the known static paths | 2026-11-29 |
 | D5, D8 | Portal contact (TLS probe, diagnostics) | **Not approved.** Each needs an explicit per-session yes. | 2026-11-29 |
+| Deploys | How changes ship | Commit on `main`, no branches or worktrees; deploy each phase directly after the tests pass, then report the deploy and smoke test (owner: "don't make any new branch and all, direct deployements") | 2026-11-29 |
+| Scope | SEC-12 / TD-14 (solver API key, `/recent`, Dockerfile bind) | Moved from Phase 1 to Phase 4: the solver is idle while CAPTCHA automation is off | 2026-11-29 |
 
 ## 8. Working commands (from the project root; nothing here contacts a network)
 
@@ -199,6 +213,8 @@ Recorded as they are made. Plan section 5 lists D1-D18 with their defaults.
 | Scan files for secrets | `python -B -I tools/secret_scan.py --files <paths>` |
 | Rebuild fixtures | `python -B -I tools/make_fixtures.py` |
 | Rebuild the config example | `python -B -I tools/make_config_example.py` |
+| Look at the page safely | `python -B tools/preview_safe.py` (launch entry `tender-preview-safe`, http://127.0.0.1:8771) |
+| Deploy, smoke test, roll back | `DEPLOYMENT_GUIDE.md` sections 3-5 (these do contact Vercel and Cloudflare) |
 
 - The pre-commit hook lives in `.git/hooks`, which is not versioned. Run `python -B -I tools/install_hooks.py` after
   every fresh clone or worktree.

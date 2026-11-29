@@ -5,6 +5,72 @@ it back.
 
 ---
 
+## 2026-11-29: Phase 1, security (deployed to Vercel and Cloudflare)
+
+**Approval.** The section 5.1 defaults (D4, D6, D7 b, D15, D20, D27) cover the content. Mid-phase, the owner said
+"don't make any new branch and all, direct deployements": commit on `main` and deploy each phase directly after the
+tests, reporting afterwards. D5 and D8 (portal contact) remain unapproved, and no portal was contacted.
+
+**Done** (commits `b3def83`, `8bac8a8`, `07aba0f`, `3a81615`; details in `SECURITY_AUDIT.md`):
+1. **Worker (SEC-1).** The live open forward was confirmed and fixed the same day. Only `/api/*` and `/favicon.ico`
+   are forwarded, always to the Vercel origin.
+2. **Documents.** `docfetch.py` provides the host allowlist (D4), a public-address check on every redirect hop, a
+   real-document check, size limits, RFC 6266 names and write-side validation. The page shows why a document failed
+   and offers the notice page (FE-2); attributes are fixed (DOC-10).
+3. **TLS.** `tls.py` checks every request per host and per hop; the Playwright pages follow the same list; failures
+   are recorded per portal as `NETWORK_FAILURE`/`tls`; `pushp.py` is fixed; an AST lint guards it.
+4. **Outcome model and per-portal recording** (Phase 2 items 2.1-2.2, co-shipped). `last_successful` survives empty
+   runs (CPPP-9).
+5. **CAPTCHA automation off** (`[captcha] automation`, D7 b). CPPP and GeP are not searched and say so.
+6. **Data safety (D6).** Copy-origin tracking, the seed guard, create-only first upload, retry-then-fail uploads, a
+   daily gzip backup, and no download swap during a write.
+7. **Sessions and access.** 45-day sliding sessions (old cookies re-issued), `TENDER_SESSION_EPOCH`, fail-closed
+   without sign-in, a limiter keyed on the Vercel-set address, Blob traffic only for trusted callers, push-key
+   compare in constant time with a status whitelist and audit trail, known push services only, security headers,
+   no API docs on serverless, and PC hardening (trusted hosts, cross-site cron refused, LAN bind refused without
+   sign-in).
+8. **Exports.** Illegal characters stripped, formula injection neutralised, linear writes, correct hyperlinks.
+9. **Page.** Offline copy dropped on 401 and alerts turned off at sign-out (FE-4); `safeUrl()` for scraped links
+   (FE-14).
+10. **Secrets, env-first.** `T.push_settings()` and `crontrig.py`; `.vercelignore` deny-list. No value was changed.
+11. **Docs and tools.** `SECURITY_AUDIT.md`, `DEPLOYMENT_GUIDE.md` (with a deployment record), README corrections
+    (TD-10, SYNC-20), and `tools/preview_safe.py`.
+
+**Evidence.**
+- Tests: 186 passed, 3 expected xfails (later-phase defects). That includes 9 Node worker tests.
+- Replay of every stored document URL: 1,710 of 1,710 pass the host policy.
+- Browser check on a throwaway database with the network blocked: a refused document shows the reason and the
+  notice link; a served one is saved under the server's file name; a `javascript:` link renders nothing; the purge
+  removes the offline list; the phone layout fits.
+- Cookie-free smoke tests after each deploy (`DEPLOYMENT_GUIDE.md` section 10). `last_refresh_at` stayed at
+  1795921968 through both Vercel deploys, so there was no seed fallback. Both sites serve the new page and service
+  worker `v8`, protected routes return 401, `/docs` returns 404, and the runtime log has no errors.
+
+**Deployed.**
+
+| Site | Deployment | Commit | Previous (rollback target) |
+|---|---|---|---|
+| Cloudflare | `2417d427`, then `e4337061` | `b3def83`, then `3a81615` | the deployment before `2417d427` |
+| Vercel | `tender-radar-iu7omjd08`, then `tender-radar-5z4h62xkn` | `07aba0f`, then `3a81615` | `tender-radar-24q7bwbqn` |
+
+**Not done and why.**
+- **SEC-12 / TD-14** (solver API) moved to Phase 4. The solver is idle while automation is off.
+- **TD-8** (dependency pinning) needs D24.
+- **The page CSP** is Phase 12.
+- **SEC-17** (limiter behind Cloudflare) is Phase 2.
+- **Backup retention** (SYNC-22) needs D25.
+- **D20 session revocation** needs a moment agreed with the manager (`DEPLOYMENT_GUIDE.md` section 8).
+- **Not verified in production, because these need a signed-in session:** the default Excel export, the phone
+  staying signed in, a document download through `/api/doc`, and the first daily backup. The backup is written by the
+  first signed-in save, cron or push of a day; the 14:30 UTC cron is the next one.
+- **Watch the next PC refresh.** Browser pages now check certificates, so a portal with a broken chain will show
+  `NETWORK_FAILURE`/`tls` instead of an empty result. The fix is `[tls] insecure_hosts` or `certs/extra-ca.pem`.
+
+**Rollback.** `DEPLOYMENT_GUIDE.md` section 5: promote `tender-radar-24q7bwbqn` on Vercel, roll back the Cloudflare
+deployment, or `git revert` the commits. Behaviour switches are in section 7.
+
+---
+
 ## 2026-11-29: Phase 0, the safety net (local only; nothing deployed, no production contact)
 
 **Approval.** The owner replied "Yes, start Phase 0" to "Start Phase 0 (local only) with the section 5.1 defaults?".
