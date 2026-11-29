@@ -34,3 +34,7 @@ manual_*
 tn_*.png
 answer.txt
 README.md
+
+# replaced on 2026-11-29 by the *_int8_noconv.onnx models (owner-approved); kept in the repository for rollback
+models_quant/rescrnn_cppp_int8.onnx
+models_quant/rescrnn_gep_int8.onnx

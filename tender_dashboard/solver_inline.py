@@ -2,14 +2,20 @@
 
 The local PC serves the fast 3-vote ensemble over HTTP (server.py on :8000).
 A serverless function can't reach it, so the deployment bundles one int8
-quantized specialist (models_quant/rescrnn_cppp_int8.onnx, 11.7 MB - the same
-Kaggle-trained weights, compressed) and solves in-process. Loaded lazily on
-first use so health checks stay fast.
+quantized specialist and solves in-process. Loaded lazily on first use so health checks stay fast.
+
+Since 2026-11-29 (owner-approved, plan Phase 4 item 6, CML-4) that is models_quant/rescrnn_cppp_int8_noconv.onnx
+(37 MB): the same Kaggle-trained weights with Conv kept in fp32 and only LSTM/MatMul/Gemm in int8. It gave the same
+answers as fp32 on 120 CPPP images and takes about 0.1 s per image instead of 2 s (engineering/captcha_evaluation.md).
+The previous file, rescrnn_cppp_int8.onnx, stays in the repository (not deployed) and is used if the new one is
+missing.
 """
 import os
 
 _s = None
-MODEL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models_quant", "rescrnn_cppp_int8.onnx")
+_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models_quant")
+MODEL = next((p for p in (os.path.join(_DIR, "rescrnn_cppp_int8_noconv.onnx"), os.path.join(_DIR, "rescrnn_cppp_int8.onnx"))
+              if os.path.exists(p)), os.path.join(_DIR, "rescrnn_cppp_int8_noconv.onnx"))
 
 
 def available():

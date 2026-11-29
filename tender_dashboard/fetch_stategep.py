@@ -130,6 +130,12 @@ def _solver_modes(solver_url):
 
 
 _GEP_SOLVER = None
+# The bundled GeP model: Conv kept in fp32, LSTM/MatMul/Gemm in int8 (owner-approved 2026-11-29, plan Phase 4 item 6,
+# CML-4): same answers as fp32 on the real NIC fixtures, about 0.1 s per image instead of 2 s. The previous all-int8
+# file stays in the repository (not deployed) and is used if the new one is missing.
+GEP_MODEL = next((p for p in (os.path.join(HERE, "models_quant", "rescrnn_gep_int8_noconv.onnx"),
+                              os.path.join(HERE, "models_quant", "rescrnn_gep_int8.onnx")) if os.path.exists(p)),
+                 os.path.join(HERE, "models_quant", "rescrnn_gep_int8_noconv.onnx"))
 
 
 def _inline_gep_solver():
@@ -140,7 +146,7 @@ def _inline_gep_solver():
         if HERE not in _sys.path:
             _sys.path.insert(0, HERE)  # onnx_solver and its config module live next to this file
         from onnx_solver import OnnxSolver
-        _GEP_SOLVER = OnnxSolver(os.path.join(HERE, "models_quant", "rescrnn_gep_int8.onnx"))
+        _GEP_SOLVER = OnnxSolver(GEP_MODEL)
     return _GEP_SOLVER
 
 

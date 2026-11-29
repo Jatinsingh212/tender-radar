@@ -218,3 +218,28 @@ def test_quantize_experiment_quantises_a_copy_only(monkeypatch, tmp_path):
     for src, dst, ops in calls:
         assert src.startswith(str(tmp_path / "exp")) and dst.startswith(str(tmp_path / "exp"))  # never models/
         assert "Conv" not in ops
+
+
+# ------------------------------------------------------------------ the faster models (owner-approved 2026-11-29)
+def test_inline_solvers_use_the_faster_models():
+    import solver_inline
+    assert solver_inline.MODEL.endswith("rescrnn_cppp_int8_noconv.onnx")
+    assert G.GEP_MODEL.endswith("rescrnn_gep_int8_noconv.onnx")
+    vercelignore = (PROJECT / "tender_dashboard" / ".vercelignore").read_text(encoding="utf-8").split()
+    assert "models_quant/rescrnn_cppp_int8.onnx" in vercelignore and "models_quant/rescrnn_cppp_int8_noconv.onnx" not in vercelignore
+
+
+@pytest.mark.model
+@pytest.mark.parametrize("kind", ["cppp", "gep"])
+def test_faster_models_give_the_same_answers(kind):
+    """Parity with the previous all-int8 model on the real NIC images in the fixtures (plan Phase 4 item 6)."""
+    pytest.importorskip("onnxruntime")
+    from onnx_solver import OnnxSolver
+    q = PROJECT / "tender_dashboard" / "models_quant"
+    pngs = [p.read_bytes() for p in sorted((FIX / "stategep" / "captchas").glob("*.png"))]
+    pngs += [G._parse_captcha_png(read_fixture(n)) for n in ("stategep_listing.html", "stategep_probe.html",
+                                                              "stategep_results.html", "manual_result.html")]
+    imgs = [C.load_captcha(b) for b in pngs]
+    new = OnnxSolver(str(q / f"rescrnn_{kind}_int8_noconv.onnx"), threads=1).solve(imgs)
+    old = OnnxSolver(str(q / f"rescrnn_{kind}_int8.onnx"), threads=1).solve(imgs)
+    assert new == old
