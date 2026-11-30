@@ -15,6 +15,7 @@ Safety (plan Phase 1, decision D6):
 * The app (app.py) refuses to upload a copy that came from seed.db after a failed download (see tenders.DB_ORIGIN).
 """
 import gzip
+import hashlib
 import os
 import sqlite3
 import tempfile
@@ -33,7 +34,70 @@ ENABLED = bool(TOKEN and STORE_ID)
 # TENDER_SEED_GUARD=0 is the emergency switch for the D6 guard: downloads are then checked for the SQLite header only
 SEED_GUARD = os.environ.get("TENDER_SEED_GUARD", "1") != "0"
 _lock = threading.Lock()
-_state = {"etag": None, "checked": 0.0, "backup_day": "", "backup_retry_at": 0.0, "writers": 0}
+_state = {"etag": None, "checked": 0.0, "backup_day": "", "backup_retry_at": 0.0, "writers": 0, "file_sha": None,
+          "skipped": 0}
+GATE_WAIT = 20  # seconds a download waits for the requests using the file before it gives up
+
+
+class Busy(OSError):
+    """The database file is in use by a request on this instance, so it was not replaced."""
+
+
+class _Gate:
+    """A read/write gate around the database file of this instance (plan Phase 10 item 2, SYNC-15). Requests hold it
+    shared while they run; a download takes it exclusively to swap the file, so a running request never has the file
+    replaced underneath it (its writes would go to the old, unlinked file and be lost)."""
+
+    def __init__(self):
+        self._c = threading.Condition()
+        self._readers = 0
+        self._writer = False
+
+    def acquire_shared(self):
+        with self._c:
+            while self._writer:
+                self._c.wait()
+            self._readers += 1
+
+    def release_shared(self):
+        with self._c:
+            self._readers = max(0, self._readers - 1)
+            self._c.notify_all()
+
+    def acquire_exclusive(self, timeout):
+        end = time.time() + timeout
+        with self._c:
+            while self._writer or self._readers:
+                left = end - time.time()
+                if left <= 0:
+                    return False
+                self._c.wait(left)
+            self._writer = True
+            return True
+
+    def release_exclusive(self):
+        with self._c:
+            self._writer = False
+            self._c.notify_all()
+
+    def busy(self):
+        return self._readers
+
+
+gate = _Gate()
+
+
+def file_sha(path):
+    """sha256 of the database file as it is on disk (with a WAL file if there is one)."""
+    h = hashlib.sha256()
+    for name in (path, path + "-wal"):
+        try:
+            with open(name, "rb") as f:
+                for chunk in iter(lambda: f.read(1 << 20), b""):
+                    h.update(chunk)
+        except FileNotFoundError:
+            pass
+    return h.hexdigest()
 
 
 def writer_started():
@@ -83,13 +147,19 @@ def download(dest):
     if not valid_sqlite(tmp, quick_check=SEED_GUARD):
         os.remove(tmp)
         raise ValueError("the stored database is not a valid SQLite file")
-    for suffix in ("-wal", "-shm"):
-        try:
-            os.remove(dest + suffix)
-        except FileNotFoundError:
-            pass
-    os.replace(tmp, dest)
-    _state.update(etag=r.headers.get("etag"), checked=time.time())
+    if not gate.acquire_exclusive(GATE_WAIT):
+        os.remove(tmp)
+        raise Busy("the database is in use by a running request on this server")
+    try:
+        for suffix in ("-wal", "-shm"):
+            try:
+                os.remove(dest + suffix)
+            except FileNotFoundError:
+                pass
+        os.replace(tmp, dest)
+    finally:
+        gate.release_exclusive()
+    _state.update(etag=r.headers.get("etag"), checked=time.time(), file_sha=file_sha(dest))
     return True
 
 
@@ -129,8 +199,15 @@ def _put(pathname, data, content_type, overwrite):
 
 def upload(db_path, overwrite=True):
     """Upload a consistent snapshot of the database. overwrite=False is create-only: it fails if a stored copy
-    exists, so a copy that did not come from the store can never replace it (GAP3-10)."""
+    exists, so a copy that did not come from the store can never replace it (GAP3-10).
+
+    Returns "uploaded", or "unchanged" when the file is byte-identical to the copy last downloaded or uploaded here:
+    the 5 MB PUT is skipped then (plan Phase 10 item 1, SYNC-10)."""
     with _lock:
+        sha = file_sha(db_path)
+        if overwrite and sha == _state.get("file_sha"):
+            _state["skipped"] = _state.get("skipped", 0) + 1
+            return "unchanged"
         r = _put(PATHNAME, _snapshot(db_path), "application/vnd.sqlite3", overwrite=overwrite)
         try:
             etag = r.json().get("etag")
@@ -141,7 +218,8 @@ def upload(db_path, overwrite=True):
                 etag = stored_etag()
             except Exception:
                 etag = None
-        _state.update(etag=etag, checked=time.time())
+        _state.update(etag=etag, checked=time.time(), file_sha=sha)
+        return "uploaded"
 
 
 def ensure_fresh(db_path, max_age=30):

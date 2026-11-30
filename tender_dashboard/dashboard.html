@@ -1400,6 +1400,17 @@ async function api(path, opts = {}, retried = false) {
   if (!r.ok) { let m = `HTTP ${r.status}`; try { m = (await r.json()).detail || m; } catch (e) {} throw new Error(m); }
   return r.json();
 }
+// "Seen" marks are sent in one request a few seconds after the last opened tender, not one save per tender (plan
+// Phase 10 item 1, SYNC-10); a pending batch still goes out when the page is hidden or closed.
+const _reviewQ = new Set(); let _reviewT = null;
+function queueReview(id) { _reviewQ.add(id); clearTimeout(_reviewT); _reviewT = setTimeout(() => flushReviews(false), 3000); }
+function flushReviews(leaving) {
+  clearTimeout(_reviewT); if (!_reviewQ.size) return; const ids = [..._reviewQ]; _reviewQ.clear();
+  if (leaving) { try { fetch('/api/review', { method: 'POST', credentials: 'same-origin', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids }) }); } catch (e) {} return; }
+  api('/api/review', { method: 'POST', json: { ids } }).then(render).catch(() => {});
+}
+addEventListener('pagehide', () => flushReviews(true));
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushReviews(true); });
 async function signOut() {
   // this device's alerts stop too; the server accepts the unsubscribe only while the session is still valid (FE-4)
   try {
@@ -2092,7 +2103,7 @@ function openDrawer(id) {
   $('dBody').innerHTML = h; $('dBody').scrollTop = 0;
   $('scrim').classList.add('open'); $('drawer').classList.add('open');
   document.body.style.overflow = 'hidden';
-  if (isNew(o) || isUpdated(o)) { o.reviewed_at = Date.now() / 1000 + 1; api('/api/review', { method: 'POST', json: { ids: [o.id] } }).then(render).catch(() => {}); }
+  if (isNew(o) || isUpdated(o)) { o.reviewed_at = Date.now() / 1000 + 1; queueReview(o.id); }
 }
 function closeDrawer() { $('scrim').classList.remove('open'); $('drawer').classList.remove('open'); document.body.style.overflow = ''; S.sheet = null; }
 /* swipe down on the sheet handle / header to close (mobile bottom sheet) */

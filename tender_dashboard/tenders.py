@@ -2381,40 +2381,103 @@ def push_health_to_live(con, cfg):
     return len(rows)
 
 
-def mirror_all(con, cfg):
-    """Push the complete local book of business to the live app.
+def _post_json(url, payload, key, attempts=3, waits=(5, 20), sleep=None):
+    """POST JSON to the live app with retries and backoff for failures that can pass (network, 5xx, 429). A refused
+    key or a bad request raises at once: retrying would not change the answer."""
+    import urllib.error
+    import urllib.request as _url
+    sleep = sleep or time.sleep
+    last = None
+    for attempt in range(attempts):
+        try:
+            req = _url.Request(url, data=json.dumps(payload).encode(),
+                               headers={"Content-Type": "application/json", "X-Push-Key": key})
+            with _url.urlopen(req, timeout=180) as r:
+                return json.load(r)
+        except urllib.error.HTTPError as e:
+            if e.code < 500 and e.code != 429:
+                raise
+            last = e
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as e:
+            last = e
+        if attempt + 1 < attempts:
+            sleep(waits[min(attempt, len(waits) - 1)])
+    raise last
 
-    The cloud worker only ever sees the sources it can reach and never receives rows that were first
-    harvested on this PC. Pushing every open/recent row (not just the ones that changed this run) keeps
-    the production dashboard in step with the full local database, including latest and closing-soon bids.
-    """
+
+def _meta_json(con, key, default):
+    row = con.execute("SELECT v FROM meta WHERE k=?", (key,)).fetchone()
+    try:
+        return json.loads(row[0]) if row else default
+    except ValueError:
+        return default
+
+
+PUSH_BATCH = 500  # the live app takes at most 500 rows per request
+SEEN_BATCH = 5000
+
+
+def push_rows(con, cfg, since_run=None, full=False, sleep=None):
+    """The one path from this PC to the live app (plan Phase 10 item 4, SYNC-19).
+
+    Sends the rows that are new or changed since the last acknowledged push, and only the ids of rows seen again
+    unchanged (the live app moves their last_seen, so its stale sweep stays right). Every [push] mirror_every_days
+    (default 7), or with full=True, it sends the whole open book instead, as mirror_all did on every run. Each request
+    is retried with backoff; the acknowledgement (meta push_state.ack) moves only when every request succeeded, so a
+    failed run is simply resent by the next one (pushes are idempotent). Returns the totals, or None when no live app
+    is configured."""
     if SERVERLESS:
-        return {"sent": 0, "new": 0, "updated": 0, "unchanged": 0, "total": 0}
+        return None
     live_url, push_key = push_settings(cfg)
     if not live_url:
-        return {"sent": 0, "new": 0, "updated": 0, "unchanged": 0, "total": 0}
+        return None
     if not push_key:
         raise RuntimeError("no push key configured (TENDER_PUSH_KEY, config.local.toml or config.toml [push])")
-    import urllib.request as _url
-    cutoff = time.time() - 120 * 86400
-    rows = con.execute(
-        f"SELECT id,{','.join(FIELDS)} FROM opp WHERE status='open' OR last_seen>=? ORDER BY last_seen DESC",
-        (cutoff,)).fetchall()
+    pcfg = cfg.get("push", {}) or {}
+    state = _meta_json(con, "push_state", {})
+    ack, now = float(state.get("ack") or 0), time.time()
+    every = float(pcfg.get("mirror_every_days", 7)) * 86400
+    mirror = full or (bool(pcfg.get("mirror_all", True)) and now - float(state.get("mirror_at") or 0) >= every)
+    cols = f"id,{','.join(FIELDS)}"
+    if mirror:
+        rows = con.execute(f"SELECT {cols} FROM opp WHERE status='open' OR last_seen>=? ORDER BY last_seen DESC",
+                           (now - 120 * 86400,)).fetchall()
+        seen = []
+    else:
+        rows = con.execute(f"SELECT {cols} FROM opp WHERE first_seen>? OR last_changed>? ORDER BY last_seen DESC",
+                           (ack, ack)).fetchall()
+        seen = [r[0] for r in con.execute("SELECT id FROM opp WHERE last_seen>? AND first_seen<=? AND "
+                                          "COALESCE(last_changed, 0)<=?", (ack, ack, ack))]
     items = [dict(r) for r in rows]
-    totals = {"sent": 0, "new": 0, "updated": 0, "unchanged": 0, "total": 0}
-    live = live_url.rstrip("/")
-    for i in range(0, len(items), 200):
-        req = _url.Request(
-            live + "/api/push_tenders",
-            data=json.dumps({"items": items[i:i + 200]}).encode(),
-            headers={"Content-Type": "application/json", "X-Push-Key": push_key})
-        with _url.urlopen(req, timeout=180) as r:
-            res = json.load(r)
-        totals["sent"] += len(items[i:i + 200])
+    totals = {"mode": "mirror" if mirror else "changes", "sent": 0, "seen": 0, "new": 0, "updated": 0,
+              "unchanged": 0, "total": 0, "requests": 0}
+    url = live_url.rstrip("/") + "/api/push_tenders"
+    batches = [{"items": items[i:i + PUSH_BATCH]} for i in range(0, len(items), PUSH_BATCH)]
+    for i in range(0, len(seen), SEEN_BATCH):
+        if i // SEEN_BATCH < len(batches):
+            batches[i // SEEN_BATCH]["seen"] = seen[i:i + SEEN_BATCH]
+        else:
+            batches.append({"items": [], "seen": seen[i:i + SEEN_BATCH]})
+    for payload in batches:
+        res = _post_json(url, payload, push_key, sleep=sleep)
+        totals["requests"] += 1
+        totals["sent"] += len(payload["items"])
+        totals["seen"] += int(res.get("seen") or 0)
         for k in ("new", "updated", "unchanged"):
             totals[k] += int(res.get(k) or 0)
         totals["total"] = int(res.get("total") or totals["total"])
+    state["ack"] = since_run if since_run is not None else now
+    if mirror:
+        state["mirror_at"] = now
+    state["last"] = {**totals, "at": now}
+    con.execute("INSERT OR REPLACE INTO meta VALUES ('push_state', ?)", (json.dumps(state),))
+    con.commit()
     return totals
+
+
+def mirror_all(con, cfg):
+    """Push the complete local book of business to the live app now (the full form of push_rows)."""
+    return push_rows(con, cfg, full=True) or {"sent": 0, "new": 0, "updated": 0, "unchanged": 0, "total": 0}
 
 
 # ---------------------------------------------------------------- source health (plan Phase 2 items 1 and 4)
@@ -2568,8 +2631,6 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
     con = db()
     run_started = time.time()
     summary, errors, sources, new_ids = {"new": 0, "updated": 0, "unchanged": 0}, [], [], []
-    changed_items = []  # local runs mirror new/updated rows to production (browser-gated
-    # sources like UNIDO/ITC/ADB never run serverless, so without this they go stale)
     import tls
     tls.configure(cfg)
     # [notify] reminders_first (plan Phase 6 item 6, after the manager's sign-off): deadline reminders go out before
@@ -2629,8 +2690,6 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
                     rec["new"] += 1
                     new_ids.append(it["id"])
                     step_new.add(it["id"])
-                if not SERVERLESS and res in ("new", "updated"):
-                    changed_items.append(it)
             con.commit()
             rec["count"] = count
             outcome, ran = ("SUCCESS_WITH_RESULTS" if count > 0 else "SUCCESS_EMPTY"), True
@@ -2669,25 +2728,6 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
     except Exception as e:
         errors.append(f"Source health persist: {type(e).__name__}: {e}"[:200])
 
-    if not SERVERLESS and changed_items:
-        live_url, push_key = push_settings(cfg)
-        if live_url and not push_key:
-            errors.append("Push to live skipped: no push key configured (TENDER_PUSH_KEY, config.local.toml or config.toml [push])")
-        elif live_url:
-            try:
-                import urllib.request as _url
-                live = live_url.rstrip("/")
-                for i in range(0, len(changed_items), 200):
-                    _req = _url.Request(
-                        live + "/api/push_tenders",
-                        data=json.dumps({"items": changed_items[i:i + 200]}).encode(),
-                        headers={"Content-Type": "application/json",
-                                 "X-Push-Key": push_key})
-                    with _url.urlopen(_req, timeout=120) as _r:
-                        json.load(_r)
-            except Exception as e:
-                errors.append(f"Push to live: {type(e).__name__}: {e}"[:200])
-
     progress("re-scoring and checking deadlines", 0.99)
     rescore(con)
     con.execute("UPDATE opp SET status='closed' WHERE status='open' AND deadline!='' AND deadline<?", (today_ist(),))
@@ -2700,12 +2740,12 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
     except Exception as e:
         con.rollback()
         errors.append(f"Notice links: {type(e).__name__}: {e}"[:200])
-    if not SERVERLESS and cfg.get("push", {}).get("mirror_all", True):
+    if not SERVERLESS:
         try:
-            progress("mirroring the full book to the live app", 0.995)
-            mirror_all(con, cfg)
+            progress("sending changes to the live app", 0.995)
+            push_rows(con, cfg, since_run=run_started)  # changes since the last acknowledged push; weekly in full
         except Exception as e:
-            errors.append(f"Full mirror to live: {type(e).__name__}: {e}"[:200])
+            errors.append(f"Push to live: {type(e).__name__}: {e}"[:200])
     if not SERVERLESS:
         try:
             push_health_to_live(con, cfg)

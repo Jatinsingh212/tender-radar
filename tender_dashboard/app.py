@@ -259,6 +259,8 @@ async def cloud_sync(request, call_next):
         if T.DB_ORIGIN == "blob":
             await run_in_threadpool(cloudsync.backup_daily, T.get_db_path())
         cloudsync.writer_started()
+    # this request uses the database file: a download for another request waits until it is done (SYNC-15)
+    await run_in_threadpool(cloudsync.gate.acquire_shared)
     try:
         response = await call_next(request)
         if saving and response.status_code < 400:
@@ -278,6 +280,7 @@ async def cloud_sync(request, call_next):
                     await asyncio.sleep(0.5)
         return response
     finally:
+        cloudsync.gate.release_shared()
         if saving:
             cloudsync.writer_finished()
 
@@ -765,8 +768,9 @@ def push_tenders(request: Request, body: dict = Body(...)):
     if not key or not hmac.compare_digest(given.encode(), key.encode()):  # constant-time (SEC-8)
         raise HTTPException(401, "invalid push key")
     items = body.get("items") or []
-    if not isinstance(items, list) or not items:
-        raise HTTPException(400, "items[] required")
+    seen = body.get("seen") or []  # ids the PC saw again unchanged: only last_seen moves (plan Phase 10 item 4)
+    if not isinstance(items, list) or not isinstance(seen, list) or not (items or seen):
+        raise HTTPException(400, "items[] or seen[] required")
     results = {"new": 0, "updated": 0, "unchanged": 0}
     dropped_status = 0
     with closing(T.db()) as con:
@@ -781,6 +785,11 @@ def push_tenders(request: Request, body: dict = Body(...)):
                 dropped_status += 1
             res = T.upsert(con, it)  # upsert also validates links and documents
             results[res] += 1
+        now = time.time()
+        seen_ids = [str(i)[:300] for i in seen[:20000] if isinstance(i, str) and i]
+        results["seen"] = sum(con.execute(
+            "UPDATE opp SET last_seen=?, status=CASE WHEN status='stale' THEN 'open' ELSE status END WHERE id=?",
+            (now, i)).rowcount for i in seen_ids)
         results["total"] = con.execute("SELECT COUNT(*) FROM opp").fetchone()[0]
         row = con.execute("SELECT v FROM meta WHERE k='push_audit'").fetchone()
         try:
@@ -788,7 +797,7 @@ def push_tenders(request: Request, body: dict = Body(...)):
         except ValueError:
             audit = []
         audit = (audit + [{"at": time.time(), "items": min(len(items), 500), "dropped_status": dropped_status,
-                           **{k: results[k] for k in ("new", "updated", "unchanged")}}])[-50:]
+                           "seen": results["seen"], **{k: results[k] for k in ("new", "updated", "unchanged")}}])[-50:]
         con.execute("INSERT OR REPLACE INTO meta VALUES ('push_audit', ?)", (json.dumps(audit),))
         con.commit()
     return results

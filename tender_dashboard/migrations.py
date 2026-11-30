@@ -272,6 +272,15 @@ def _m6_relevance(con):
             con.execute(f"ALTER TABLE opp ADD COLUMN {col}")
 
 
+# ---------------------------------------------------------------- migration 7: indexes (Phase 10)
+# Measured on a copy of the real database (5,137 rows): the reminder and close-sweep queries went from a full scan
+# (3.3-3.6 ms) to an index search (0.1-0.3 ms), the open count to 0.03 ms, and the page list's sort is served by the
+# index (58 -> 42 ms). Indexes only: no row changes.
+def _m7_indexes(con):
+    con.execute("CREATE INDEX IF NOT EXISTS opp_status_deadline ON opp (status, deadline)")
+    con.execute("CREATE INDEX IF NOT EXISTS opp_order ON opp ((deadline=''), deadline)")
+
+
 MIGRATIONS = (
     (1, "baseline: the tables db() created up to Phase 2", _m1_baseline),
     (2, "source_health.reason and source_health.ran, backfilled from the Phase 1 error prefix", _m2_health_reason),
@@ -279,6 +288,7 @@ MIGRATIONS = (
     (4, "document versions, GeM document checks, deadline candidates from documents", _m4_documents),
     (5, "notices and tender identity: notice type, strong identifiers, links, events", _m5_identity),
     (6, "relevance v2 in shadow: score_v2, score_detail, ptype, matched GeM keyword", _m6_relevance),
+    (7, "indexes: (status, deadline) and the page order", _m7_indexes),
 )
 LATEST = MIGRATIONS[-1][0]
 _WARNED = set()
