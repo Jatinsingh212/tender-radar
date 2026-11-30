@@ -34,7 +34,12 @@ Switching the policy, and turning those switches on, need the manager's sign-off
   - the reference cleaning (SRC-10) moves to Phase 9;
   - classifier precision waits for D12.
 
-Next: Phase 9 (relevance).
+**Phase 9 deployed (2026-11-30):** Vercel `tender-radar-qg6ez2qhu` and Cloudflare `060bb372`, from `548f3ed`.
+- Done: items 1, 2 and 5, and item 3 in shadow with the diff view. Item 4 needs no code (no recency decay).
+- Waiting: the switch to v2 needs the manager's sign-off (preview gate), and D12 labels replace the AI labels in
+  the test fixture. SRC-10 moves with the switch.
+
+Next: Phase 10 (database and sync integrity).
 (deadlines).
 Baseline taken 2026-11-28 (read-only) · plan v2 written 2026-11-29, after an independent three-lens review covering
 factual accuracy, safety and completeness · owner: Claude (principal engineer) · approvals: you and the manager.

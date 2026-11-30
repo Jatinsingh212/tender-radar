@@ -203,7 +203,7 @@ How to read the table:
 | CHG-7 | P2 | Re-issued notices get new ids: extensions missed, bid re-announced | data_integrity | M | inspector |  | in progress (c9a2238, live 2026-11-30): re-issues linked to the first row (UNDP ,N; same reference) and flagged; id functions unchanged, so a re-issue is still its own row (alert suppression behind a switch) |
 | CHG-8 | P2 | No canonical identity: WB stages, GeM B/R and cross-portal rows stay separate | data_integrity | M | inspector |  | fixed (c9a2238, live 2026-11-30): canon_key and opp_alias from strong identifiers; GeM B/R and World Bank stages, the same bid on two portals and works of one NIT are linked, never merged |
 | FE-11 | P2 | Corrigenda and replaced documents are not distinguishable | corrigendum | M | inspector |  | fixed (97d9eb0, 247d085 and c9a2238, live 2026-11-30): replaced documents (note, history, versions) and notices (badge, filter, Related section) are shown apart |
-| SRC-10 | P2 | Reference column misuse (UNIDO/AIIB types, Oil India '10') | data_integrity | S | inspector |  | open |
+| SRC-10 | P2 | Reference column misuse (UNIDO/AIIB types, Oil India '10') | data_integrity | S | inspector |  | open: moving the procurement type out of the reference into kind changes today's scores, so it ships with the v2 switch after sign-off |
 | SRC-16 | P2 | UNDP amendments create duplicate rows | corrigendum | S | inspector |  | in progress (c9a2238, live 2026-11-30): UNDP amendments linked as re-issues of the first row; their alerts are suppressed only after sign-off ([notify.events] suppress_reissue) |
 | CHG-19 | P3 | Deadline reductions are unflagged (none observed yet) | deadlines | S | inspector |  | fixed (c9a2238, live 2026-11-30): a deadline moved earlier is flagged 'reduced' and logged in opp_change; an urgent alert waits behind [notify.events] urgent_reduction (shadow counts) |
 
@@ -211,19 +211,19 @@ How to read the table:
 
 | ID | Severity | Title | Category | Effort | Check | Note | Status |
 |---|---|---|---|---|---|---|---|
-| REL-5 | P1 | UNDP/multilateral consulting RFPs and REOIs score below 25 | relevance | M | not re-checked |  | open |
-| FE-10 | P2 | Score shown without a breakdown | relevance | M | audit-confirmed |  | open |
-| REL-13 | P2 | GeM keyword list is noisy and its yield cannot be measured | relevance | S | inspector |  | open |
-| REL-2 | P1→P2 | Buyer/authority name is scored as relevance evidence | relevance | S | re-checked: confirmed |  | open |
-| REL-3 | P1→P2 | GeM goods categories score as consulting via theme words | relevance | S | re-checked: partially confirmed |  | open |
-| REL-4 | P1→P2 | Generic procurement words plus the doc boost reach exactly 25 | relevance | S | re-checked: partially confirmed |  | open |
-| REL-6 | P2 | Ambiguous tokens: pmu/pmc double-count; strong words override manpower and vehicle negatives | relevance | S | inspector |  | open |
+| REL-5 | P1 | UNDP/multilateral consulting RFPs and REOIs score below 25 | relevance | M | not re-checked |  | in progress (548f3ed, live 2026-11-30): v2 lifts UNDP RFPs and multilateral (R)EOIs (open 25+: UNDP 1 -> 8); in shadow until the switch |
+| FE-10 | P2 | Score shown without a breakdown | relevance | M | audit-confirmed |  | fixed (548f3ed, live 2026-11-30): the drawer explains the score ("Explain the score": the score in use, v2 and the words behind it) |
+| REL-13 | P2 | GeM keyword list is noisy and its yield cannot be measured | relevance | S | inspector |  | in progress (548f3ed, live 2026-11-30): GeM rows store the first keyword that found them (matched_kw) and the shadow view reports yield per keyword; pruning the list waits for a week of data |
+| REL-2 | P1→P2 | Buyer/authority name is scored as relevance evidence | relevance | S | re-checked: confirmed |  | in progress (548f3ed, live 2026-11-30): the v2 rules score title and scope only, and run in shadow (score_v2); relevance follows them after the manager's sign-off ([relevance] scorer = "v2") |
+| REL-3 | P1→P2 | GeM goods categories score as consulting via theme words | relevance | S | re-checked: partially confirmed |  | in progress (548f3ed, live 2026-11-30): v2 caps GeM goods categories without a service marker; in shadow until the switch |
+| REL-4 | P1→P2 | Generic procurement words plus the doc boost reach exactly 25 | relevance | S | re-checked: partially confirmed |  | in progress (548f3ed, live 2026-11-30): v2 drops the generic verbs and gives the document boost only at 25+; in shadow until the switch |
+| REL-6 | P2 | Ambiguous tokens: pmu/pmc double-count; strong words override manpower and vehicle negatives | relevance | S | inspector |  | in progress (548f3ed, live 2026-11-30): v2 removes pmu/pmc from the strong words and caps hard negatives (manpower, vehicle with driver); in shadow until the switch |
 | REL-7 | P2 | CPPP search keyword injected into the scored scope | relevance | S | inspector |  | fixed (7350849, live 2026-11-29): with CPPP-3 |
-| REL-8 | P2 | No goods/works/services classifier; procurement type ignored except WB CS | relevance | M | inspector |  | open |
-| REL-9 | P2 | Score breakdown is not stored or shown | observability | M | audit-confirmed |  | open |
-| CHG-18 | P3 | rescore() rewrites every row and drops source-supplied location | relevance | S | inspector |  | open |
-| REL-14 | P3 | rescore() discards fetcher locations; no overseas flag | data_integrity | S | inspector |  | open |
-| REL-15 | P3 | No regression tests for scoring or region detection | testing | S | audit-confirmed |  | open |
+| REL-8 | P2 | No goods/works/services classifier; procurement type ignored except WB CS | relevance | M | inspector |  | in progress (548f3ed, live 2026-11-30): a derived ptype (goods, works, non-consulting service, consulting, notice) is stored next to kind and shown; scoring uses it after the switch |
+| REL-9 | P2 | Score breakdown is not stored or shown | observability | M | audit-confirmed |  | fixed (548f3ed, live 2026-11-30): score_detail (version, drivers, gate, ptype, v1) stored on every write; GET /api/opp/{id}/score |
+| CHG-18 | P3 | rescore() rewrites every row and drops source-supplied location | relevance | S | inspector |  | fixed (548f3ed, live 2026-11-30): rescore keeps a stored location and writes only rows that change |
+| REL-14 | P3 | rescore() discards fetcher locations; no overseas flag | data_integrity | S | inspector |  | fixed with CHG-18 for locations; the overseas flag shipped in Phase 5 (D17) |
+| REL-15 | P3 | No regression tests for scoring or region detection | testing | S | audit-confirmed |  | fixed (548f3ed): tests/test_phase9.py (port against the frozen scorer, labelled holdout guard, golden cases, shadow mode); region detection tests in earlier phases |
 
 ## Phase 10: DB and sync (7)
 

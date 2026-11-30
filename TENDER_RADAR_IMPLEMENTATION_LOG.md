@@ -5,6 +5,78 @@ it back.
 
 ---
 
+## 2026-11-30: Phase 9, relevance v2 in shadow (deployed to Vercel and Cloudflare)
+
+**Owner's instruction.** Continue through all phases without stopping. Scores and alerts do not change:
+- v2 runs in shadow;
+- `[relevance] scorer` stays `"v1"` until the manager signs off after the comparison (plan item 3);
+- D12 (the manager's labels) is still open.
+
+**Changed** (commit `548f3ed` on `main`):
+1. **`relevance_v2.py`.** The frozen v2 prototype, ported unchanged.
+   - Its output is identical to the frozen file on all 5,137 rows.
+   - Cached patterns and a one-pass check per word list cut the time from 13 s to 1.9 s.
+2. **Shadow mode.** Every write and every rescore stores, next to v1:
+   - `score_v2`;
+   - `score_detail`: version, drivers, gate, ptype and the v1 score;
+   - `ptype`: a derived procurement type that never overwrites `kind`.
+
+   `scorer_version()` reads `[relevance] scorer`; anything but "v2" means today's rules.
+3. **`rescore`** keeps a stored location (CHG-18) and writes only rows that change.
+4. **GeM keyword.** Rows keep the first search keyword that found them (`matched_kw`) (REL-13).
+5. **Migration 6** adds the four columns, with no data change.
+6. **API.**
+   - `GET /api/opp/{id}/score`: why a tender scores what it does.
+   - `GET /api/relevance/shadow`: v1 against v2, counts by source, the open rows that would be added or dropped, and
+     GeM keyword yield.
+7. **Page.** "Explain the score" in the drawer, and the Settings "Relevance rules: review" panel.
+
+**Evidence.**
+- Real data: a copy of the phase-8 backup at version 6.
+  - **v1 unchanged.** After the rescore, v1 relevance, themes and locations are hash-identical, except 24 CPPP rows
+    that Phase 3.4 had already changed but that were not yet rescored locally.
+  - **v2 shadow,** rows scoring 25 or more:
+
+    | Rows | v1 | v2 |
+    |---|---|---|
+    | All | 1,396 | 511 |
+    | Open | 313 | 110 |
+
+    These are the baseline's figures.
+  - **Write load.** A second rescore writes 0 rows.
+- Blind holdout: 90 rows, 83 labelled, AI labels until D12.
+  - v2 reaches precision 0.906 and recall 1.0.
+  - It is now a test fixture (`tests/fixtures/relevance/holdout_ai_labelled.jsonl`). The guard: v2 precision at least
+    0.8, recall at least 0.9, and recall not below v1's.
+- Tests: 422 passed, 14 of them new.
+- Safe preview: the score explanation and the Settings comparison work.
+- Asset check: none changed.
+- Backup: `backups/local/tenders-20261130-082831-phase9.db`.
+
+**Deployed.**
+- Vercel `tender-radar-qg6ez2qhu`.
+  - The first CLI run uploaded the files but created no deployment ("fetch failed").
+  - The retry was Ready and aliased.
+  - Cloudflare had already served the new page for those few minutes, so its new buttons returned 404 until then.
+- Cloudflare `060bb372`.
+- Smoke test on both sites:
+  - health 200, `last_refresh_at` unchanged;
+  - `/api/data`, `/api/opp/x/score` and `/api/relevance/shadow` 401 without sign-in;
+  - NIC PDF 200;
+  - the Phase 9 page served;
+  - no runtime errors.
+
+**Waiting for sign-off.**
+- The switch to v2 (`[relevance] scorer = "v2"`). Ship local and Vercel together.
+- SRC-10, the reference cleaning, which moves with the switch.
+- The manager's labels (D12), which replace the AI labels in the fixture.
+
+**Rollback.**
+- `git revert 548f3ed`, or promote Vercel `tender-radar-q5xqs6odn`. The new columns stay unused.
+- After a switch to v2, setting `scorer = "v1"` restores today's scores at the next refresh.
+
+---
+
 ## 2026-11-30: Phase 8, notices and tender identity (deployed to Vercel and Cloudflare)
 
 **Owner's instruction.** "Start Phase 8", then "complete all phases automatically, don't stop in between". Who is

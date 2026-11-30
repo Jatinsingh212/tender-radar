@@ -234,6 +234,12 @@ Line numbers refer to the code as of 2026-11-28 17:57.
   sticky events. Write events through `identity.record_event` (`opp_change` is append-only).
 - **A one-line function in `dashboard.html` cannot take a trailing `//` comment.** It swallows the rest of the line
   and blanks the page. `tests/test_phase8.py::test_page_scripts_parse` runs `node --check` on every inline script.
+- **`relevance` is v1 until `[relevance] scorer = "v2"` is set after the manager's sign-off.**
+  - v2 lives in `relevance_v2.py`, a port of the frozen prototype; keep it identical (`tests/test_phase9.py` checks
+    it).
+  - Change its word lists only with a new blind holdout. The labelled fixture is AI-labelled until D12.
+- **A Vercel deploy can upload and still create nothing** ("fetch failed"). Check `vercel ls` and redeploy; Cloudflare
+  may already serve the new page, so retry at once.
 
 ## 5. Credentials (names and consumers only)
 
