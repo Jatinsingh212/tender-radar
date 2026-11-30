@@ -258,6 +258,13 @@ Line numbers refer to the code as of 2026-11-28 17:57.
   - An external script or a new host needs the policy changed in both places.
   - `tests/test_phase12.py` checks that the two are equal.
 - **Bump `CACHE_NAME` in `sw.js` whenever the offline copy's format changes** (now v9, with `X-Cached-At`).
+- **A cloud refresh must finish and save inside 300 s, or everything it did is lost** (2026-11-30 12:03).
+  - Every part after the steps needs a time bound: the rescore works in slices, the links can wait.
+  - Test a cloud run end to end after any change to refresh().
+- **Cloudflare answers 524 after about 100 s while the Vercel run goes on.** The cloud page must never wait for
+  `/api/refresh`.
+- **Start the PC app from Explorer** (`RUN_TENDER_RADAR.cmd`). A process started from the tools' shell dies when that
+  shell is replaced.
 
 ## 5. Credentials (names and consumers only)
 

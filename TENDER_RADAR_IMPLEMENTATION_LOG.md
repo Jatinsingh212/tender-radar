@@ -5,6 +5,65 @@ it back.
 
 ---
 
+## 2026-11-30: After the plan: the PC restarted, failing portals stop early, the cloud run fits 300 s
+
+**Owner's instructions.** In order: restart the PC app; check its refresh; make CPPP give up early; do the same for
+GeP; test on Cloudflare directly (a cloud refresh started from the live page, which the owner signed in to).
+
+**What happened.**
+1. **PC app.**
+   - It was not running.
+   - Started at 10:49, it migrated `tenders.db` from version 0 to 7 (integrity ok, two backups).
+   - Its first run (48 min) found 310 new tenders and pushed the full book to production (5,447 rows, accepted).
+   - CPPP failed: every connection was reset, which cost 21 min.
+   - All 7 GeP portals failed: no CAPTCHA image, timeouts, a reset.
+   - The old code had reported both as "OK, 0 results" on 26 November.
+   - The app also stopped at about 11:50. It had been started inside the tools' process group, and closed when that
+     ended. It now runs from Explorer (`RUN_TENDER_RADAR.cmd`), outside the tools.
+2. **CPPP early stop** (`93af1c0`).
+   - After `[cppp] unreachable_after` (default 3) connection failures in a row with no page loaded in between, the
+     remaining keywords are recorded as not searched.
+3. **GeP early stop** (`b6278d7`).
+   - After `[stategep] stop_after` (default 3) tries in a row without a CAPTCHA image or a connection, the portal is
+     left for that run.
+   - A CAPTCHA that appears resets the count.
+4. **Cloud run past 300 s** (`995a1c2`, found by the test the owner asked for).
+   - The refresh started from Cloudflare at 12:03 ended with "Task timed out after 300 seconds", and its results were
+     never saved. Production stayed at its 08:44 copy, with nothing corrupted.
+   - The causes:
+     - the step budget (220 s) only stopped new steps from starting, and the last step overran it;
+     - the first full rescore after Phases 9-11 came on top.
+   - Every later cloud run would have failed the same way, because the full-rescore marker is saved only when the
+     rescore completes.
+   - Fixed:
+     - a step budget of 190 s;
+     - CPPP and the cloud GeP pass, and each GeP request, stop by the run's end;
+     - the rescore works in slices that continue next run;
+     - the notice links wait for the next run when the wrap-up is late (by 250 s);
+     - the cloud "Refresh now" no longer waits for the answer. Cloudflare returns 524 after about 100 s while the run
+       goes on; the page now watches for the results.
+5. **Step order** (`6de8689`, test `c62c8b0`).
+   - With a budget, the steps the last run left out go first (late steps stay last). A slow GeM or static pass can
+     then no longer starve CPPP and GeP.
+
+**Evidence.**
+
+| Cloud run | Took | Saved | Notes |
+|---|---|---|---|
+| 12:03 | timed out at 300 s | no | |
+| 12:18 | 211 s | yes | 39 new tenders; CPPP and GeP left out by the budget |
+| 12:27 | 212 s | yes | CPPP first (HTTP 404 from the cloud, 15 keywords in 2.7 s); GeP capped (UP timeout, 47 s, stopped) |
+
+- Document enrichment and money fields did not fit the cloud's budget. The PC runs them and pushes the rows.
+- Tests: 462 passed.
+
+**Deployed.**
+- Vercel: `tender-radar-93z87f8yq` (CPPP), `tender-radar-2ac9kluwd` (GeP), `tender-radar-fbydlsqlj` (300 s, with
+  Cloudflare `a92ac313`), `tender-radar-i80wvzfu1` (step order).
+- The PC app restarted on each.
+
+---
+
 ## 2026-11-30: Phase 12, dashboard (deployed to Vercel and Cloudflare)
 
 **Owner's instruction.** Continue through all phases without stopping. The mobile PWA is preserved, and nothing
