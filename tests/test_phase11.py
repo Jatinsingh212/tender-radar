@@ -164,3 +164,33 @@ def test_polite_paces_retries_and_breaks(monkeypatch):
     p.call("GET", "https://portal.example.test/b", lambda: resp(200))
     p.call("GET", "https://portal.example.test/c", lambda: resp(200))
     assert slept and max(slept) <= 0.5  # paced on the same host
+
+
+# ------------------------------------------------------------------ CPPP that cannot be reached (2026-11-30 PC run)
+def test_cppp_stops_when_the_portal_cannot_be_reached(monkeypatch):
+    import outcomes as O
+    from test_phase2 import FakeSession
+    s = FakeSession(get=lambda u: (_ for _ in ()).throw(requests.ConnectionError("Connection aborted: reset by peer")))
+    monkeypatch.setattr(T.requests, "Session", lambda: s)
+    monkeypatch.setattr(T.time, "sleep", lambda x: None)
+    with pytest.raises(O.OutcomeError) as e:
+        T.fetch_cppp(lambda m, f: None, {"cppp": {"keywords": ["a", "b", "c", "d", "e"], "max_retries": 8}})
+    assert (e.value.outcome, e.value.reason) == ("NETWORK_FAILURE", "connection")
+    assert len(s.calls) == 3 and "5 of 5" in str(e.value)  # not 5 x 8 attempts: 21 minutes on the PC
+
+
+def test_cppp_keeps_going_when_the_portal_answers_in_between(monkeypatch):
+    import outcomes as O
+    from test_phase2 import FakeResp, FakeSession
+    seq = iter(["reset", "reset", "page"] * 3)
+
+    def get(u):
+        if next(seq) == "reset":
+            raise requests.ConnectionError("reset by peer")
+        return FakeResp(200, "<html>no form</html>")
+    s = FakeSession(get=get)
+    monkeypatch.setattr(T.requests, "Session", lambda: s)
+    monkeypatch.setattr(T.time, "sleep", lambda x: None)
+    with pytest.raises(O.OutcomeError):
+        T.fetch_cppp(lambda m, f: None, {"cppp": {"keywords": ["a", "b", "c"], "max_retries": 8}})
+    assert len(s.calls) == 9  # every keyword tried: a page loaded between the failures

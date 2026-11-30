@@ -1666,6 +1666,11 @@ def fetch_cppp(progress, cfg, solver_url="http://127.0.0.1:8000", deadline_ts=No
 
     searched, failed, skipped, reached = 0, [], 0, 0  # failed: (keyword, (outcome, reason, message))
     bad_dates, matched = 0, {}  # dates that could not be read (stored as ""); rows per keyword that contain it
+    # CPPP not reachable at all (connection reset, timeout, TLS): after this many such failures in a row, with no page
+    # loaded in between, the remaining keywords are recorded as not searched instead of each trying max_retries
+    # times. On 2026-11-30 every connection was reset and the 15 keywords took 21 minutes of the PC's run.
+    unreachable_after = max(1, int(c.get("unreachable_after", 3)))
+    net_fails, unreachable = 0, False
     for kw_idx, kw in enumerate(keywords):
         if deadline_ts and time.time() > deadline_ts:
             progress("CPPP: time budget reached", kw_idx / max(len(keywords), 1))
@@ -1683,6 +1688,7 @@ def fetch_cppp(progress, cfg, solver_url="http://127.0.0.1:8000", deadline_ts=No
 
                 url = CPPP_URL
                 r = session.get(url, headers=UA, timeout=15)
+                net_fails = 0  # the portal answered
                 form = cppp_form(r.text)
                 if not form:
                     fail = http_failure(r) or ("INTEGRATION_ERROR", "no_search_form",
@@ -1798,6 +1804,11 @@ def fetch_cppp(progress, cfg, solver_url="http://127.0.0.1:8000", deadline_ts=No
                 break
             except Exception as e:
                 fail = failure_of(e)
+                if fail[0] in ("NETWORK_FAILURE", "TIMEOUT") and fail[1] in ("connection", "tls", ""):
+                    net_fails += 1
+                    if net_fails >= unreachable_after:
+                        unreachable = True
+                        break
 
             time.sleep(2)
 
@@ -1812,6 +1823,10 @@ def fetch_cppp(progress, cfg, solver_url="http://127.0.0.1:8000", deadline_ts=No
             break
         if solver_broken:  # every later keyword would fail the same way: record them, do not search them
             failed += [(k, ("CAPTCHA_UNAVAILABLE", "solver_unavailable", f"not searched: {fail[2]}"))
+                       for k in keywords[kw_idx + 1:]]
+            break
+        if unreachable:  # the same for a portal that cannot be reached: the next run tries again
+            failed += [(k, (fail[0], fail[1], f"not searched: CPPP could not be reached ({fail[2][:160]})"))
                        for k in keywords[kw_idx + 1:]]
             break
     if deadline_ts and isinstance(cursor, dict) and keywords:
