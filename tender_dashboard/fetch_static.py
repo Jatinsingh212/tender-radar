@@ -15,6 +15,8 @@ import json
 import os
 import re
 import time
+import ssl
+import sys
 import urllib.parse
 from datetime import date
 
@@ -2054,6 +2056,33 @@ def _dedupe_docs(docs, title=""):
     return docs
 
 
+def _os_trust_context():
+    """An SSL context that verifies with the operating system's trust store (truststore), or None. On Windows that
+    store completes a chain whose intermediate certificate the site does not send (it fetches it, as browsers do),
+    which the bundled certifi list cannot: DEA, NIRDPR and DC-MSME on 2026-11-30 ("unable to get local issuer
+    certificate"). Verification stays on, hostname included. Elsewhere (Vercel's Linux) nothing changes."""
+    if sys.platform != "win32":
+        return None
+    try:
+        import truststore
+        return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    except Exception:
+        return None
+
+
+class _OSTrustAdapter(requests.adapters.HTTPAdapter):
+    def __init__(self, context, **kw):
+        self._context = context
+        super().__init__(**kw)
+
+    def init_poolmanager(self, *a, **kw):
+        kw["ssl_context"] = self._context
+        return super().init_poolmanager(*a, **kw)
+
+
+INCOMPLETE_CHAIN = "unable to get local issuer certificate"
+
+
 class RecordingSession(requests.Session):
     """The session the static fetchers share. TLS verification follows tls.verify_for() (on for every host unless
     explicitly listed), and the outcome of every request is noted for the portal being fetched, because the
@@ -2067,6 +2096,7 @@ class RecordingSession(requests.Session):
         # pacing, retries and a per-host circuit breaker (plan Phase 11 item 4); no retries on Vercel (time budget)
         serverless = bool(os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME"))
         self.polite = net.Polite(retries=0 if serverless else 1)
+        self.os_trust_hosts = set()  # hosts whose chain only the OS trust store could complete
 
     def send(self, request, **kwargs):
         # every hop, redirects included, gets its own TLS policy: an exception for one host never carries over to
@@ -2078,10 +2108,29 @@ class RecordingSession(requests.Session):
         try:
             r = self.polite.call(method, url, lambda: super(RecordingSession, self).request(method, url, *args, **kwargs))
         except Exception as e:
-            self.note_error(e)
-            raise
+            if not self._try_os_trust(url, e):
+                self.note_error(e)
+                raise
+            try:  # once more, with the OS trust store for this host
+                r = super().request(method, url, *args, **kwargs)
+            except Exception as e2:
+                self.note_error(e2)
+                raise
         self.events.setdefault(self.portal, []).append(("status", r.status_code, False, ""))
         return r
+
+    def _try_os_trust(self, url, exc):
+        """For a certificate refused only because its chain is incomplete: mount the OS trust store for that host
+        and say a retry is worth it (once per host and run)."""
+        if INCOMPLETE_CHAIN not in str(exc):
+            return False
+        host = (urllib.parse.urlsplit(url).hostname or "").lower()
+        ctx = _os_trust_context() if host and host not in self.os_trust_hosts else None
+        if ctx is None:
+            return False
+        self.os_trust_hosts.add(host)
+        self.mount(f"https://{host}/", _OSTrustAdapter(ctx))
+        return True
 
     def note_error(self, exc):
         """Record a failure for the portal being fetched, including one this session did not see (a browser page)."""

@@ -220,10 +220,21 @@ def _get_captcha_png(page, portal_name="", progress=lambda m, f: None, timeout_m
                 return png
         page.wait_for_timeout(700)
     what = captcha_image.describe(last) if last else "no CAPTCHA image on the page"
+    note = _page_note(page, portal_name)
+    if outcomes.is_maintenance(note):
+        progress(f"{portal_name}: the portal is under maintenance", 0)
+        if visit is not None:
+            visit.fail("ACCESS_RESTRICTED", "maintenance", f"the portal shows a maintenance page{note}")
+        return b""
     progress(f"{portal_name}: no usable CAPTCHA image ({what})", 0)
     if visit is not None:
-        visit.fail("CAPTCHA_UNAVAILABLE", "captcha_blank", f"no usable CAPTCHA image ({what}){_page_note(page, portal_name)}")
+        visit.fail("CAPTCHA_UNAVAILABLE", "captcha_blank", f"no usable CAPTCHA image ({what}){note}")
     return b""
+
+
+def _under_maintenance(visit):
+    """True when the last try found the portal's maintenance page: no further try in this run can do better."""
+    return bool(visit.fails) and visit.fails[-1][1] == "maintenance"
 
 
 DIAG_DIR = os.path.join(HERE, "diagnostics")  # PC only, git- and Vercel-ignored
@@ -424,6 +435,8 @@ def fetch_portal(portal, progress=lambda m, f: None, solver_url=DEFAULT_SOLVER_U
                 break
             try:
                 png = _get_captcha_png(page, portal["name"], progress, visit=visit)
+                if not png and _under_maintenance(visit):
+                    break
                 if not png:
                     misses += 1
                     if misses >= stop_after:
@@ -557,6 +570,10 @@ def fetch_portal_serverless(portal, progress=lambda m, f: None, attempts=4, max_
             misses = 0
             png = _parse_captcha_png(html)
             ok, info = captcha_image.check_captcha(png)
+            if not ok and outcomes.is_maintenance(html):
+                progress(f"{portal['name']}: the portal is under maintenance", 0)
+                visit.fail("ACCESS_RESTRICTED", "maintenance", "the portal shows a maintenance page")
+                return []
             if not ok:
                 what = captcha_image.describe(info)
                 progress(f"{portal['name']}: no usable CAPTCHA image ({what})", 0)

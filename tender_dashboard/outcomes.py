@@ -42,6 +42,7 @@ REASONS = {
     "unfiltered": "results were kept, but none contains its search keyword: the keyword may not be applied (CPPP-2)",
     "budget": "a time budget or page cap left part of the source out, or the source never started (TIMEOUT if nothing ran)",
     "captcha_blank": "the portal served no usable CAPTCHA image (CAPTCHA_UNAVAILABLE)",
+    "maintenance": "the portal shows a maintenance page instead of its content (ACCESS_RESTRICTED)",
     "captcha_rejected": "the portal rejected every CAPTCHA answer (CAPTCHA_UNAVAILABLE)",
     "low_confidence": "the solver's answers were below the threshold and were not submitted (CAPTCHA_UNAVAILABLE)",
     "solver_unavailable": "no CAPTCHA solver could be reached or loaded, or it gave no answer (CAPTCHA_UNAVAILABLE)",
@@ -173,6 +174,15 @@ def response_note(resp):
     if title:
         note += f' (page title "{title[:80]}")'
     return note
+
+
+MAINTENANCE = re.compile(r"\b(?:under maintenance|portal maintenance|scheduled maintenance|maintenance (?:work|activit)|"
+                         r"temporarily unavailable|service unavailable)", re.I)
+
+
+def is_maintenance(text):
+    """Whether a page says the site is down for maintenance (all seven NIC GeP portals on 2026-11-30)."""
+    return bool(MAINTENANCE.search(text or ""))
 
 
 _TLS_REASON = re.compile(r"certificate verify failed: ([^()'\"]+)", re.I)

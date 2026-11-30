@@ -422,3 +422,89 @@ def test_a_step_that_would_not_fit_waits(tmp_db, monkeypatch):
     meta = json.loads(con.execute("SELECT v FROM meta WHERE k='last_refresh'").fetchone()[0])
     assert meta["not_run"] == ["GeM"]
     con.close()
+
+
+# ------------------------------------------------------------------ portals under maintenance, incomplete chains
+MAINT = ('<html><head><title>Portal Maintenance</title></head><body><h1>Portal Under Maintenance</h1>'
+         '<div>SERVICE TEMPORARILY UNAVAILABLE</div></body></html>')
+
+
+def test_gep_maintenance_page_is_named_and_left_at_once(monkeypatch, tmp_path):
+    import fetch_stategep as G
+    monkeypatch.setattr(G, "DIAG_DIR", str(tmp_path))
+
+    class Page:
+        def get_attribute(self, *a, **k):
+            return ""
+
+        def wait_for_timeout(self, *a):
+            pass
+
+        def title(self):
+            return "Portal Maintenance"
+
+        def inner_text(self, sel, timeout=0):
+            return "Portal Under Maintenance SERVICE TEMPORARILY UNAVAILABLE"
+
+        def content(self):
+            return MAINT
+    visit = G._Visit()
+    assert G._get_captcha_png(Page(), "WB GeP", visit=visit, timeout_ms=10) == b""
+    rec = visit.record([], 1)
+    assert (rec["outcome"], rec["reason"]) == ("ACCESS_RESTRICTED", "maintenance")
+    _fake_browser(monkeypatch)
+    monkeypatch.setattr(G, "_solver_modes", lambda url: [])
+    calls = []
+    monkeypatch.setattr(G, "_get_captcha_png", lambda page, name="", progress=None, timeout_ms=0, visit=None:
+                        calls.append(1) or visit.fail("ACCESS_RESTRICTED", "maintenance", "maintenance page") or b"")
+    G.fetch_portal(GEP, visit=G._Visit(), attempts=8)
+    assert len(calls) == 1  # no second try: the page will not change within the run
+
+
+def test_gep_serverless_maintenance_page(monkeypatch):
+    import sys as _sys
+    import fetch_stategep as G
+    gets = []
+
+    class Session:
+        def __init__(self, **k):
+            self.headers = {}
+
+        def get(self, url, **k):
+            gets.append(url)
+            return types.SimpleNamespace(text=MAINT)
+    cr = types.ModuleType("curl_cffi.requests")
+    cr.Session = Session
+    pkg = types.ModuleType("curl_cffi")
+    pkg.requests = cr
+    monkeypatch.setitem(_sys.modules, "curl_cffi", pkg)
+    monkeypatch.setitem(_sys.modules, "curl_cffi.requests", cr)
+    monkeypatch.setattr(G, "_inline_gep_solver", lambda: None)
+    visit = G._Visit()
+    assert G.fetch_portal_serverless(GEP, visit=visit, attempts=4) == [] and len(gets) == 1
+    assert visit.record([], 1)["reason"] == "maintenance"
+
+
+def test_incomplete_chain_retries_once_with_the_os_trust_store(monkeypatch):
+    import fetch_static as F
+    calls = []
+    chain = requests.exceptions.SSLError("HTTPSConnectionPool(host='dea.gov.in', port=443): Caused by SSLError("
+                                         "SSLCertVerificationError(1, '[SSL: CERTIFICATE_VERIFY_FAILED] certificate "
+                                         "verify failed: unable to get local issuer certificate (_ssl.c:1006)'))")
+
+    def fake_request(self, method, url, *a, **k):
+        calls.append((url, type(self.get_adapter(url)).__name__))
+        if len(calls) == 1:
+            raise chain
+        return types.SimpleNamespace(status_code=200, text="ok")
+    monkeypatch.setattr(requests.Session, "request", fake_request)
+    monkeypatch.setattr(F, "_os_trust_context", lambda: object())
+    s = F.RecordingSession()
+    s.polite = types.SimpleNamespace(call=lambda method, url, send: send())
+    assert s.request("GET", "https://dea.gov.in/offerings-tenders").status_code == 200
+    assert calls[1][1] == "_OSTrustAdapter" and s.os_trust_hosts == {"dea.gov.in"}
+    expired = requests.exceptions.SSLError("certificate verify failed: certificate has expired")
+    monkeypatch.setattr(requests.Session, "request", lambda self, m, u, *a, **k: (_ for _ in ()).throw(expired))
+    with pytest.raises(requests.exceptions.SSLError):
+        s.request("GET", "https://expired.example.test/")  # an expired certificate is never retried
+    assert "expired.example.test" not in s.os_trust_hosts
