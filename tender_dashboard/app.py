@@ -410,15 +410,28 @@ def push_unsubscribe(endpoint: str = Body(..., embed=True)):
     return {"ok": True}
 
 
-def _do_refresh(notify):
+LEASE_TTL = 330  # seconds: longer than a serverless run (300 s), so a lease left by a crash expires by the next run
+
+
+def _do_refresh(notify, leased=False):
     try:
         progress.update(running=True, msg="starting", frac=0.0, started=time.time(), errors=[], summary=None)
         s, e = T.refresh(lambda m, f: progress.update(msg=m, frac=f), notify_new=notify)
         progress.update(summary=s, errors=e)
     except Exception as ex:
         progress["errors"] = [f"{type(ex).__name__}: {ex}"]
+        try:  # the scheduler backs off on it (SYNC-13)
+            with closing(T.db()) as con:
+                att = T._meta_json(con, "last_refresh_attempt", {})
+                att["error"] = f"{type(ex).__name__}: {ex}"[:300]
+                con.execute("INSERT OR REPLACE INTO meta VALUES ('last_refresh_attempt', ?)", (json.dumps(att),))
+                con.commit()
+        except Exception:
+            pass
     finally:
         progress.update(running=False, frac=1.0)
+        if leased:
+            cloudsync.release_lease("refresh")
         lock.release()
 
 
@@ -426,10 +439,14 @@ def run_refresh(notify=True, wait=False):
     """Start a refresh unless one is running. wait=True runs it in the caller (serverless: no background threads)."""
     if not lock.acquire(blocking=False):
         return False
+    leased = SYNC  # serverless: one refresh at a time across every instance (cron, Refresh now; SYNC-12)
+    if leased and not cloudsync.acquire_lease("refresh", LEASE_TTL):
+        lock.release()
+        return False
     if wait:
-        _do_refresh(notify)
+        _do_refresh(notify, leased)
     else:
-        threading.Thread(target=_do_refresh, args=(notify,), daemon=True).start()
+        threading.Thread(target=_do_refresh, args=(notify, leased), daemon=True).start()
     return True
 
 
@@ -439,6 +456,24 @@ def _next_cron(expr, after=None):
     except ImportError:
         return None
     return croniter(expr, after or datetime.now()).get_next(datetime).timestamp()
+
+
+def con_meta():
+    with closing(T.db()) as con:
+        return {"attempt": T._meta_json(con, "last_refresh_attempt", {}),
+                "done": T._meta_json(con, "last_refresh", {}) or {}}
+
+
+def scheduler_backoff(m, now):
+    """Seconds still to wait before the next scheduled run, or 0. After runs that did not finish (the attempt is newer
+    than the last completed run) the wait doubles per failure from one hour, up to refresh_hours."""
+    att, done = m.get("attempt") or {}, m.get("done") or {}
+    if float(att.get("at") or 0) <= float(done.get("at") or 0):
+        return 0
+    hours = float(CFG.get("refresh_hours", 6))
+    wait = min(3600 * 2 ** max(int(att.get("failures") or 0), 0), max(hours, 1) * 3600)
+    left = float(att.get("at") or 0) + wait - now
+    return left if left > 0 else 0
 
 
 def scheduler():
@@ -454,7 +489,10 @@ def scheduler():
                     nxt = _next_cron(s["cron"]) or now + float(CFG.get("refresh_hours", 6)) * 3600
                     con.execute("UPDATE schedule SET last_run=?, next_run=? WHERE id=?", (now, nxt, s["id"]))
                 con.commit()
-            if due:
+            wait = scheduler_backoff(con_meta(), now)
+            if wait:
+                pass  # the last runs did not finish: wait (at least an hour) instead of retrying every minute
+            elif due:
                 run_refresh(notify=True)
             elif not schedules:
                 last = json.loads(meta["v"])["at"] if meta else 0
@@ -484,7 +522,7 @@ def rows(con, where="", params=()):
         notices = dict(con.execute("SELECT parent_id, COUNT(*) FROM opp WHERE parent_id<>'' AND notice_type<>'' "
                                    "GROUP BY parent_id").fetchall())
     except Exception:
-        replaced, candidates = {}, {}
+        replaced, candidates, notices = {}, {}, {}
     out = []
     for r in con.execute(f"SELECT * FROM opp {where} ORDER BY (deadline=''), deadline", params):
         d = dict(r)
@@ -612,8 +650,37 @@ def health():
     return {"status": "ok", "opportunities": count, "last_refresh": last}
 
 
+BOOT = f"{time.time():.6f}"  # a new process (a deploy, a restart) is a new version
+
+
+def data_version():
+    """The /api/data version: what its content depends on (the database file, the config, today's date in India for
+    the effective status, the refresh progress, this process). Any change gives a new value (plan Phase 11 item 5)."""
+    parts = [BOOT, lifecycle.today_ist(), json.dumps(progress, sort_keys=True, default=str)]
+    db = T.get_db_path()
+    for path in (db, db + "-wal", T.CONFIG):
+        try:
+            st = os.stat(path)
+            parts.append(f"{path}:{st.st_mtime_ns}:{st.st_size}")
+        except OSError:
+            parts.append(f"{path}:-")
+    return 'W/"' + hashlib.sha256("|".join(parts).encode()).hexdigest()[:32] + '"'
+
+
 @app.get("/api/data", dependencies=[Depends(require_token)])
-def data():
+def data(request: Request, response: Response):
+    tag = data_version()
+    if request.headers.get("if-none-match") == tag:
+        return Response(status_code=304, headers={"ETag": tag, "Cache-Control": "no-store"})
+    out = _data_payload()
+    # the version the content was built from: when the file changed during the build (a migration on first open, a
+    # concurrent write), a tag that never matches makes the next poll fetch in full
+    after = data_version()
+    response.headers["ETag"] = tag if after == tag else 'W/"changing"'
+    return out
+
+
+def _data_payload():
     with closing(T.db()) as con:
         meta = con.execute("SELECT v FROM meta WHERE k='last_refresh'").fetchone()
         checks = {r["name"]: r["checked_at"] for r in con.execute("SELECT * FROM portal_check")}

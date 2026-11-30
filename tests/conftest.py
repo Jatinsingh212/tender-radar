@@ -172,6 +172,13 @@ def pytest_report_header(config):
 
 
 @pytest.fixture(autouse=True)
+def _no_pacing(monkeypatch):
+    """net.py pacing and backoff sleep for real; tests run them without waiting (tests/test_phase11.py checks them)."""
+    import net
+    monkeypatch.setattr(net, "sleep", lambda s: None)
+
+
+@pytest.fixture(autouse=True)
 def _offline_guards(request):
     """Fail the test if it reached the network, showed a toast or sent a push it did not declare."""
     assert socket.socket.connect is _connect and socket.getaddrinfo is _getaddrinfo, "socket guard was removed"

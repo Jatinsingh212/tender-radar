@@ -6,6 +6,7 @@ Automated, permitted sources only:
   * manual entries (for portals behind CAPTCHA / login, checked by a person)
 Coverage panel lists every portal and how it is covered (api / alerts / manual).
 """
+import functools
 import hashlib
 import html
 import json
@@ -333,8 +334,17 @@ STRONG_CONSULTING = ["consultancy", "consultant", "consultants", "consulting", "
 CONSULTANCY_THEME = "Consultancy"
 
 
+@functools.lru_cache(maxsize=None)
+def _any_word(words):
+    return re.compile(r"\b(?:" + "|".join(re.escape(k) for k in words) + r")\b")
+
+
 def _has(t, words):
-    return any(re.search(rf"\b{re.escape(k)}\b", t) for k in words)
+    """Whether any of the words occurs in t with word boundaries. One compiled alternation per list gives the same
+    answer as testing each word (the engine tries every alternative at every position) at a fraction of the cost:
+    plan Phase 11 item 6 (REL-12, SYNC-16)."""
+    words = tuple(words)
+    return bool(words) and _any_word(words).search(t) is not None
 
 
 def score(text, group=""):
@@ -687,6 +697,29 @@ def _rfp_boost(rel, docs_json):
     except Exception:
         has = False
     return min(100, rel + 10) if has else rel
+
+
+def rules_hash():
+    """What the stored scores depend on: this module (word lists, score(), region detection), the v2 scorer, the
+    lifecycle rules (deadline reasons) and which scorer is in force. A refresh rescores every row only when it changes;
+    upsert() already scores every row it writes."""
+    h = hashlib.sha256(scorer_version().encode())
+    for mod in (__file__, relevance_v2.__file__, lifecycle.__file__):
+        with open(mod, "rb") as f:
+            h.update(f.read())
+    return h.hexdigest()
+
+
+def rescore_if_rules_changed(con):
+    """rescore() when rules_hash() differs from the one stored after the last full rescore; returns the rows written,
+    or None when it was skipped."""
+    row = con.execute("SELECT v FROM meta WHERE k='rescore_hash'").fetchone()
+    now_hash = rules_hash()
+    if row and row[0] == now_hash:
+        return None
+    n = rescore(con)
+    con.execute("INSERT OR REPLACE INTO meta VALUES ('rescore_hash', ?)", (now_hash,))
+    return n
 
 
 def rescore(con):
@@ -2620,6 +2653,32 @@ def _portal_health_rows(prefix, runs, health, step_new):
 
 
 # ---------------------------------------------------------------- refresh
+LATE_STEPS = ("Document enrichment", "Money fields")  # left out first when time is short
+LATE_RESERVE = 60  # seconds a late step needs before the budget's end
+
+
+def refresh_budget(cfg):
+    """Seconds a refresh may spend on its steps before the wrap-up (scores, links, alerts, the save), or None. Vercel
+    stops a function at 300 s and a run stopped there loses everything, so serverless runs default to 220 s;
+    [refresh] budget_secs overrides it (0 = none)."""
+    v = float(((cfg or {}).get("refresh", {}) or {}).get("budget_secs", 220 if SERVERLESS else 0) or 0)
+    return v if v > 0 else None
+
+
+def record_attempt(con, now=None):
+    """meta last_refresh_attempt at the start of a run: when, and how many runs in a row have not finished (the
+    scheduler backs off on them instead of retrying every minute, SYNC-13)."""
+    now = now or time.time()
+    prev = _meta_json(con, "last_refresh_attempt", {})
+    done = _meta_json(con, "last_refresh", {})
+    unfinished = float(prev.get("at") or 0) > float((done or {}).get("at") or 0)
+    entry = {"at": now, "failures": int(prev.get("failures") or 0) + 1 if unfinished else 0,
+             "error": prev.get("error", "") if unfinished else ""}
+    con.execute("INSERT OR REPLACE INTO meta VALUES ('last_refresh_attempt', ?)", (json.dumps(entry),))
+    con.commit()
+    return entry
+
+
 def refresh(progress=lambda msg, frac: None, notify_new=False):
     """Fetch every automated source, store changes, re-score, close expired items and send reminders.
 
@@ -2630,6 +2689,10 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
     cfg = load_config()
     con = db()
     run_started = time.time()
+    record_attempt(con, run_started)
+    budget = refresh_budget(cfg)
+    budget_end = run_started + budget if budget else None
+    over_budget = []
     summary, errors, sources, new_ids = {"new": 0, "updated": 0, "unchanged": 0}, [], [], []
     import tls
     tls.configure(cfg)
@@ -2660,6 +2723,14 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
             # switched off in config.toml: no outcome, and no source_health write, so its row keeps the last real run
             rec["reason"] = "disabled"
             continue
+        if budget_end is not None:
+            left = budget_end - time.time()
+            if left <= 0 or (name in LATE_STEPS and left < LATE_RESERVE):
+                # by design, like a disabled step: no outcome and no source_health write; the next run tries again
+                rec.update(reason="budget", ran=False,
+                           error=f"Not run: this run's time budget ({budget:.0f} s) was used up; the next run tries again")
+                over_budget.append(name)
+                continue
         if name in gated and not automation:
             rec.update(ok=False, outcome="CAPTCHA_UNAVAILABLE", reason="switched_off",
                        error="Not searched: automated CAPTCHA solving is switched off ([captcha] automation in "
@@ -2729,7 +2800,7 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
         errors.append(f"Source health persist: {type(e).__name__}: {e}"[:200])
 
     progress("re-scoring and checking deadlines", 0.99)
-    rescore(con)
+    rescore_if_rules_changed(con)
     con.execute("UPDATE opp SET status='closed' WHERE status='open' AND deadline!='' AND deadline<?", (today_ist(),))
     sql, params = lifecycle.stale_sql(time.time())  # decision D11: unseen for 21 days on a fully read portal
     con.execute(sql, params)
@@ -2774,7 +2845,9 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
     except Exception as e:
         errors.append(f"Notifications: {type(e).__name__}: {e}")
     con.execute("INSERT OR REPLACE INTO meta VALUES ('last_refresh', ?)",
-                (json.dumps({"at": time.time(), "summary": {**summary, "new_ids": new_ids}, "errors": errors, "sources": sources}),))
+                (json.dumps({"at": time.time(), "summary": {**summary, "new_ids": new_ids}, "errors": errors,
+                             "sources": sources, "partial": bool(over_budget), "not_run": over_budget,
+                             "secs": round(time.time() - run_started, 1)}),))
     con.commit()
     con.close()
     progress("done", 1.0)

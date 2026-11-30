@@ -21,6 +21,7 @@ from datetime import date
 import requests
 
 import dates
+import net
 import outcomes
 import rotation
 import tls
@@ -2063,6 +2064,9 @@ class RecordingSession(requests.Session):
         super().__init__()
         self.portal = None
         self.events = {}
+        # pacing, retries and a per-host circuit breaker (plan Phase 11 item 4); no retries on Vercel (time budget)
+        serverless = bool(os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME"))
+        self.polite = net.Polite(retries=0 if serverless else 1)
 
     def send(self, request, **kwargs):
         # every hop, redirects included, gets its own TLS policy: an exception for one host never carries over to
@@ -2072,7 +2076,7 @@ class RecordingSession(requests.Session):
 
     def request(self, method, url, *args, **kwargs):
         try:
-            r = super().request(method, url, *args, **kwargs)
+            r = self.polite.call(method, url, lambda: super(RecordingSession, self).request(method, url, *args, **kwargs))
         except Exception as e:
             self.note_error(e)
             raise

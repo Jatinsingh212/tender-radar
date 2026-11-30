@@ -15,6 +15,7 @@ Safety (plan Phase 1, decision D6):
 * The app (app.py) refuses to upload a copy that came from seed.db after a failed download (see tenders.DB_ORIGIN).
 """
 import gzip
+import json
 import hashlib
 import os
 import sqlite3
@@ -238,6 +239,52 @@ def ensure_fresh(db_path, max_age=30):
             return "fresh"
         except (requests.RequestException, ValueError, OSError):
             return "error"
+
+
+LEASE_PREFIX = "tender-radar/leases/"
+
+
+def acquire_lease(name, ttl, now=None):
+    """A refresh lease shared by every instance (plan Phase 11 item 2, SYNC-12): a small create-only object that says
+    until when the holder runs. True when this caller may run: it created the object, or the one there has expired
+    and was replaced. False when another holder's lease is still valid. The store being unreachable never blocks a
+    run (True), so a Blob problem cannot stop the cron."""
+    if not ENABLED:
+        return True
+    now = now or time.time()
+    path = LEASE_PREFIX + name + ".json"
+    body = json.dumps({"until": now + ttl, "at": now}).encode()
+    try:
+        _put(path, body, "application/json", overwrite=False)
+        return True
+    except requests.HTTPError as e:
+        if getattr(e.response, "status_code", None) not in (400, 409, 412):
+            return True
+    except Exception:
+        return True
+    try:
+        r = requests.get(_blob_url(path), params={"cache": "0"}, headers=_auth(), timeout=15)
+        current = r.json() if r.status_code == 200 else {}
+    except Exception:
+        return True
+    if float((current or {}).get("until") or 0) > now:
+        return False
+    try:
+        _put(path, body, "application/json", overwrite=True)
+    except Exception:
+        pass
+    return True
+
+
+def release_lease(name):
+    """Mark the lease expired (an overwrite: the store keeps the object, so no delete call is needed)."""
+    if not ENABLED:
+        return
+    try:
+        _put(LEASE_PREFIX + name + ".json", json.dumps({"until": 0, "at": time.time()}).encode(), "application/json",
+             overwrite=True)
+    except Exception as e:
+        print(f"lease release failed: {type(e).__name__}: {e}")
 
 
 def backup_daily(db_path, day=None):

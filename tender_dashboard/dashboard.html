@@ -1099,12 +1099,8 @@ details.more > summary::-webkit-details-marker { display: none; }
                   <h3>Document Preview (322 Pages)</h3>
                   <a href="/NIC_2025_Final.pdf" target="_blank" class="btn sm ghost"><span data-icon="external" data-cls="sm"></span>Full screen</a>
                 </div>
-                <div class="nic-pdf-container">
-                  <object data="/NIC_2025_Final.pdf" type="application/pdf" width="100%" height="480px" class="nic-pdf-embed">
-                    <iframe src="/NIC_2025_Final.pdf" width="100%" height="480px" style="border:none;">
-                      <p style="padding:20px;text-align:center;">Your browser does not support inline PDF viewing. <a href="/NIC_2025_Final.pdf" target="_blank" class="btn primary sm" style="margin-top:10px;display:inline-block;">Open PDF Directly</a></p>
-                    </iframe>
-                  </object>
+                <div class="nic-pdf-container" id="nicPdfBox">
+                  <div style="padding:20px;text-align:center"><button class="btn sm" data-action="nic-preview">Show the preview here (5.1 MB)</button></div>
                 </div>
               </div>
             </div>
@@ -1397,6 +1393,8 @@ async function api(path, opts = {}, retried = false) {
   if (opts.json !== undefined) { headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(opts.json); }
   const r = await fetch(path, init);
   if (r.status === 401 && !retried) { purgeOfflineData(); await signIn(); return api(path, opts, true); }
+  if (r.status === 304) return null;  // unchanged since the version the caller has (If-None-Match)
+  if (opts.onHeaders) opts.onHeaders(r.headers);
   if (!r.ok) { let m = `HTTP ${r.status}`; try { m = (await r.json()).detail || m; } catch (e) {} throw new Error(m); }
   return r.json();
 }
@@ -1500,7 +1498,10 @@ function dueHTML(o) { const d = dueInfo(o); return `<span class="due ${d.cls}" t
 async function loadData() {
   try {
     const first = !S.data;
-    S.data = await api('/api/data');
+    // the server answers 304 when nothing changed since the copy shown (plan Phase 11 item 5: no 5.9 MB per poll)
+    const fresh = await api('/api/data', { headers: S.data && S.dataTag ? { 'If-None-Match': S.dataTag } : {},
+      onHeaders: h => { S.dataTag = h.get('ETag') || ''; } });
+    if (fresh) S.data = fresh;
     $('offlineBanner').hidden = true;
     render();
     if (first && /^#(opp=|inbox$)/.test(location.hash)) routeHash();
@@ -2281,6 +2282,9 @@ const ACTIONS = {
     if (item.link && !/^https?:\/\//i.test(item.link)) return toast('The link must start with http:// or https://');
     try { await api('/api/opp', { method: 'POST', json: item }); ['addTitle', 'addAuthority', 'addDeadline', 'addLink', 'addRef', 'addNotes'].forEach(id => { $(id).value = ''; });
       toast('Tender added'); await loadData(); } catch (e) { toast('Could not add: ' + e.message); } },
+  'nic-preview': () => {  // loaded on request only: the hidden tab used to download 5.1 MB on every visit (FE-6)
+    $('nicPdfBox').innerHTML = `<object data="/NIC_2025_Final.pdf" type="application/pdf" width="100%" height="480px" class="nic-pdf-embed">
+      <iframe src="/NIC_2025_Final.pdf" width="100%" height="480px" style="border:none;"><p style="padding:20px;text-align:center;">Your browser does not support inline PDF viewing. <a href="/NIC_2025_Final.pdf" target="_blank" class="btn primary sm" style="margin-top:10px;display:inline-block;">Open PDF Directly</a></p></iframe></object>`; },
   'show-score': async () => { const o = S.sheet; if (!o) return;
     try { const r = await api(`/api/opp/${encodeURIComponent(o.id)}/score`); const d = r.detail || {};
       $('scoreBox').innerHTML = `<div class="small" style="margin-top:8px">Score in use: <b>${esc(String(r.relevance))}</b> (${r.scorer === 'v2' ? 'reviewed rules' : "today's rules"}).</div>
