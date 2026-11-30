@@ -1,5 +1,5 @@
 /* Tender Radar PWA Service Worker */
-const CACHE_NAME = 'tender-radar-v8';  // v8: offline copy dropped on 401 (FE-4)
+const CACHE_NAME = 'tender-radar-v9';  // v9: the offline copy carries its time and also covers server errors (FE-3)
 const STATIC_ASSETS = [
   '/',
   '/manifest.json',
@@ -30,6 +30,9 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+// The offline copy of /api/data is kept under its URL alone: requests that carry If-None-Match share it.
+const dataKey = (req) => new Request(req.url, { method: 'GET' });
+
 // Fetch: Network-first with Cache fallback for API and HTML
 self.addEventListener('fetch', (event) => {
   const req = event.request;
@@ -42,17 +45,23 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname === '/api/data') {
     event.respondWith(
       fetch(req)
-        .then((response) => {
+        .then(async (response) => {
           if (response.status === 200) {
-            const clone = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
+            // stored with the time it was fetched, so the page can say how old an offline copy is (FE-3)
+            const body = await response.clone().blob();
+            const headers = new Headers(response.headers);
+            headers.set('X-Cached-At', String(Date.now() / 1000));
+            caches.open(CACHE_NAME).then((cache) => cache.put(dataKey(req), new Response(body, { status: 200, headers })));
           } else if (response.status === 401) {
             // signed out, or the session ended or was revoked: forget the offline copy (FE-4)
-            caches.open(CACHE_NAME).then((cache) => cache.delete(req));
+            caches.open(CACHE_NAME).then((cache) => cache.delete(dataKey(req)));
+          } else if (response.status >= 500) {
+            const cached = await caches.match(dataKey(req));  // the server failed: the last copy, marked as such
+            if (cached) return cached;
           }
           return response;
         })
-        .catch(() => caches.match(req))
+        .catch(() => caches.match(dataKey(req)))
     );
     return;
   }

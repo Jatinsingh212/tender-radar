@@ -560,10 +560,29 @@ def read_bytes(p):
         return f.read()
 
 
+CSP_BASE = ("default-src 'self'; script-src 'self' {hashes}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+            "font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self'; "
+            "frame-src 'self'; object-src 'self'; worker-src 'self'; manifest-src 'self'; base-uri 'self'; "
+            "form-action 'self'; frame-ancestors 'none'")
+
+
+def page_csp(page_bytes):
+    """The page's Content-Security-Policy (plan Phase 12 item 3): its inline scripts by hash, everything else from
+    this site, styles also inline (style attributes) and Google Fonts. cloudflare/build.mjs builds the same policy for
+    the Cloudflare copy. Sent as Report-Only first: a wrong policy would blank the single-file page."""
+    import base64
+    import re as _re
+    text = page_bytes.decode("utf-8")
+    hashes = " ".join("'sha256-" + base64.b64encode(hashlib.sha256(js.encode("utf-8")).digest()).decode() + "'"
+                      for js in _re.findall(r"<script(?![^>]*src=)[^>]*>(.*?)</script>", text, _re.S))
+    return CSP_BASE.format(hashes=hashes)
+
+
 @app.get("/", response_class=HTMLResponse)
 def index():
-    return Response(read_bytes(find_static("dashboard.html")), media_type="text/html; charset=utf-8",
-                    headers={"Cache-Control": "no-cache"})
+    page = read_bytes(find_static("dashboard.html"))
+    return Response(page, media_type="text/html; charset=utf-8",
+                    headers={"Cache-Control": "no-cache", "Content-Security-Policy-Report-Only": page_csp(page)})
 
 
 @app.get("/manifest.json")
@@ -1178,7 +1197,7 @@ COLS = [("status", "Status"), ("relevance", "Relevance"), ("title", "Title"), ("
 
 def export_rows(min_rel, status="", starred=False):
     with closing(T.db()) as con:
-        out = [o for o in rows(con) if o["relevance"] >= min_rel and o["status"] != "awarded"
+        out = [o for o in rows(con) if o["relevance"] >= min_rel and o["status"] != "awarded" and o["id"] != "nic:2025"
                and (not status or o["status"] == status) and (not starred or o["starred"])]
     for o in out:
         o["themes"], o["flags"] = ", ".join(o["themes"]), ", ".join(o["flags"])

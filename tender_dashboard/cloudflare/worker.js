@@ -8,6 +8,9 @@ const STATIC = new Set(['/', '/sw.js', '/manifest.json', '/nic_2025_banner.png',
 const isStatic = path => STATIC.has(path) || /^\/icons\/[\w.-]+\.png$/.test(path);
 const isForwarded = path => path.startsWith('/api/') || path === '/favicon.ico';
 const SECURITY_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin' };
+// The page's Content-Security-Policy, written in by build.mjs from the page's inline-script hashes (the same policy
+// as app.page_csp on Vercel). Report-Only first: a wrong policy would blank the single-file page (plan Phase 12).
+const PAGE_CSP = '';
 
 function withHeaders(res, extra) {
   const out = new Response(res.body, res);
@@ -22,7 +25,8 @@ async function serveStatic(request, env, url) {
   const path = url.pathname;
   const res = await env.ASSETS.fetch(request);   // "/" is dist/index.html (the dashboard)
   if (!res.ok) return res;
-  if (path === '/') return withHeaders(res, { 'Cache-Control': 'no-cache', ...SECURITY_HEADERS });
+  if (path === '/') return withHeaders(res, { 'Cache-Control': 'no-cache', ...SECURITY_HEADERS,
+    ...(PAGE_CSP ? { 'Content-Security-Policy-Report-Only': PAGE_CSP } : {}) });
   if (path === '/sw.js') return withHeaders(res, { 'Cache-Control': 'no-cache', 'Service-Worker-Allowed': '/', ...SECURITY_HEADERS });
   if (path === '/manifest.json') return withHeaders(res, { 'Content-Type': 'application/manifest+json', ...SECURITY_HEADERS });
   return withHeaders(res, { 'Cache-Control': 'public, max-age=604800', ...SECURITY_HEADERS });

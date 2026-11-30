@@ -890,7 +890,7 @@ details.more > summary::-webkit-details-marker { display: none; }
         <button class="btn sm primary" data-action="push-on">Turn on</button><button class="icon-btn sm" data-action="dismiss-push" aria-label="Dismiss"><span data-icon="x" data-cls="sm"></span></button>
       </div>
       <div class="banner banner-bad" id="errBanner" hidden></div>
-      <div class="banner banner-warn" id="offlineBanner" hidden><span data-icon="wifi-off"></span><div class="grow"><b>You're offline</b><span class="muted">Showing the last list saved on this device.</span></div></div>
+      <div class="banner banner-warn" id="offlineBanner" hidden><span data-icon="wifi-off"></span><div class="grow"><b id="offlineTitle">You're offline</b><span class="muted" id="offlineText">Showing the last list saved on this device.</span></div></div>
       <div class="progress" id="progWrap" hidden role="status" aria-live="polite">
         <div class="progress-row"><span id="progMsg">Starting…</span><span class="mono" id="progPct">0%</span></div>
         <div class="progress-track"><div class="progress-fill" id="progFill"></div></div>
@@ -905,7 +905,7 @@ details.more > summary::-webkit-details-marker { display: none; }
               <input type="search" id="searchM" placeholder="Search title, authority, reference…" autocomplete="off" aria-label="Search"></div>
             <div class="toolbar">
               <div class="search"><span data-icon="search" data-cls="sm"></span>
-                <input type="search" id="searchQ" placeholder="Search title, authority, reference, scope…" autocomplete="off" aria-label="Search">
+                <input type="search" id="searchQ" placeholder='Search words, "a phrase", source:gem, ref:2026…' autocomplete="off" aria-label="Search">
                 <kbd>/</kbd></div>
               <div class="msel" id="sourceMenu">
                 <button type="button" class="select msel-btn" id="sourceBtn" data-action="src-menu" aria-haspopup="true" aria-expanded="false">All sources</button>
@@ -1202,6 +1202,10 @@ details.more > summary::-webkit-details-marker { display: none; }
                 <span style="min-width:0;"><b style="display:block;font-size:13.5px;">Relevant only</b><span class="small muted" style="font-weight:500;display:block;">Hide tenders scoring below 25: goods, works and other unrelated bids</span></span>
                 <input type="checkbox" id="relevantOnly" checked><span class="track" style="flex-shrink:0;"></span>
               </label>
+              <label class="switch" style="height:auto;padding:12px 14px;width:100%;justify-content:space-between;gap:16px;white-space:normal;">
+                <span style="min-width:0;"><b style="display:block;font-size:13.5px;">Also for the top strips, inbox and bell</b><span class="small muted" style="font-weight:500;display:block;">Apply "Relevant only" there too (off: they show every open tender)</span></span>
+                <input type="checkbox" id="relEverywhere"><span class="track" style="flex-shrink:0;"></span>
+              </label>
             </div>
             <div class="panel" data-auth-only hidden>
               <div class="panel-head"><h3>Account</h3><button class="btn sm" data-action="sign-out"><span data-icon="logout" data-cls="sm"></span>Sign out</button></div>
@@ -1449,6 +1453,9 @@ const notExpired = o => !o.deadline || o.deadline >= todayStr();
 const isNew = o => !o.reviewed_at || o.first_seen > o.reviewed_at;
 const isUpdated = o => !isNew(o) && (o.changes || []).length > 0 && o.last_changed > o.reviewed_at;
 const relOK = o => !$('relevantOnly').checked || o.relevance >= REL_MIN || o.starred || o.manual;
+const NIC_ID = 'nic:2025';  // the NIC 2025 showcase: shown, never counted or exported (FE-16)
+const counted = o => o.id !== NIC_ID;
+const relEverywhere = o => !($('relEverywhere') && $('relEverywhere').checked) || relOK(o);  // FE-7, opt-in
 function ago(ts) { if (!ts) return 'never'; const s = Date.now() / 1000 - ts;
   if (s < 90) return 'just now'; if (s < 3600) return `${Math.round(s / 60)} min ago`; if (s < 86400) return `${Math.round(s / 3600)} h ago`; return `${Math.round(s / 86400)} d ago`; }
 const when = ts => ts ? new Date(ts * 1000).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
@@ -1495,14 +1502,22 @@ function metaHTML(o) {
 function dueHTML(o) { const d = dueInfo(o); return `<span class="due ${d.cls}" title="${esc(d.note ? 'Deadline not captured: ' + d.note : '')}">${d.date ? `${icon('calendar', 'xs')}<b>${esc(d.date)}</b>` : ''}<span class="left">${esc(d.left)}</span></span>`; }
 
 /* ── data & render ─────────────────────────────────────── */
+function showOffline(cachedAt) {  // the service worker answered from its saved copy (offline, or the server failed)
+  $('offlineBanner').hidden = !cachedAt;
+  if (cachedAt) {
+    $('offlineTitle').textContent = navigator.onLine ? 'The server is not answering' : "You're offline";
+    $('offlineText').textContent = `Offline copy from ${new Date(cachedAt * 1000).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}: changes may be missing.`;
+  }
+}
 async function loadData() {
   try {
     const first = !S.data;
     // the server answers 304 when nothing changed since the copy shown (plan Phase 11 item 5: no 5.9 MB per poll)
+    let cachedAt = 0;
     const fresh = await api('/api/data', { headers: S.data && S.dataTag ? { 'If-None-Match': S.dataTag } : {},
-      onHeaders: h => { S.dataTag = h.get('ETag') || ''; } });
+      onHeaders: h => { S.dataTag = h.get('ETag') || ''; cachedAt = parseFloat(h.get('X-Cached-At') || '0') || 0; } });
     if (fresh) S.data = fresh;
-    $('offlineBanner').hidden = true;
+    showOffline(cachedAt);
     render();
     if (first && /^#(opp=|inbox$)/.test(location.hash)) routeHash();
     maybeShowPushBanner();
@@ -1597,7 +1612,7 @@ async function openDoc(a, retried = false) {
 
 function render() {
   const d = S.data, opps = d.opps || [], lr = d.last_refresh;
-  const open = opps.filter(o => isOpen(o) && relOK(o));
+  const open = opps.filter(o => isOpen(o) && relOK(o) && counted(o));
   const errs = (lr && lr.errors) || [];
   const sync = lr ? `Updated ${ago(lr.at)}` : 'Not refreshed yet';
   $('syncText').textContent = sync + (d.next_run ? ` · next ${new Date(d.next_run * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : '');
@@ -1632,6 +1647,29 @@ function fillSelect(id, label, values, cur) {
   sel.value = cur;
 }
 function searchText() { return ($('searchQ').value || $('searchM').value || '').toLowerCase().trim(); }
+// Search (FE-18): every term must match. A plain word matches the start of a word ("consult" finds consultancy),
+// "a quoted phrase" matches as written, source:gem and ref:2026 match those fields only. Themes, kind, eligibility,
+// notice type and notes are searched too.
+const _queries = new Map();
+function parseQuery(q) {
+  if (_queries.has(q)) return _queries.get(q);
+  const terms = []; const re = /(source|ref):("[^"]*"|\S+)|"([^"]*)"|(\S+)/g; let m;
+  const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  while ((m = re.exec(q))) {
+    if (m[1]) terms.push({ field: m[1], text: m[2].replace(/"/g, '') });
+    else if (m[3] !== undefined) { if (m[3].trim()) terms.push({ phrase: m[3].trim() }); }
+    else terms.push({ word: new RegExp('(^|[^a-z0-9])' + esc(m[4])) });
+  }
+  _queries.set(q, terms); if (_queries.size > 50) _queries.delete(_queries.keys().next().value);
+  return terms;
+}
+function matchQuery(o, q) {
+  const hay = [o.title, o.authority, o.reference, o.scope, o.location, o.source, o.notes, o.kind, o.eligibility,
+    (o.themes || []).join(' '), o.notice_type ? (NOTICE_LABEL[o.notice_type] || '') : ''].join(' ').toLowerCase();
+  return parseQuery(q).every(t => t.field === 'source' ? String(o.source || '').toLowerCase().includes(t.text)
+    : t.field === 'ref' ? String(o.reference || '').toLowerCase().includes(t.text)
+    : t.phrase !== undefined ? hay.includes(t.phrase) : t.word.test(hay));
+}
 const hasRfp = o => !!parseDocs(o).rfp;
 function baseFilter(o) {
   if (!relOK(o)) return false;
@@ -1652,7 +1690,7 @@ function baseFilter(o) {
     case 'stale': if (o.status !== 'stale') return false; break;
   }
   const q = searchText();
-  if (q) { const hay = [o.title, o.authority, o.reference, o.scope, o.location, o.source, o.notes].join(' ').toLowerCase(); if (!q.split(/\s+/).every(w => hay.includes(w))) return false; }
+  if (q && !matchQuery(o, q)) return false;
   return true;
 }
 function renderChips() {
@@ -1707,7 +1745,7 @@ function renderStats() {
   const el = $('statStrip');
   if (!el || !S.data) return;
   const opps = S.data.opps || [];
-  const open = opps.filter(isOpen);                       // every live bid, not only the relevance-filtered view
+  const open = opps.filter(o => isOpen(o) && counted(o) && relEverywhere(o));  // every live bid unless "also for the strips" is on
   const soon = open.filter(o => { const d = daysLeft(o); return d !== null && d >= 0 && d <= 7; }).length;
   const fresh = open.filter(o => isRecent(o)).length;
   const rfp = open.filter(o => hasRfp(o)).length;
@@ -1728,7 +1766,7 @@ function stripCard(o) {
 function renderBidStrips() {
   const el = $('bidStrips');
   if (!el || !S.data) return;
-  const open = (S.data.opps || []).filter(isOpen);          // never hide the strips behind "Relevant only"
+  const open = (S.data.opps || []).filter(o => isOpen(o) && counted(o) && relEverywhere(o));  // "Relevant only" here only when asked
   const latest = open.filter(notExpired).sort(byLatest).slice(0, 8);
   const week = open.filter(o => isRecent(o)).length;
   let soonPool = open.filter(o => { const d = daysLeft(o); return d !== null && d >= 0 && d <= 7; });
@@ -1784,7 +1822,7 @@ function renderSourceMenu() {
   if (!S.data) return;
   const opps = S.data.opps || [], n = S.sources.size;
   const names = [...new Set([...SOURCE_OPTIONS, ...opps.map(o => o.source).filter(x => x && !HIDDEN_SOURCES.has(x))])];
-  const cnt = name => opps.filter(o => isOpen(o) && relOK(o) && inSource(o, name)).length;
+  const cnt = name => opps.filter(o => isOpen(o) && relOK(o) && counted(o) && inSource(o, name)).length;
   $('sourceBtn').textContent = n === 0 ? 'All sources' : n === 1 ? [...S.sources][0] : `${n} sources`;
   $('sourceBtn').setAttribute('aria-expanded', String(S.srcOpen));
   const pop = $('sourcePop');
@@ -1806,7 +1844,7 @@ function checkedHTML(ts) {
 }
 function renderStates() {
   const q = $('stateSearch').value.toLowerCase().trim(), counts = {};
-  (S.data.opps || []).forEach(o => { if (isOpen(o) && o.location && relOK(o)) counts[o.location] = (counts[o.location] || 0) + 1; });
+  (S.data.opps || []).forEach(o => { if (isOpen(o) && o.location && relOK(o) && counted(o)) counts[o.location] = (counts[o.location] || 0) + 1; });
   const tiles = (S.data.portals || []).filter(p => p.region && (!q || p.region.toLowerCase().includes(q))).sort((a, b) => (counts[b.region] || 0) - (counts[a.region] || 0) || a.region.localeCompare(b.region));
   $('statesGrid').innerHTML = tiles.map(p => `<div class="tile" role="button" tabindex="0" data-action="state" data-region="${esc(p.region)}">
       <div class="tile-name">${esc(p.region)}</div>
@@ -1921,7 +1959,7 @@ function notifRow(o, kind) {
 }
 function notifHTML() {
   const opps = (S.data && S.data.opps) || [];
-  const open = opps.filter(isOpen);
+  const open = opps.filter(o => isOpen(o) && counted(o) && relEverywhere(o));
   const week = open.filter(o => isRecent(o));
   const soon = open.filter(o => { const n = daysUntil(o.deadline); return n !== null && n >= 0 && n <= 7; });
   const latest = open.filter(notExpired).sort(byLatest).slice(0, 12);
@@ -1942,7 +1980,7 @@ function updateNotifBadge() {
   const el = $('notifBadge'); if (!el) return;
   const seen = parseFloat(store.get('notif_seen', '0')) || 0;
   const since = Math.max(seen, Date.now() / 1000 - 7 * 86400);
-  const n = ((S.data && S.data.opps) || []).filter(o => isOpen(o) && (o.first_seen || 0) > since).length;
+  const n = ((S.data && S.data.opps) || []).filter(o => isOpen(o) && counted(o) && relEverywhere(o) && (o.first_seen || 0) > since).length;
   el.hidden = !n; el.textContent = n > 99 ? '99+' : n;
 }
 function openNotif() {
@@ -2357,6 +2395,7 @@ $('portalSearch').addEventListener('input', () => S.data && renderPortals());
 $('stateFilter').addEventListener('change', e => { S.state = e.target.value; S.limit = PAGE; render(); });
 $('sortBy').addEventListener('change', e => { store.set('sort', e.target.value); renderFeed(); });
 $('relevantOnly').addEventListener('change', e => { store.set('rel_only', e.target.checked ? '1' : '0'); S.limit = PAGE; render(); });
+$('relEverywhere').addEventListener('change', e => { store.set('rel_everywhere', e.target.checked ? '1' : '0'); render(); });
 $('cronPreset').addEventListener('change', e => $('cronCustom').hidden = e.target.value !== 'custom');
 // a tap on a phone alert opens #opp=<id> (that tender) or #inbox (the alerts inbox) (FE-17)
 function routeHash() {
@@ -2377,6 +2416,7 @@ window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); S.pwa 
   paintIcons();
   setTheme(document.documentElement.dataset.theme || 'dark');
   $('relevantOnly').checked = store.get('rel_only', '1') === '1';
+  $('relEverywhere').checked = store.get('rel_everywhere', '0') === '1';
   $('sortBy').value = store.get('sort', 'rel');
   routeHash();
   loadData();

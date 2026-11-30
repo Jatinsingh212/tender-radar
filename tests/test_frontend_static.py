@@ -32,4 +32,4 @@ def test_document_buttons_are_fetched_and_failures_explained():
 def test_offline_copy_is_dropped_on_401_and_alerts_stop_on_sign_out():
     assert "purgeOfflineData(); await signIn()" in PAGE
     assert re.search(r"async function signOut\(\) \{[\s\S]{0,400}/api/push/unsubscribe", PAGE)
-    assert re.search(r"status === 401\)[\s\S]{0,200}cache\.delete\(req\)", SW)
+    assert re.search(r"status === 401\)[\s\S]{0,200}cache\.delete\((?:dataKey\()?req\)", SW)  # Phase 12: keyed by URL
