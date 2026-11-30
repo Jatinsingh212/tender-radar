@@ -57,7 +57,7 @@ How to read the table:
 | TD-9 | P2 | The Vercel bundle ships a local-only secret and debug artefacts | security | S | inspector |  | fixed (8bac8a8, 07aba0f, live 2026-11-29): .vercelignore excludes local secrets, token files, the Cloudflare cache and debug captures |
 | DOC-12 | P3 | Relative docs values can serve any file inside the app folder | security | S | inspector |  | fixed with SEC-5 |
 | DOC-14 | P3 | XLSX export hyperlinks the RFP URL column instead of the official link | ux | S | inspector |  | fixed (8bac8a8, live 2026-11-29): hyperlinks on the official link and the document columns; export tests |
-| FE-14 | P3 | Scraped links are not scheme-checked; no CSP on the page | security | S | inspector | safeUrl in Phase 1, CSP in Phase 12 | in progress: safeUrl() for every scraped link (3a81615, live 2026-11-29); the page CSP is Phase 12 |
+| FE-14 | P3 | Scraped links are not scheme-checked; no CSP on the page | security | S | inspector | safeUrl in Phase 1, CSP in Phase 12 | in progress (958317f, live 2026-11-30): safeUrl() for scraped links (Phase 1) and a Content-Security-Policy-Report-Only on both sites (inline scripts by hash, the same policy on Vercel and Cloudflare); switch to enforcement after the reports stay clean |
 | SEC-10 | P3 | Login rate limit is per-instance memory keyed on X-Forwarded-For | security | S | inspector |  | in progress: keyed on the first X-Forwarded-For hop, failed attempts delayed one at a time (07aba0f, live 2026-11-29); visitors of the Cloudflare copy share one key until the worker signs a client address (SEC-17) |
 | SEC-11 | P3 | Local app: /api/cron needs no auth, no Host check, sign-in off by default | security | S | inspector |  | fixed (8bac8a8): TrustedHostMiddleware, cross-site /api/cron refused, non-loopback bind refused without sign-in (PC only) |
 | SEC-12 | P3 | Solver API: optional key that no client sends, unguarded endpoints, memory DoS | security | S | audit-confirmed |  | fixed (1ef49da, live 2026-11-29): clients send X-API-Key (CAPTCHA_API_KEY or config.local.toml); /feedback is off without API_KEY; /recent guarded; images over 4 MP and decompression bombs refused; Dockerfile run line binds 127.0.0.1. Turning API_KEY on is the operator's step; tests/test_solver_server.py |
@@ -256,10 +256,10 @@ How to read the table:
 
 | ID | Severity | Title | Category | Effort | Check | Note | Status |
 |---|---|---|---|---|---|---|---|
-| FE-3 | P2 | Offline copy has no indicator, no 5xx fallback and a stale 'today' | ux | S | inspector |  | open |
-| FE-7 | P2 | Top-of-page strips, inbox and stats ignore relevance | relevance | S | inspector |  | open |
-| FE-16 | P3 | NIC row special-cased by id prefix and counted as a tender | data_integrity | S | inspector |  | open |
-| FE-18 | P3 | Search is a substring AND over 7 fields | ux | S | audit-confirmed |  | open |
+| FE-3 | P2 | Offline copy has no indicator, no 5xx fallback and a stale 'today' | ux | S | inspector |  | fixed (958317f, live 2026-11-30): the saved copy carries its time and also answers on server errors; the page says "Offline copy from <time>"; the date for effective status comes from the copy's 'today' only while offline |
+| FE-7 | P2 | Top-of-page strips, inbox and stats ignore relevance | relevance | S | inspector |  | fixed (958317f, live 2026-11-30): Settings "Also for the top strips, inbox and bell" applies "Relevant only" there too; off by default, so the view does not change unasked |
+| FE-16 | P3 | NIC row special-cased by id prefix and counted as a tender | data_integrity | S | inspector |  | fixed (958317f, live 2026-11-30): the NIC showcase is matched by its exact id, shown, and kept out of every count and of the exports |
+| FE-18 | P3 | Search is a substring AND over 7 fields | ux | S | audit-confirmed |  | fixed (958317f, live 2026-11-30): word-start matching, "quoted phrases", source: and ref: filters, and themes, kind, eligibility and notice type searched too; tested under node |
 
 ## Audit claims checked, per area
 

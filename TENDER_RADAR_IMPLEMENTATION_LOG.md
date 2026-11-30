@@ -5,6 +5,65 @@ it back.
 
 ---
 
+## 2026-11-30: Phase 12, dashboard (deployed to Vercel and Cloudflare)
+
+**Owner's instruction.** Continue through all phases without stopping. The mobile PWA is preserved, and nothing
+changes on the page unless someone asks for it.
+
+**Changed** (commit `958317f` on `main`):
+1. **Offline copy (FE-3).**
+   - Service worker v9: the saved `/api/data` copy carries `X-Cached-At`.
+   - It also answers when the server fails (5xx), not only when the network does.
+   - The page says "Offline copy from <time>: changes may be missing".
+   - The copy is keyed by URL, so polls carrying `If-None-Match` share it.
+2. **Relevance for the top of the page (FE-7).** The Settings switch "Also for the top strips, inbox and bell" applies
+   "Relevant only" there too. It is off by default.
+3. **NIC showcase (FE-16).** It is matched by its exact id, still shown, and kept out of every count (stat cards,
+   strips, inbox, bell, sources, states) and out of the exports.
+4. **Search (FE-18).**
+   - Words match word starts.
+   - "Quoted phrases" match as written.
+   - `source:` and `ref:` match those fields only.
+   - Themes, kind, eligibility and notice type are searched too.
+5. **CSP (FE-14), report-only for now.**
+   - `Content-Security-Policy-Report-Only` is sent on both sites, with the same policy.
+   - Inline scripts are allowed by sha256 hash: `app.page_csp` builds it on Vercel, and `cloudflare/build.mjs` writes
+     it into the worker.
+   - Everything else comes from the site, plus Google Fonts.
+
+**Evidence.**
+- Tests: 452 passed, 6 of them new.
+  - The search is run under node on 13 cases.
+  - The Cloudflare build is run in a temporary folder, and its CSP equals Vercel's.
+  - The stat cards were found still counting the NIC row and were fixed.
+- Safe preview:
+  - no CSP report-only violations in the console;
+  - the search and the switch work;
+  - the offline banner shows at 375 px with no horizontal scroll.
+- Asset check: none changed.
+
+**Deployed.**
+- Vercel `tender-radar-14wnagks5` (first try), then Cloudflare `ce043ffa`.
+- Smoke test on both sites:
+  - health 200;
+  - the CSP header is present, and its hashes match the page actually served on both sites;
+  - `sw.js` v9;
+  - `/api/data` 401 without sign-in;
+  - NIC PDF 200;
+  - `//example.com/` returns 404 on Cloudflare and Vercel's own 308 to `/example.com/` on the same host;
+  - no runtime errors.
+
+**Next.**
+- Turn the CSP from report-only into enforcement once the manager's devices show no reports.
+- Check on the manager's phone, with approval.
+- Rendering only the visible tab is still open.
+
+**Rollback.**
+- `git revert 958317f`, or promote Vercel `tender-radar-a3md8pc6h` and the previous Cloudflare deployment.
+- The cache bump to v9 clears the offline copy once on each device.
+
+---
+
 ## 2026-11-30: Phase 11, scheduling and performance (deployed to Vercel and Cloudflare)
 
 **Owner's instruction.** Continue through all phases without stopping. Who is alerted and what is scored do not

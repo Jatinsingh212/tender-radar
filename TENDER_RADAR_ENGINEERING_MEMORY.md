@@ -252,6 +252,12 @@ Line numbers refer to the code as of 2026-11-28 17:57.
   go into the version, or polls will keep stale data.
 - **Portal requests in `fetch_static.py` go through `net.Polite`** (pacing, PC-only retries for GETs, circuit
   breaker). The tests switch its sleep off in `conftest.py`.
+- **The page's CSP is built from the hashes of its inline scripts** (`app.page_csp`, and `cloudflare/build.mjs` for
+  the worker).
+  - Editing a script changes its hash, and both builds follow automatically.
+  - An external script or a new host needs the policy changed in both places.
+  - `tests/test_phase12.py` checks that the two are equal.
+- **Bump `CACHE_NAME` in `sw.js` whenever the offline copy's format changes** (now v9, with `X-Cached-At`).
 
 ## 5. Credentials (names and consumers only)
 

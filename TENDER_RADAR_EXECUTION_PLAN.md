@@ -59,7 +59,17 @@ Switching the policy, and turning those switches on, need the manager's sign-off
   - payload slimming (D26);
   - the cloud "Refresh now" without waiting (not possible on Vercel without background work).
 
-Next: Phase 12 (dashboard).
+**Phase 12 deployed (2026-11-30):** Vercel `tender-radar-14wnagks5` and Cloudflare `ce043ffa`, from `958317f`.
+- Done: items 1, 2 (opt-in), 4 and 5, and item 3 as report-only. Enforcing the CSP follows clean reports.
+
+**All twelve phases are deployed.** What remains waits for the owner or the manager:
+
+| Waiting on | What |
+|---|---|
+| Manager's sign-offs | Alert policy P5 (D9), `deliver_all`, `reminders_first`, the `[notify.events]` switches, the v2 scorer |
+| Decisions | D12 (labels), D13 (user state), D16 (document bytes), D22 (fixtures), D23 (conditional writes), D25 (backups), D26 (payload) |
+| Portal contact | D5 and D8 |
+| The PC app | A restart, so that it runs this code |
 (deadlines).
 Baseline taken 2026-11-28 (read-only) · plan v2 written 2026-11-29, after an independent three-lens review covering
 factual accuracy, safety and completeness · owner: Claude (principal engineer) · approvals: you and the manager.
