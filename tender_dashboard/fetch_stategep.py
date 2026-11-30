@@ -52,6 +52,10 @@ UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126 Sa
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_SOLVER_URL = "http://127.0.0.1:8000"
 DEFAULT_ATTEMPTS = 8
+# misses in a row (no usable CAPTCHA image, or a connection failure or timeout) after which a portal is left for this
+# run: on 2026-11-30 four portals showed no CAPTCHA on any of 8 tries and the pass took 14 minutes ([stategep] stop_after)
+DEFAULT_STOP_AFTER = 3
+_UNREACHABLE = {"NETWORK_FAILURE", "TIMEOUT"}
 DEFAULT_BUDGET_SECS = 900.0      # PC pass: about 15 minutes (plan Phase 3 item 7)
 SERVERLESS_BUDGET_SECS = 45.0    # cloud pass: a share of the cron's 300 s
 DEFAULT_MAX_DOCS = 25
@@ -349,9 +353,23 @@ def _finish(items):
 
 
 # ---------------------------------------------------------------- one portal
+def _gave_up(visit, misses, stop_after, portal_name, progress):
+    """True once `misses` attempts in a row found no CAPTCHA or no connection: the rest of the attempts would meet
+    the same page, so the portal is left until the next run (the record still says why)."""
+    if misses < stop_after:
+        return False
+    progress(f"{portal_name}: stopped after {misses} tries in a row without a CAPTCHA or a connection", 0)
+    return True
+
+
+def _network_miss(visit):
+    """Whether the last noted failure was a connection failure or a timeout."""
+    return bool(visit.fails) and visit.fails[-1][0] in _UNREACHABLE and visit.fails[-1][1] != "budget"
+
+
 def fetch_portal(portal, progress=lambda m, f: None, solver_url=DEFAULT_SOLVER_URL, attempts=DEFAULT_ATTEMPTS,
                  visit=None, deadline=None, max_docs=DEFAULT_MAX_DOCS, api_key="", answer_len=ANSWER_LENGTH,
-                 min_confidence=0.0):
+                 min_confidence=0.0, stop_after=DEFAULT_STOP_AFTER):
     """One captcha'd search pass over one NIC GeP portal in a headless browser -> opportunity dicts. visit (a
     _Visit) collects why attempts failed; deadline (a time.time() value) stops further attempts and detail pages.
     An answer that cannot be right (captcha_image.answer_problem) is not submitted: the page is reloaded for a new
@@ -367,16 +385,23 @@ def fetch_portal(portal, progress=lambda m, f: None, solver_url=DEFAULT_SOLVER_U
         page = browser.new_page(user_agent=UA, ignore_https_errors=tls.ignore_https_errors(active))
         page.goto(active, timeout=60000)
         page.wait_for_timeout(1500)
+        misses = 0  # tries in a row without a usable CAPTCHA image or without a connection
         for attempt in range(attempts):
             if _expired(deadline):
                 visit.fail("TIMEOUT", "budget", "the GeP time budget ran out during this portal")
                 break
+            if _gave_up(visit, misses, stop_after, portal["name"], progress):
+                break
             try:
                 png = _get_captcha_png(page, portal["name"], progress, visit=visit)
                 if not png:
+                    misses += 1
+                    if misses >= stop_after:
+                        continue  # no reload: the loop stops at the top
                     page.goto(active, timeout=60000)
                     page.wait_for_timeout(1200)
                     continue
+                misses = 0
                 try:
                     text, conf = solver.solve(png)
                 except Exception as e:
@@ -432,6 +457,7 @@ def fetch_portal(portal, progress=lambda m, f: None, solver_url=DEFAULT_SOLVER_U
                 break
             except Exception as e:
                 visit.error(e)
+                misses = misses + 1 if _network_miss(visit) else 0
                 progress(f"{portal['name']}: {type(e).__name__}", attempt / attempts)
                 time.sleep(2)
         browser.close()
@@ -462,7 +488,7 @@ def _parse_tapestry_form(html):
 
 
 def fetch_portal_serverless(portal, progress=lambda m, f: None, attempts=4, max_docs=5, visit=None, deadline=None,
-                            answer_len=ANSWER_LENGTH, min_confidence=0.0):
+                            answer_len=ANSWER_LENGTH, min_confidence=0.0, stop_after=DEFAULT_STOP_AFTER):
     """One NIC GeP portal without a browser: plain-HTTP Tapestry form flow.
 
     Proven 2026-10: with a Chrome TLS fingerprint the session is accepted
@@ -489,12 +515,16 @@ def fetch_portal_serverless(portal, progress=lambda m, f: None, attempts=4, max_
     s = cr.Session(impersonate="chrome124", verify=True)
     s.headers["User-Agent"] = UA
     items = []
+    misses = 0  # connection failures or timeouts in a row (a blank CAPTCHA already ends the visit here)
     for attempt in range(attempts):
         if _expired(deadline):
             visit.fail("TIMEOUT", "budget", "the GeP time budget ran out during this portal")
             break
+        if _gave_up(visit, misses, stop_after, portal["name"], progress):
+            break
         try:
             html = s.get(active, timeout=35).text
+            misses = 0
             png = _parse_captcha_png(html)
             ok, info = captcha_image.check_captcha(png)
             if not ok:
@@ -539,6 +569,7 @@ def fetch_portal_serverless(portal, progress=lambda m, f: None, attempts=4, max_
             break
         except Exception as e:
             visit.error(e)
+            misses = misses + 1 if _network_miss(visit) else 0
             progress(f"{portal['name']}: {type(e).__name__}", attempt / attempts)
             time.sleep(2)
     return _finish(items)
@@ -590,6 +621,7 @@ def fetch_stategep_serverless_all(progress=lambda m, f: None, cfg=None, per_run=
     portals = rotation.rotate_slice(pool, int(per_run or sg.get("serverless_per_run", 2)), cursor)
     return _pass(portals, len(pool), fetch_portal_serverless, progress,
                  float(sg.get("serverless_budget", SERVERLESS_BUDGET_SECS)), cursor, " (serverless)",
+                 stop_after=int(sg.get("stop_after", DEFAULT_STOP_AFTER)),
                  answer_len=int(sg.get("captcha_length", ANSWER_LENGTH)),
                  min_confidence=float(sg.get("min_confidence", 0.0)))
 
@@ -624,6 +656,7 @@ def fetch_stategep_all(progress=lambda m, f: None, cfg=None, cursor=None):
     return _pass(portals, len(pool), fetch_portal, progress, float(sg.get("budget_secs", DEFAULT_BUDGET_SECS)), cursor,
                  solver_url=sg.get("solver_url") or DEFAULT_SOLVER_URL,
                  attempts=int(sg.get("captcha_attempts", DEFAULT_ATTEMPTS)),
+                 stop_after=int(sg.get("stop_after", DEFAULT_STOP_AFTER)),
                  max_docs=int(sg.get("max_docs", DEFAULT_MAX_DOCS)),
                  api_key=_api_key(cfg),
                  answer_len=int(sg.get("captcha_length", ANSWER_LENGTH)),

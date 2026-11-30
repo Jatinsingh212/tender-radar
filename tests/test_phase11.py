@@ -194,3 +194,113 @@ def test_cppp_keeps_going_when_the_portal_answers_in_between(monkeypatch):
     with pytest.raises(O.OutcomeError):
         T.fetch_cppp(lambda m, f: None, {"cppp": {"keywords": ["a", "b", "c"], "max_retries": 8}})
     assert len(s.calls) == 9  # every keyword tried: a page loaded between the failures
+
+
+# ------------------------------------------------------------------ GeP portals with no CAPTCHA or no connection
+def _fake_browser(monkeypatch):
+    import sys as _sys
+
+    class Page:
+        def goto(self, *a, **k):
+            pass
+
+        def wait_for_timeout(self, *a):
+            pass
+
+    class Browser:
+        def new_page(self, **k):
+            return Page()
+
+        def close(self):
+            pass
+
+    class PW:
+        def __enter__(self):
+            return types.SimpleNamespace(chromium=types.SimpleNamespace(launch=lambda **k: Browser()))
+
+        def __exit__(self, *a):
+            return False
+    pw = types.ModuleType("playwright.sync_api")
+    pw.sync_playwright = PW
+    monkeypatch.setitem(_sys.modules, "playwright", types.ModuleType("playwright"))
+    monkeypatch.setitem(_sys.modules, "playwright.sync_api", pw)
+
+
+GEP = {"name": "MP GeP", "base": "https://mptenders.example.test"}
+
+
+def test_gep_portal_without_a_captcha_stops_after_three_tries(monkeypatch):
+    import fetch_stategep as G
+    _fake_browser(monkeypatch)
+    monkeypatch.setattr(G, "_solver_modes", lambda url: [])
+    monkeypatch.setattr(G.time, "sleep", lambda s: None)
+    calls = []
+
+    def blank(page, name="", progress=None, timeout_ms=0, visit=None):
+        calls.append(1)
+        visit.fail("CAPTCHA_UNAVAILABLE", "captcha_blank", "no usable CAPTCHA image (no CAPTCHA image on the page)")
+        return b""
+    monkeypatch.setattr(G, "_get_captcha_png", blank)
+    visit = G._Visit()
+    assert G.fetch_portal(GEP, visit=visit, attempts=8) == []
+    rec = visit.record([], 1)
+    assert len(calls) == 3 and rec["reason"] == "captcha_blank" and rec["error"].startswith("3 attempts failed")
+
+
+def test_gep_portal_timeouts_stop_and_a_captcha_resets_the_count(monkeypatch):
+    import fetch_stategep as G
+    _fake_browser(monkeypatch)
+    monkeypatch.setattr(G, "_solver_modes", lambda url: [])
+    monkeypatch.setattr(G.time, "sleep", lambda s: None)
+
+    class TimeoutError(Exception):  # what Playwright raises: classified by name as TIMEOUT
+        pass
+    seq = iter(["blank", "blank", "png", "timeout", "timeout", "timeout", "png", "png"])
+    calls = []
+
+    def captcha(page, name="", progress=None, timeout_ms=0, visit=None):
+        step = next(seq)
+        calls.append(step)
+        if step == "timeout":
+            raise TimeoutError("Page.goto: Timeout 60000ms exceeded")
+        if step == "blank":
+            visit.fail("CAPTCHA_UNAVAILABLE", "captcha_blank", "no usable CAPTCHA image")
+            return b""
+        return b"png"
+
+    class Solver:
+        def __init__(self, *a, **k):
+            self.mode = "fake"
+
+        def solve(self, png):
+            raise RuntimeError("solver down")  # a CAPTCHA was there: the count starts again
+    monkeypatch.setattr(G, "_get_captcha_png", captcha)
+    monkeypatch.setattr(G, "_GepSolver", Solver)
+    visit = G._Visit()
+    G.fetch_portal(GEP, visit=visit, attempts=8)
+    assert calls == ["blank", "blank", "png", "timeout", "timeout", "timeout"]  # stopped at three timeouts in a row
+
+
+def test_gep_serverless_stops_on_connection_failures(monkeypatch):
+    import sys as _sys
+    import fetch_stategep as G
+    gets = []
+
+    class Session:
+        def __init__(self, **k):
+            self.headers = {}
+
+        def get(self, url, **k):
+            gets.append(url)
+            raise requests.ConnectionError("Connection reset by peer")
+    cr = types.ModuleType("curl_cffi.requests")
+    cr.Session = Session
+    pkg = types.ModuleType("curl_cffi")
+    pkg.requests = cr
+    monkeypatch.setitem(_sys.modules, "curl_cffi", pkg)
+    monkeypatch.setitem(_sys.modules, "curl_cffi.requests", cr)
+    monkeypatch.setattr(G, "_inline_gep_solver", lambda: None)
+    monkeypatch.setattr(G.time, "sleep", lambda s: None)
+    visit = G._Visit()
+    assert G.fetch_portal_serverless(GEP, visit=visit, attempts=8) == []
+    assert len(gets) == 3 and visit.record([], 1)["outcome"] == "NETWORK_FAILURE"
