@@ -2085,7 +2085,8 @@ class RecordingSession(requests.Session):
 
     def note_error(self, exc):
         """Record a failure for the portal being fetched, including one this session did not see (a browser page)."""
-        self.events.setdefault(self.portal, []).append(("error", type(exc).__name__, tls.is_tls_error(exc), str(exc)[:160]))
+        self.events.setdefault(self.portal, []).append(("error", type(exc).__name__, tls.is_tls_error(exc),
+                                                        outcomes.short_error(exc)))
 
     def note_records(self, n, what="records"):
         """Record that the page being parsed shows n records (rows, notices, JSON entries) (plan Phase 2 item 1)."""

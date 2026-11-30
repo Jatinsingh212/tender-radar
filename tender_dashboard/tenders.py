@@ -2772,7 +2772,8 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
             continue
         if budget_end is not None:
             left = budget_end - time.time()
-            if left <= 0 or (name in LATE_STEPS and left < LATE_RESERVE):
+            took = float((health.get(name) or {}).get("secs") or 0)  # how long it took last time
+            if left <= 0 or (name in LATE_STEPS and left < LATE_RESERVE) or took > left + 15:
                 # by design, like a disabled step: no outcome and no source_health write; the next run tries again
                 rec.update(reason="budget", ran=False,
                            error=f"Not run: this run's time budget ({budget:.0f} s) was used up; the next run tries again")

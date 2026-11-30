@@ -377,3 +377,48 @@ def test_steps_left_out_last_time_go_first(tmp_db, monkeypatch):
     # skipped steps first, late steps last; within the late steps the skipped one goes first too
     assert order == ["CPPP", "State portals (GeP)", "World Bank", "GeM", "Static portals", "Money fields",
                      "Document enrichment"]
+
+
+# ------------------------------------------------------------------ evidence of why portals fail (normal runs only)
+def test_errors_say_why(monkeypatch, tmp_path):
+    import outcomes as O
+    import fetch_stategep as G
+    e = requests.exceptions.SSLError("HTTPSConnectionPool(host='dea.gov.in', port=443): Max retries exceeded with url: "
+                                     "/offerings-tenders (Caused by SSLError(SSLCertVerificationError(1, '[SSL: "
+                                     "CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer "
+                                     "certificate (_ssl.c:1006)')))")
+    assert O.short_error(e) == "TLS: certificate verify failed: unable to get local issuer certificate (dea.gov.in)"
+    r = types.SimpleNamespace(status_code=404, url="https://eprocure.gov.in/cppp/x", text="<title> Page not found </title>")
+    assert O.http_failure(r)[2] == 'HTTP 404 at https://eprocure.gov.in/cppp/x (page title "Page not found")'
+    monkeypatch.setattr(G, "DIAG_DIR", str(tmp_path))
+
+    class Page:
+        def title(self):
+            return "Request Rejected"
+
+        def inner_text(self, sel, timeout=0):
+            return "The requested URL was rejected.  Please consult with your administrator."
+
+        def content(self):
+            return "<html><title>Request Rejected</title></html>"
+    note = G._page_note(Page(), "MP GeP")
+    assert 'page title "Request Rejected"' in note and "consult with your administrator" in note
+    assert (tmp_path / "gep_mp_gep_no_captcha.html").read_text(encoding="utf-8").startswith("<html>")
+
+
+def test_a_step_that_would_not_fit_waits(tmp_db, monkeypatch):
+    order = []
+    cfg = {"refresh": {"budget_secs": 100}, "notify": {"deadlines": {"enabled": False}}}
+    monkeypatch.setattr(T, "load_config", lambda: cfg)
+    monkeypatch.setattr(T, "refresh_steps", lambda cfg, cursors=None: [
+        (n, True, lambda p, n=n: order.append(n) or []) for n in ("World Bank", "GeM", "UNDP")])
+    con = T.db()
+    T.save_health(con, [("GeM", T.next_health(None, "SUCCESS_WITH_RESULTS", count=5, secs=150.0))])  # took 150 s
+    con.commit()
+    con.close()
+    T.refresh()
+    assert order == ["World Bank", "UNDP"]
+    con = T.db()
+    meta = json.loads(con.execute("SELECT v FROM meta WHERE k='last_refresh'").fetchone()[0])
+    assert meta["not_run"] == ["GeM"]
+    con.close()

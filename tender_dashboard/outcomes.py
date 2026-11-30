@@ -146,7 +146,8 @@ def http_outcome(status):
 
 
 def http_failure(resp):
-    """(outcome, reason, message) for a response with an HTTP error status; None below 400 (or without a status)."""
+    """(outcome, reason, message) for a response with an HTTP error status; None below 400 (or without a status).
+    The message names the address that answered and the page's title, so a moved page can be told from a block."""
     try:
         code = int(getattr(resp, "status_code", 0) or 0)
     except (TypeError, ValueError):
@@ -154,7 +155,39 @@ def http_failure(resp):
     if code < 400:
         return None
     outcome, reason = http_outcome(code)
-    return outcome, reason, f"HTTP {code}"
+    return outcome, reason, f"HTTP {code}" + response_note(resp)
+
+
+def response_note(resp):
+    """" at <url> (page title "...")" for a response, as far as it can be read; "" otherwise."""
+    note = ""
+    url = str(getattr(resp, "url", "") or "")
+    if url:
+        note += f" at {url[:120]}"
+    try:
+        text = getattr(resp, "text", "") or ""
+    except Exception:
+        text = ""
+    m = re.search(r"<title[^>]*>(.*?)</title>", text if isinstance(text, str) else "", re.I | re.S)
+    title = re.sub(r"\s+", " ", m.group(1)).strip() if m else ""
+    if title:
+        note += f' (page title "{title[:80]}")'
+    return note
+
+
+_TLS_REASON = re.compile(r"certificate verify failed: ([^()'\"]+)", re.I)
+
+
+def short_error(exc, limit=160):
+    """The error text with the part that matters first: for a certificate failure the reason the certificate was
+    refused (an incomplete chain, an expired or wrong-host certificate), which the long requests message pushes out
+    of the first 160 characters."""
+    text = str(exc)
+    m = _TLS_REASON.search(text)
+    if m:
+        host = re.search(r"host='([^']+)'", text)
+        return (f"TLS: certificate verify failed: {m.group(1).strip()}" + (f" ({host.group(1)})" if host else ""))[:limit]
+    return text[:limit]
 
 
 def classify_exception(exc):

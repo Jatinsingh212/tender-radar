@@ -222,8 +222,33 @@ def _get_captcha_png(page, portal_name="", progress=lambda m, f: None, timeout_m
     what = captcha_image.describe(last) if last else "no CAPTCHA image on the page"
     progress(f"{portal_name}: no usable CAPTCHA image ({what})", 0)
     if visit is not None:
-        visit.fail("CAPTCHA_UNAVAILABLE", "captcha_blank", f"no usable CAPTCHA image ({what})")
+        visit.fail("CAPTCHA_UNAVAILABLE", "captcha_blank", f"no usable CAPTCHA image ({what}){_page_note(page, portal_name)}")
     return b""
+
+
+DIAG_DIR = os.path.join(HERE, "diagnostics")  # PC only, git- and Vercel-ignored
+
+
+def _page_note(page, portal_name):
+    """What the page showed instead of a CAPTCHA: its title and first words, and (on the PC) a copy of the page in
+    diagnostics/ to build a fixture from. Only the page already loaded is read: no extra request is made."""
+    note = ""
+    try:
+        title = (page.title() or "").strip()
+        if title:
+            note += f'; page title "{title[:80]}"'
+        body = re.sub(r"\s+", " ", page.inner_text("body", timeout=2000) or "").strip()
+        if body:
+            note += f'; page text "{body[:120]}"'
+        if not (os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME")):
+            os.makedirs(DIAG_DIR, exist_ok=True)
+            name = re.sub(r"[^a-z0-9]+", "_", portal_name.lower()).strip("_") or "portal"
+            with open(os.path.join(DIAG_DIR, f"gep_{name}_no_captcha.html"), "w", encoding="utf-8") as f:
+                f.write(page.content())
+            note += f"; saved diagnostics/gep_{name}_no_captcha.html"
+    except Exception:
+        pass
+    return note
 
 
 # ---------------------------------------------------------------- parsing
@@ -535,7 +560,10 @@ def fetch_portal_serverless(portal, progress=lambda m, f: None, attempts=4, max_
             if not ok:
                 what = captcha_image.describe(info)
                 progress(f"{portal['name']}: no usable CAPTCHA image ({what})", 0)
-                visit.fail("CAPTCHA_UNAVAILABLE", "captcha_blank", f"no usable CAPTCHA image ({what})")
+                m = re.search(r"<title[^>]*>(.*?)</title>", html or "", re.I | re.S)
+                title = re.sub(r"\s+", " ", m.group(1)).strip()[:80] if m else ""
+                visit.fail("CAPTCHA_UNAVAILABLE", "captcha_blank", f"no usable CAPTCHA image ({what})"
+                           + (f'; page title "{title}"' if title else ""))
                 return []
             text, conf = _solve_inline(png)
             text = (text or "").strip().upper()
