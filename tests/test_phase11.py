@@ -374,5 +374,6 @@ def test_steps_left_out_last_time_go_first(tmp_db, monkeypatch):
     con.commit()
     con.close()
     T.refresh()
-    assert order == ["CPPP", "State portals (GeP)", "World Bank", "GeM", "Static portals", "Document enrichment",
-                     "Money fields"]
+    # skipped steps first, late steps last; within the late steps the skipped one goes first too
+    assert order == ["CPPP", "State portals (GeP)", "World Bank", "GeM", "Static portals", "Money fields",
+                     "Document enrichment"]
