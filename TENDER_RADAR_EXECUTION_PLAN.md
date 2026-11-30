@@ -50,7 +50,16 @@ Switching the policy, and turning those switches on, need the manager's sign-off
   - user state needs D13;
   - backup access needs D25.
 
-Next: Phase 11 (scheduling and performance).
+**Phase 11 deployed (2026-11-30):** Vercel `tender-radar-a3md8pc6h` and Cloudflare `17cabaaf`, from `e4054b9`.
+- Done:
+  - items 1-4 and 6;
+  - item 5's ETag/304 part;
+  - item 7's NIC PDF part.
+- Waiting:
+  - payload slimming (D26);
+  - the cloud "Refresh now" without waiting (not possible on Vercel without background work).
+
+Next: Phase 12 (dashboard).
 (deadlines).
 Baseline taken 2026-11-28 (read-only) · plan v2 written 2026-11-29, after an independent three-lens review covering
 factual accuracy, safety and completeness · owner: Claude (principal engineer) · approvals: you and the manager.

@@ -245,6 +245,13 @@ Line numbers refer to the code as of 2026-11-28 17:57.
   - Never add another push loop.
   - `/api/push_tenders` must stay idempotent, because a failed run is resent whole.
 - **On the cloud, swap the database file only through `cloudsync.download()`.** It takes the write gate.
+- **A serverless refresh has a 220 s step budget** (`[refresh] budget_secs`).
+  - New steps must tolerate being left out. A late step belongs in `LATE_STEPS`.
+  - Steps the budget skips are reported as `ran: False`, reason `budget`, with no source_health write.
+- **`/api/data` answers 304** for an unchanged version (`data_version()`). Anything new its content depends on must
+  go into the version, or polls will keep stale data.
+- **Portal requests in `fetch_static.py` go through `net.Polite`** (pacing, PC-only retries for GETs, circuit
+  breaker). The tests switch its sleep off in `conftest.py`.
 
 ## 5. Credentials (names and consumers only)
 

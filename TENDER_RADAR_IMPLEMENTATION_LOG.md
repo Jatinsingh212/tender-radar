@@ -5,6 +5,76 @@ it back.
 
 ---
 
+## 2026-11-30: Phase 11, scheduling and performance (deployed to Vercel and Cloudflare)
+
+**Owner's instruction.** Continue through all phases without stopping. Who is alerted and what is scored do not
+change.
+
+**Changed** (commit `e4054b9` on `main`):
+1. **Serverless time budget (SYNC-4, SRC-14).**
+   - The default is 220 s; `[refresh] budget_secs` overrides it.
+   - A step that would start after the budget is not run.
+   - The late steps (document enrichment, money fields) are left out first, when less than 60 s is left.
+   - Skipped steps are listed in `last_refresh.not_run` with `partial: true`. They show as "Not run" and keep their
+     source health.
+   - The wrap-up and the save always happen. A run stopped at Vercel's 300 s used to lose everything.
+2. **Scheduler backoff (SYNC-13).**
+   - `meta.last_refresh_attempt` is written at the start of each run.
+   - After runs that did not finish, the PC scheduler waits an hour, doubling, up to `refresh_hours`. It used to retry
+     every minute.
+3. **Refresh lease (SYNC-12).**
+   - The lease is a create-only Blob object that expires after 330 s.
+   - The cron and the cloud "Refresh now" run one at a time across instances; a second caller gets `started: false`.
+   - A store problem never blocks a run.
+4. **304 polling (SYNC-9, FE-5).**
+   - `/api/data` carries a version ETag made from the database file, the config, today's date in India, the refresh
+     progress and the process.
+   - An unchanged poll gets 304, and the page keeps what it shows.
+   - When the file changes while the response is built, the tag never matches, so the next poll fetches in full.
+5. **Compiled scorer (REL-12, SYNC-16).**
+   - The v1 word test uses one compiled pattern per list.
+   - Scores are identical on all 5,137 rows, and the time fell from 23 s to 2.8 s on the PC.
+   - A refresh rescores every row only when the rules hash changes.
+6. **`net.py` for the static fetchers.**
+   - Per-host pacing (0.5 s).
+   - One retry with backoff and `Retry-After` for GETs on the PC: none on Vercel, never for a POST.
+   - A per-host circuit breaker after 3 failures in a row.
+7. **Page and fixes.**
+   - The NIC PDF preview loads only on request (FE-6).
+   - `rows()` no longer fails when the Phase 7 and 8 queries do.
+
+**Evidence.**
+- Tests: 446 passed, 15 of them new.
+- One full run took 87 minutes. Timing each file found the CAPTCHA model tests alone at about 1.5 minutes, and a rerun
+  took 2.4 minutes, so the long run was the machine, not the code.
+- Real-data copy: v1 scores are identical with the compiled test.
+- Safe preview: three polls in a row got 304, and the NIC PDF loaded only on request.
+- Asset check: none changed.
+
+**Deployed.**
+- Vercel `tender-radar-a3md8pc6h` (first try), then Cloudflare `17cabaaf`.
+- Smoke test on both sites:
+  - health 200;
+  - `/api/data` and `/api/cron` 401 without credentials;
+  - NIC PDF 200;
+  - no runtime errors.
+- `last_refresh_at` on production now reads 2026-11-30 03:14 UTC. That run was not started by this work, and health
+  reports `ok`.
+
+**Not done.**
+
+| Item | Why |
+|---|---|
+| The cloud "Refresh now" without waiting (FE-13) | Vercel runs nothing after the response. The budget now caps the wait at about 4 minutes |
+| Payload slimming | Waits for D26 |
+| Rendering only the visible tab | Phase 12 |
+
+**Rollback.**
+- `git revert e4054b9`, or promote Vercel `tender-radar-i0txh1l4e`.
+- `[refresh] budget_secs = 0` removes the budget.
+
+---
+
 ## 2026-11-30: Phase 10, database and sync integrity (deployed to Vercel and Cloudflare)
 
 **Owner's instruction.** Continue through all phases without stopping. Three parts of this phase wait for decisions

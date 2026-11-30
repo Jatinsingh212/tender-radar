@@ -241,16 +241,16 @@ How to read the table:
 
 | ID | Severity | Title | Category | Effort | Check | Note | Status |
 |---|---|---|---|---|---|---|---|
-| FE-5 | P2 | Full 5.9 MB payload every 60 s, with all tabs re-rendered | performance | M | inspector |  | open |
-| REL-12 | P2 | rescore() costs about 10 s per refresh from uncompiled per-word regexes | performance | S | inspector |  | open |
-| SRC-14 | P2 | Serverless refresh has no global budget vs 300 s limit | scheduling | M | inspector |  | open |
-| SYNC-12 | P2 | Nothing stops cron, cloud Refresh and crontrig.py running refreshes at the same time | scheduling | M | inspector |  | open |
-| SYNC-13 | P2 | Local scheduler restarts a full refresh every minute after a failure late in the run | scheduling | S | inspector |  | open |
-| SYNC-16 | P2 | rescore() re-scores all 5,137 rows on every refresh (about 9.6 s) | performance | M | inspector |  | open |
-| SYNC-4 | P1→P2 | Serverless refresh has no overall time budget; a cron over 300 s loses the whole run | scheduling | M | re-checked: partially confirmed |  | open |
-| SYNC-9 | P2 | /api/data sends the whole table (5.88 MB JSON) every 60 s per open tab | performance | M | inspector |  | open |
-| FE-13 | P3 | 'Refresh now' on the cloud version blocks for up to 300 s with no progress | scheduling | S | inspector |  | open |
-| FE-6 | P3 | Hidden NIC tab downloads the 5.1 MB PDF on every cold load | performance | S | inspector |  | open |
+| FE-5 | P2 | Full 5.9 MB payload every 60 s, with all tabs re-rendered | performance | M | inspector |  | in progress with SYNC-9: 304 polling live; rendering only the visible tab is Phase 12 |
+| REL-12 | P2 | rescore() costs about 10 s per refresh from uncompiled per-word regexes | performance | S | inspector |  | fixed (e4054b9, live 2026-11-30): one compiled pattern per word list; identical scores on all 5,137 rows; 23 s -> 2.8 s on the PC |
+| SRC-14 | P2 | Serverless refresh has no global budget vs 300 s limit | scheduling | M | inspector |  | fixed with SYNC-4 |
+| SYNC-12 | P2 | Nothing stops cron, cloud Refresh and crontrig.py running refreshes at the same time | scheduling | M | inspector |  | fixed (e4054b9, live 2026-11-30): a refresh lease shared by every cloud instance (create-only Blob object, 330 s expiry); a second caller gets started: false; a store problem never blocks a run |
+| SYNC-13 | P2 | Local scheduler restarts a full refresh every minute after a failure late in the run | scheduling | S | inspector |  | fixed (e4054b9): meta last_refresh_attempt; the PC scheduler waits an hour, doubling up to refresh_hours, after runs that did not finish; live once the PC app restarts |
+| SYNC-16 | P2 | rescore() re-scores all 5,137 rows on every refresh (about 9.6 s) | performance | M | inspector |  | fixed (e4054b9, live 2026-11-30): a refresh rescores every row only when the rules change (rules hash), and writes only rows that change (548f3ed) |
+| SYNC-4 | P1→P2 | Serverless refresh has no overall time budget; a cron over 300 s loses the whole run | scheduling | M | re-checked: partially confirmed |  | fixed (e4054b9, live 2026-11-30): serverless runs have a 220 s budget for their steps ([refresh] budget_secs); steps that would start after it are not run and are listed (partial: true), so the wrap-up and the save always happen; tests/test_phase11.py |
+| SYNC-9 | P2 | /api/data sends the whole table (5.88 MB JSON) every 60 s per open tab | performance | M | inspector |  | in progress (e4054b9, live 2026-11-30): unchanged polls get 304 (version ETag) instead of the 5.9 MB table; slimming the payload waits for D26 |
+| FE-13 | P3 | 'Refresh now' on the cloud version blocks for up to 300 s with no progress | scheduling | S | inspector |  | open: Vercel cannot run work after the response, so the cloud 'Refresh now' still waits for the run (the budget now caps it at about 4 minutes) |
+| FE-6 | P3 | Hidden NIC tab downloads the 5.1 MB PDF on every cold load | performance | S | inspector |  | fixed (e4054b9, live 2026-11-30): the NIC PDF preview loads only when asked |
 
 ## Phase 12: Dashboard (4)
 
