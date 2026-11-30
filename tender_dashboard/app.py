@@ -38,6 +38,7 @@ import cloudsync
 import dates
 import docfetch
 import docversions
+import identity
 import lifecycle
 import sourcehealth
 import tenders as T
@@ -477,6 +478,8 @@ def rows(con, where="", params=()):
             "SELECT c.opp_id, MAX(c.first_seen) FROM doc c WHERE c.state='current' AND EXISTS (SELECT 1 FROM doc p "
             "WHERE p.opp_id=c.opp_id AND p.role=c.role AND p.state='replaced') GROUP BY c.opp_id")}
         candidates = T.deadline_candidates(con)
+        notices = dict(con.execute("SELECT parent_id, COUNT(*) FROM opp WHERE parent_id<>'' AND notice_type<>'' "
+                                   "GROUP BY parent_id").fetchall())
     except Exception:
         replaced, candidates = {}, {}
     out = []
@@ -497,6 +500,8 @@ def rows(con, where="", params=()):
         d["doc_replaced"] = replaced.get(d["id"])
         cand = candidates.get(d["id"]) if not d.get("deadline") else None
         d["deadline_candidate"] = {k: cand[k] for k in ("value", "page", "evidence")} if cand else None
+        d["notice_count"] = notices.get(d["id"], 0)  # notices linked to this tender (plan Phase 8)
+        d.pop("event_flags", None)
         out.append(d)
     return out
 
@@ -862,6 +867,56 @@ def opp_deadline_candidate(opp_id: str, body: dict = Body(...)):
     with closing(T.db()) as con:
         try:
             T.decide_candidate(con, opp_id, value, accept, actor="signed-in user" if AUTH_ON else "pc")
+            con.commit()
+        except ValueError as e:
+            con.rollback()
+            raise HTTPException(404, str(e))
+        row = rows(con, "WHERE id=?", (opp_id,))
+    return {"ok": True, "opp": row[0] if row else None}
+
+
+def _actor():
+    return "signed-in user" if AUTH_ON else "pc"  # never the sign-in id: it equals the password
+
+
+@app.get("/api/opp/{opp_id:path}/related", dependencies=[Depends(require_token)])
+def opp_related(opp_id: str):
+    """Notices and rows of the same procurement (plan Phase 8): the tender a notice belongs to, the notices and
+    stages linked to a tender, its events (opp_change), and title-similarity suggestions for an unlinked notice."""
+    with closing(T.db()) as con:
+        row = con.execute("SELECT id, parent_id, notice_type, link_rule FROM opp WHERE id=?", (opp_id,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "no such tender")
+        parent = None
+        if row["parent_id"]:
+            p = con.execute("SELECT id, title, source, deadline, status FROM opp WHERE id=?", (row["parent_id"],)).fetchone()
+            parent = dict(p) if p else None
+        return {"parent": parent, "link_rule": row["link_rule"], "notice_type": row["notice_type"],
+                "children": identity.children(con, opp_id), "events": identity.events_for(con, opp_id),
+                "suggestions": identity.suggestions(con, opp_id)}
+
+
+@app.post("/api/opp/{opp_id:path}/link", dependencies=[Depends(require_token)])
+def opp_link(opp_id: str, body: dict = Body(...)):
+    """Link a notice to its tender, or reject a suggested tender: {"parent_id": "...", "accept": true}."""
+    parent, accept = str(body.get("parent_id") or ""), bool(body.get("accept"))
+    with closing(T.db()) as con:
+        try:
+            identity.decide_link(con, opp_id, parent, accept, _actor())
+            con.commit()
+        except ValueError as e:
+            con.rollback()
+            raise HTTPException(404, str(e))
+        row = rows(con, "WHERE id=?", (opp_id,))
+    return {"ok": True, "opp": row[0] if row else None}
+
+
+@app.post("/api/opp/{opp_id:path}/cancellation", dependencies=[Depends(require_token)])
+def opp_cancellation(opp_id: str, body: dict = Body(...)):
+    """A linked cancellation notice: confirm the tender is cancelled ({"accept": true}) or keep it open."""
+    with closing(T.db()) as con:
+        try:
+            T.decide_cancel(con, opp_id, bool(body.get("accept")), _actor())
             con.commit()
         except ValueError as e:
             con.rollback()

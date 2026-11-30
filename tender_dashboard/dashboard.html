@@ -1451,9 +1451,13 @@ function dueInfo(o) {
   return { cls: n <= 3 ? 'bad' : n <= 7 ? 'warn' : 'ok', left, date: fmtDate(o.deadline), n };
 }
 const scoreCls = r => r >= 50 ? 's-high' : r >= REL_MIN ? 's-mid' : 's-low';
-const FLAG = { cancellation: ['b-bad', 'Cancelled'], eligibility_change: ['b-warn', 'Eligibility changed'], jv_change: ['b-warn', 'JV rules changed'],
-  extension: ['b-warn', 'Extended'], corrigendum: ['b-info', 'Corrigendum'], 're-tender': ['b-info', 'Re-tender'] };
-const flagBadges = o => (o.flags || []).map(f => { const [c, t] = FLAG[f] || ['b-info', f.replace(/[_-]+/g, ' ')]; return `<span class="badge ${c}">${esc(t)}</span>`; }).join('');
+const FLAG = { cancellation: ['b-bad', 'Cancellation notice'], cancelled: ['b-bad', 'Cancelled'], cancel_notice: ['b-bad', 'Cancellation notice linked'],
+  eligibility_change: ['b-warn', 'Eligibility changed'], jv_change: ['b-warn', 'JV rules changed'], reduced: ['b-bad', 'Deadline brought forward'],
+  extension: ['b-warn', 'Extended'], corrigendum: ['b-info', 'Corrigendum'], 're-tender': ['b-info', 'Re-tender'], reissued: ['b-info', 'Re-issued'] };
+// plan Phase 8: what a notice row is, and how a row relates to the first row of its procurement
+const NOTICE_LABEL = { corrigendum: 'Corrigendum notice', extension: 'Extension notice', cancellation: 'Cancellation notice', prebid: 'Pre-bid notice', result: 'Result notice' };
+const LINK_TEXT = { canon: 'Notice for', number: 'Notice for', person: 'Linked by hand to', stage: 'Another stage of', same: 'Also listed as', reissue: 'Re-issue of', sibling: 'Same notice (NIT) as' };
+const flagBadges = o => (o.flags || []).filter(f => !(o.notice_type && (f === 'corrigendum' || f === o.notice_type))).map(f => { const [c, t] = FLAG[f] || ['b-info', f.replace(/[_-]+/g, ' ')]; return `<span class="badge ${c}">${esc(t)}</span>`; }).join('');
 const changeRow = c => {
   const when = esc(new Date(c.at * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }));
   if (c.field === 'docs') {  // routine capture: one clean line, no URLs
@@ -1468,6 +1472,7 @@ const KIND_BADGE = { sale: ['b-warn', 'Sale / auction'], intel: ['b-info', 'Noti
 function metaHTML(o) {
   return `<span class="badge b-src">${esc(o.source || 'Tender')}</span>` +
     (o.overseas ? '<span class="badge b-info">Overseas</span>' : '') +
+    (o.notice_type ? `<span class="badge b-info">${esc(NOTICE_LABEL[o.notice_type] || 'Notice')}${o.parent_id ? '' : ' · unlinked'}</span>` : '') +
     (KIND_BADGE[o.kind] ? `<span class="badge ${KIND_BADGE[o.kind][0]}">${KIND_BADGE[o.kind][1]}</span>` : '') +
     (o.status === 'stale' ? '<span class="badge b-warn">Not seen lately</span>' : '') +
     (isOpen(o) && isNew(o) ? '<span class="badge b-new">New</span>' : '') + (isUpdated(o) ? '<span class="badge b-new">Updated</span>' : '') +
@@ -1626,6 +1631,7 @@ function baseFilter(o) {
     case 'starred': if (!o.starred) return false; break;
     case 'overseas': if (!o.overseas || o.status !== 'open' || o.non_tender) return false; break;
     case 'notices': if (!o.non_tender || o.status !== 'open') return false; break;
+    case 'corrigenda': if (!o.notice_type || o.status !== 'open') return false; break;
     case 'stale': if (o.status !== 'stale') return false; break;
   }
   const q = searchText();
@@ -1643,7 +1649,7 @@ function renderChips() {
 function renderQuick() {
   const keep = S.quick;
   const opts = [['open', 'Open'], ['latest', 'Latest'], ['new', 'New'], ['soon', 'Closing soon'], ['corrigendum', 'Changed'], ['starred', 'Shortlisted'],
-    ['overseas', 'Overseas'], ['notices', 'Sales & notices'], ['stale', 'Not seen lately']];
+    ['corrigenda', 'Corrigenda & notices'], ['overseas', 'Overseas'], ['notices', 'Sales & plans'], ['stale', 'Not seen lately']];
   const el = $('quickChips');
   if (!el) { S.quick = keep; return; }
   el.innerHTML = opts.map(([v, l]) => {
@@ -2030,7 +2036,15 @@ function openDrawer(id) {
     ${fact('Value', o.value)}${fact('EMD', o.emd)}${fact('Reference', o.reference)}</div>`;
   if (!o.deadline && o.deadline_note) h += `<div class="small muted" style="margin:-4px 0 10px">Deadline not captured: ${esc(o.deadline_note)}.</div>`;
   if (o.overseas) h += `<div class="small muted" style="margin:-4px 0 10px">Overseas notice: kept out of alerts and of the Open count (filter: Overseas).</div>`;
-  if (o.non_tender) h += `<div class="small muted" style="margin:-4px 0 10px">${o.kind === 'sale' ? 'A sale or auction' : 'A notice, not a bid'}: kept out of alerts and of the Open count (filter: Sales &amp; notices).</div>`;
+  if (o.non_tender) h += `<div class="small muted" style="margin:-4px 0 10px">${o.kind === 'sale' ? 'A sale or auction' : 'A notice, not a bid'}: kept out of alerts and of the Open count (filter: Sales &amp; plans).</div>`;
+  const _par = o.parent_id ? byId(o.parent_id) : null;
+  if (o.notice_type) h += `<div class="alert-box">${icon('alert', 'sm')}<div><b>${esc(NOTICE_LABEL[o.notice_type] || 'Notice')}</b>: an update about a tender, not a new tender.
+    <div class="small" style="margin-top:4px">${_par ? `For: <a href="#" data-action="open" data-id="${esc(_par.id)}">${esc(_par.title.slice(0, 120))}</a>` : o.parent_id ? 'Linked to a tender that is not in this list.' : 'Not linked to its tender yet: see Related below.'}</div></div></div>`;
+  else if (o.parent_id && LINK_TEXT[o.link_rule]) h += `<div class="small muted" style="margin:-4px 0 10px">${esc(LINK_TEXT[o.link_rule])}: ${_par ? `<a href="#" data-action="open" data-id="${esc(_par.id)}">${esc(_par.title.slice(0, 120))}</a>` : 'a row not in this list'}</div>`;
+  if (o.notice_count) h += `<div class="small muted" style="margin:-4px 0 10px">${o.notice_count} notice${o.notice_count > 1 ? 's' : ''} (corrigenda, extensions, results) for this tender: see Related below.</div>`;
+  if ((o.flags || []).includes('cancel_notice')) h += `<div class="alert-box">${icon('alert', 'sm')}<div><b>A cancellation notice was linked to this tender</b>
+    <div class="small muted" style="margin-top:4px">The status changes only when you confirm it; it is kept in the audit trail.</div>
+    <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap"><button class="btn sm" data-action="cancel-decide" data-accept="1">Mark cancelled</button><button class="btn sm ghost" data-action="cancel-decide" data-accept="0">Keep open</button></div></div></div>`;
   h += `<div class="section"><h4>Scope</h4><div class="body">${esc(o.scope || 'No scope text in the public notice. Open the official notice for the full document.')}</div></div>`;
   h += `<div class="section"><h4>Eligibility & consortium</h4><dl class="kv"><dt>Consortium / JV</dt><dd>${esc(o.jv || 'Not stated in the public notice')}</dd><dt>Eligibility</dt><dd>${esc(o.eligibility || 'Not stated in the public notice')}</dd>${o.kind ? `<dt>Procurement type</dt><dd>${esc(o.kind)}</dd>` : ''}</dl></div>`;
   const dg = parseDocs(o);
@@ -2065,6 +2079,8 @@ function openDrawer(id) {
       ${byHand('deadline') ? '<button class="btn sm ghost" data-action="clear-deadline">Use the portal\'s date again</button>' : ''}
     </div><div class="small dim" style="margin-top:6px">A date set here wins over the portal until it is cleared; every change is kept in the audit trail.
       <button class="btn sm ghost" data-action="show-audit">Audit trail</button></div><div id="auditBox"></div></div>`;
+  h += `<div class="section"><h4>Related</h4><div class="small dim">Notices, stages and re-issues of the same procurement, and what changed.</div>
+    <div style="margin-top:8px"><button class="btn sm ghost" data-action="show-related">Show related</button></div><div id="relatedBox"></div></div>`;
   h += `<div class="section"><h4>Team notes</h4><textarea class="field" id="notesBox" style="width:100%" placeholder="Bid / no-bid, partners, owner, next step…">${esc(o.notes || '')}</textarea>
     <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;gap:8px;"><span class="small dim">First seen ${esc(ago(o.first_seen))} · source ${esc(o.source)}</span><button class="btn sm" data-action="save-notes">Save notes</button></div></div>`;
   $('dBody').innerHTML = h; $('dBody').scrollTop = 0;
@@ -2214,6 +2230,27 @@ const ACTIONS = {
     try { const r = await api(`/api/opp/${encodeURIComponent(o.id)}/deadline_candidate`, { method: 'POST', json: { value: o.deadline_candidate.value, accept } });
       if (r.opp) Object.assign(o, r.opp); if (!accept) o.deadline_candidate = null;
       toast(accept ? 'Deadline set from the document' : 'Suggestion dismissed'); openDrawer(o.id); render(); } catch (e) { toast('Could not save: ' + e.message); } },
+  'show-related': async () => { const o = S.sheet; if (!o) return;
+    try { const r = await api(`/api/opp/${encodeURIComponent(o.id)}/related`);
+      const link = x => `<a href="#" data-action="open" data-id="${esc(x.id)}">${esc((x.title || x.id).slice(0, 110))}</a>`;
+      const EV = { extended: 'Deadline extended', reduced: 'Deadline brought forward', docs_replaced: 'Document replaced', cancelled: 'Cancelled',
+        reissued: 'Re-issued', linked: 'Linked', unlinked: 'Link removed', cancel_notice: 'Cancellation notice linked', kept_open: 'Kept open' };
+      let x = '';
+      if (r.parent) x += `<div class="small" style="margin-top:8px">${esc(LINK_TEXT[r.link_rule] || 'Linked to')}: ${link(r.parent)}</div>`;
+      if ((r.children || []).length) x += `<div class="small" style="margin-top:8px"><b>Linked to this row</b></div>` + r.children.map(c => `<div class="small">· ${esc(NOTICE_LABEL[c.notice_type] || { stage: 'Stage', same: 'Same bid elsewhere', reissue: 'Re-issue', sibling: 'Same notice' }[c.link_rule] || 'Linked')}: ${link(c)}</div>`).join('');
+      if ((r.suggestions || []).length) x += `<div class="small" style="margin-top:8px"><b>Possibly for</b> <span class="dim">(similar titles: about half are wrong, so check before linking)</span></div>` + r.suggestions.map(c => `<div class="small" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:4px">${link(c)} <span class="dim">${Math.round(c.score * 100)}%</span>
+        <button class="btn sm" data-action="link-decide" data-parent="${esc(c.id)}" data-accept="1">Link</button><button class="btn sm ghost" data-action="link-decide" data-parent="${esc(c.id)}" data-accept="0">Not this one</button></div>`).join('');
+      if ((r.events || []).length) x += `<div class="small" style="margin-top:8px"><b>Events</b></div>` + r.events.map(e => `<div class="small">${esc(when(e.at))} · ${esc(EV[e.event] || e.event)}${e.old || e.new ? ` <span class="dim">${esc(String(e.old || '').slice(0, 40))} → ${esc(String(e.new || '').slice(0, 40))}</span>` : ''}</div>`).join('');
+      $('relatedBox').innerHTML = x || '<div class="small dim" style="margin-top:8px">Nothing related found.</div>';
+    } catch (e) { toast('Could not load related rows: ' + e.message); } },
+  'link-decide': async el => { const o = S.sheet; if (!o) return; const accept = el.dataset.accept === '1';
+    try { const r = await api(`/api/opp/${encodeURIComponent(o.id)}/link`, { method: 'POST', json: { parent_id: el.dataset.parent, accept } });
+      if (r.opp) Object.assign(o, r.opp);
+      toast(accept ? 'Notice linked' : 'Suggestion dismissed'); openDrawer(o.id); render(); } catch (e) { toast('Could not save: ' + e.message); } },
+  'cancel-decide': async el => { const o = S.sheet; if (!o) return; const accept = el.dataset.accept === '1';
+    try { const r = await api(`/api/opp/${encodeURIComponent(o.id)}/cancellation`, { method: 'POST', json: { accept } });
+      if (r.opp) Object.assign(o, r.opp);
+      toast(accept ? 'Marked cancelled' : 'Kept open'); openDrawer(o.id); render(); } catch (e) { toast('Could not save: ' + e.message); } },
   'show-audit': async () => { const o = S.sheet; if (!o) return;
     try { const r = await api(`/api/opp/${encodeURIComponent(o.id)}/audit`);
       const rows = r.audit || [];

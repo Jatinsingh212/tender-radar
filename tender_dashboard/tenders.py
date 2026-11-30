@@ -33,6 +33,7 @@ from captcha_image import answer_problem  # plan Phase 4 item 7
 import lifecycle  # plan Phase 5
 from lifecycle import today_ist
 import docversions  # plan Phase 7
+import identity  # plan Phase 8
 import dates  # plan Phase 3 item 3
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -394,9 +395,8 @@ def db():
     return con
 
 
-FLAG_WORDS = {"corrigendum": "corrigendum", "addendum": "corrigendum", "amendment": "corrigendum",
-              "extension": "extension", "extended": "extension", "cancel": "cancellation", "withdrawn": "cancellation",
-              "re-tender": "re-tender", "retender": "re-tender"}
+# Flags: identity.text_flags() (title words, recomputed on every write) plus the sticky events in opp.event_flags
+# (plan Phase 8; the substring FLAG_WORDS rule they replace is frozen in migrations._M5_FLAG_WORDS).
 
 
 _KEYWORD_SCOPE = re.compile(r"^\s*Matched keyword:[^|]*\|?\s*", re.I)
@@ -451,22 +451,30 @@ def upsert(con, item, now=None):
     text = scored_text(item["title"], item["scope"], item["authority"])
     rel, themes = score(text, item.get("kind", ""))
     rel = _rfp_boost(rel, item.get("docs", ""))
-    flags = sorted({v for k, v in FLAG_WORDS.items() if k in text.lower()})
+    ntype = identity.notice_type(item["title"] or (old["title"] if old is not None else ""))
+    text_flags = identity.text_flags(item["title"] or (old["title"] if old is not None else ""), ntype)
     if not item["location"]:
         item["location"] = detect_region(item["title"], item["authority"], item["scope"])
     if old is None:
-        con.execute(f"INSERT INTO opp (id,{','.join(FIELDS)},relevance,themes,flags,changes,first_seen,last_seen,last_changed) "
-                    f"VALUES (?,{','.join('?' * len(FIELDS))},?,?,?,?,?,?,?)",
-                    [item["id"]] + [item[k] for k in FIELDS] + [rel, json.dumps(themes), json.dumps(flags), "[]", now, now, now])
+        con.execute(f"INSERT INTO opp (id,{','.join(FIELDS)},relevance,themes,flags,changes,first_seen,last_seen,last_changed,"
+                    f"notice_type) VALUES (?,{','.join('?' * len(FIELDS))},?,?,?,?,?,?,?,?)",
+                    [item["id"]] + [item[k] for k in FIELDS] + [rel, json.dumps(themes), json.dumps(sorted(text_flags)),
+                                                               "[]", now, now, now, ntype])
         _record_docs(con, item["id"], "", item["docs"], now)
         return "new"
     if old["manual"]:
         con.execute("UPDATE opp SET last_seen=? WHERE id=?", (now, item["id"]))
         return "unchanged"
     changes = json.loads(old["changes"] or "[]")
+    events = set(json.loads(old["event_flags"] or "[]"))  # sticky: a deadline moved, a re-issue, a cancellation
     diff = [(k, old[k], item[k]) for k in TRACKED if item[k] and str(old[k] or "") != str(item[k])]
     for k, a, b in diff:
-        kind = "extension" if k == "deadline" and a and b and b > a else ""
+        kind = ""
+        if k == "deadline" and a and b:
+            kind = "extension" if b > a else "reduced" if b < a else ""  # an earlier date was unflagged (CHG-19)
+            if kind:
+                identity.record_event(con, item["id"], "extended" if kind == "extension" else "reduced", a, b,
+                                      "scrape", now)
         if k == "eligibility":
             kind = "eligibility_change"
         elif k == "jv":
@@ -480,14 +488,16 @@ def upsert(con, item, now=None):
             continue
         changes.append({"at": now, "field": k, "from": a, "to": b, "kind": kind})
         if kind:
-            flags.append(kind)
-    if item["status"] == "cancelled":
-        flags.append("cancellation")
-    flags = sorted(set(flags) | set(json.loads(old["flags"] or "[]")))
-    con.execute(f"UPDATE opp SET {','.join(f'{k}=?' for k in FIELDS)}, relevance=?, themes=?, flags=?, changes=?, last_seen=?"
-                + (", last_changed=?" if diff else "") + " WHERE id=?",
+            events.add(kind)
+    if item["status"] == "cancelled" and old["status"] != "cancelled":
+        events.add("cancelled")
+        identity.record_event(con, item["id"], "cancelled", old["status"], "cancelled", "scrape", now)
+    flags = identity.merge_flags(text_flags, events)
+    con.execute(f"UPDATE opp SET {','.join(f'{k}=?' for k in FIELDS)}, relevance=?, themes=?, flags=?, changes=?, last_seen=?, "
+                "notice_type=?, event_flags=?" + (", last_changed=?" if diff else "") + " WHERE id=?",
                 [item[k] if k in ALWAYS_SET else (item[k] or old[k]) for k in FIELDS]
-                + [rel, json.dumps(themes), json.dumps(flags), json.dumps(changes[-20:]), now]
+                + [rel, json.dumps(themes), json.dumps(flags), json.dumps(changes[-20:]), now, ntype,
+                   json.dumps(sorted(events))]
                 + ([now] if diff else []) + [item["id"]])
     if any(k == "deadline" for k, _, _ in diff):
         con.execute("UPDATE opp SET alerted_deadline=0 WHERE id=?", (item["id"],))  # new date -> new reminders
@@ -504,7 +514,9 @@ def _doc_change_entries(before, after, now):
 
 def _record_docs(con, opp_id, before, after, now):
     try:
-        docversions.record(con, opp_id, before, after, now)
+        for role, a, b in docversions.record(con, opp_id, before, after, now):
+            if a and b:
+                identity.record_event(con, opp_id, "docs_replaced", a, b, role, now)
     except sqlite3.OperationalError:
         pass  # a database before migration 4
 
@@ -589,6 +601,31 @@ def set_override(con, opp_id, changes, reason, actor="manager", now=None):
                         "WHERE id=?", ("manual" if value else ("listing" if new["deadline"] else ""),
                                        lifecycle.deadline_reason(new["source"], new["kind"], new["deadline"]), opp_id))
     return done
+
+
+def decide_cancel(con, opp_id, accept, actor, now=None):
+    """A cancellation notice was linked to this tender (flag "cancel_notice"): a person confirms the tender is
+    cancelled (a manual status, in the audit trail) or keeps it open. The caller commits."""
+    now = now or time.time()
+    row = con.execute("SELECT status, flags, event_flags FROM opp WHERE id=?", (opp_id,)).fetchone()
+    if row is None:
+        raise ValueError("no such tender")
+    events = set(json.loads(row["event_flags"] or "[]"))
+    if "cancel_notice" not in events:
+        raise ValueError("no cancellation notice to decide")
+    notices = [c["id"] for c in identity.children(con, opp_id) if c["notice_type"] == "cancellation"]
+    events.discard("cancel_notice")
+    if accept:
+        set_override(con, opp_id, {"status": "cancelled"}, f"cancellation notice {', '.join(notices)}".strip(), actor, now)
+        events.add("cancelled")
+        identity.record_event(con, opp_id, "cancelled", row["status"], "cancelled", f"person:{actor}", now)
+    else:
+        for n in notices:
+            con.execute("INSERT OR REPLACE INTO opp_link_decision (child_id, parent_id, decision, at, actor) "
+                        "VALUES (?,?,?,?,?)", (n, opp_id, "kept_open", now, actor))
+        identity.record_event(con, opp_id, "kept_open", "", ", ".join(notices), f"person:{actor}", now)
+    flags = identity.merge_flags(set(json.loads(row["flags"] or "[]")) - {"cancel_notice"}, events)
+    con.execute("UPDATE opp SET event_flags=?, flags=? WHERE id=?", (json.dumps(sorted(events)), json.dumps(flags), opp_id))
 
 
 def overrides_for(con, opp_id):
@@ -1789,6 +1826,8 @@ def alert_worthy(cfg, row):
     r = dict(row)
     if (r.get("kind") or "") in lifecycle.NON_TENDER_KINDS:
         return False
+    if r.get("notice_type") and event_switches(cfg)["exclude_notices"]:
+        return False  # a corrigendum, result or pre-bid notice is not a new opportunity (Phase 8, off by default)
     if (cfg.get("notify", {}) or {}).get("include_overseas", False):
         return True
     text = " ".join(str(r.get(k) or "") for k in ("title", "scope", "authority"))
@@ -1808,7 +1847,16 @@ POLICY_TEXT = {
 }
 GOODS_NEGATIVE = ["supply of", "supply and installation", "procurement of goods", "hardware", "printing", "books"]
 P5_KINDS = {"CS", "RFP - Request for proposal"}
-ALERT_COLUMNS = "id,title,deadline,relevance,alerted_deadline,source,location,scope,authority,kind,first_seen"
+ALERT_COLUMNS = ("id,title,deadline,relevance,alerted_deadline,source,location,scope,authority,kind,first_seen,"
+                 "notice_type,parent_id,link_rule")
+REISSUE_RULES = ("reissue", "same", "stage")  # a row that repeats a procurement already seen (identity.relink)
+
+
+def event_switches(cfg):
+    """[notify.events] (plan Phase 8 item 5): exclude_notices, suppress_reissue, urgent_reduction. All off until the
+    manager signs off after the shadow counts; off means alerts are exactly as before."""
+    e = ((cfg or {}).get("notify", {}) or {}).get("events", {}) or {}
+    return {k: bool(e.get(k, False)) for k in ("exclude_notices", "suppress_reissue", "urgent_reduction")}
 
 
 def policy_eligible(row, policy, min_rel=25):
@@ -1858,7 +1906,9 @@ def select_new_bids(con, cfg, new_ids, policy=None):
     pol = policy or pol
     rows = con.execute(f"SELECT {ALERT_COLUMNS} FROM opp WHERE id IN ({','.join('?' * len(new_ids))}) "
                        "AND status='open' ORDER BY (deadline=''), deadline, relevance DESC", list(new_ids)).fetchall()
-    return [r for r in rows if alert_worthy(cfg, r) and policy_eligible(r, pol, min_rel)]
+    suppress = event_switches(cfg)["suppress_reissue"]
+    return [r for r in rows if alert_worthy(cfg, r) and policy_eligible(r, pol, min_rel)
+            and not (suppress and (r["link_rule"] or "") in REISSUE_RULES)]
 
 
 def select_deadline_due(con, cfg, today=None, policy=None, honour_alerted=True):
@@ -1925,12 +1975,33 @@ def check_deadlines(cfg, con=None):
             con.close()
 
 
-def record_shadow(con, cfg, new_ids, keep=60):
+def reductions_since(con, since):
+    """Open tenders whose deadline was brought forward since `since` (opp_change "reduced"), soonest first."""
+    return [dict(r) for r in con.execute(
+        "SELECT o.id, o.title, o.deadline, o.source, o.relevance, c.old FROM opp_change c JOIN opp o ON o.id = c.opp_id "
+        "WHERE c.event='reduced' AND c.at>=? AND o.status='open' GROUP BY o.id ORDER BY o.deadline", (since,))]
+
+
+def event_shadow(con, cfg, new_ids, since=None):
+    """What the [notify.events] switches would change in this run, with the switches as they are now treated as
+    off: notices and repeats among the new-bid lines, notices among the reminders, and urgent reduction alerts."""
+    off = {**(cfg or {}), "notify": {**((cfg or {}).get("notify", {}) or {}), "events": {}}}
+    new = select_new_bids(con, off, new_ids)
+    due = [r for _, r, _ in select_deadline_due(con, off)]
+    return {"new_notices": sum(bool(r["notice_type"]) for r in new),
+            "new_repeats": sum((r["link_rule"] or "") in REISSUE_RULES for r in new),
+            "reminder_notices": sum(bool(r.get("notice_type")) for r in due),
+            "reductions": len(reductions_since(con, since)) if since is not None else 0}
+
+
+def record_shadow(con, cfg, new_ids, keep=60, since=None):
     """Before this run's alerts are sent: how many lines every policy would send (meta "notify_shadow", the last
-    `keep` runs), for the week of side-by-side comparison before a policy switch (decision D9). Nothing is sent."""
+    `keep` runs), for the week of side-by-side comparison before a policy switch (decision D9), and what the Phase 8
+    event switches would change ("events"). Nothing is sent."""
     entry = {"at": time.time(), "policy": {"new": alert_policy(cfg, "new")[0], "reminders": alert_policy(cfg)[0]},
              "new": {p: len(select_new_bids(con, cfg, new_ids, p)) for p in POLICIES},
-             "reminders": {p: len(select_deadline_due(con, cfg, policy=p)) for p in POLICIES}}
+             "reminders": {p: len(select_deadline_due(con, cfg, policy=p)) for p in POLICIES},
+             "events": event_shadow(con, cfg, new_ids, since)}
     row = con.execute("SELECT v FROM meta WHERE k='notify_shadow'").fetchone()
     try:
         hist = json.loads(row["v"]) if row else []
@@ -2398,6 +2469,7 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
     A Partial with reason "partial" is listed in errors; reason "budget" is not (serverless slices are by design)."""
     cfg = load_config()
     con = db()
+    run_started = time.time()
     summary, errors, sources, new_ids = {"new": 0, "updated": 0, "unchanged": 0}, [], [], []
     changed_items = []  # local runs mirror new/updated rows to production (browser-gated
     # sources like UNIDO/ITC/ADB never run serverless, so without this they go stale)
@@ -2525,6 +2597,12 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
     sql, params = lifecycle.stale_sql(time.time())  # decision D11: unseen for 21 days on a fully read portal
     con.execute(sql, params)
     con.commit()
+    try:
+        identity.relink(con)  # notice types, strong identifiers, links and flags (plan Phase 8)
+        con.commit()
+    except Exception as e:
+        con.rollback()
+        errors.append(f"Notice links: {type(e).__name__}: {e}"[:200])
     if not SERVERLESS and cfg.get("push", {}).get("mirror_all", True):
         try:
             progress("mirroring the full book to the live app", 0.995)
@@ -2537,7 +2615,7 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
         except Exception as e:
             errors.append(f"Health push to live: {type(e).__name__}: {e}"[:200])
     try:
-        record_shadow(con, cfg, new_ids if notify_new else [])  # what every policy would send (decision D9)
+        record_shadow(con, cfg, new_ids if notify_new else [], since=run_started)  # what every policy would send (D9)
         con.commit()
     except Exception as e:
         errors.append(f"Alert shadow log: {type(e).__name__}: {e}"[:200])
@@ -2550,6 +2628,12 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
                                [new_bid_line(h) for h in latest], con, ids=[h["id"] for h in latest])
         if not reminders_first:
             check_deadlines(cfg, con)
+        if event_switches(cfg)["urgent_reduction"]:
+            cut = reductions_since(con, run_started)
+            if cut:
+                _notify_chunks(cfg, f"URGENT: {len(cut)} deadline(s) brought forward",
+                               [f"{r['old']} -> {r['deadline']} | {r['title'][:95]} ({r['relevance']})" for r in cut],
+                               con, ids=[r["id"] for r in cut])
     except Exception as e:
         errors.append(f"Notifications: {type(e).__name__}: {e}")
     con.execute("INSERT OR REPLACE INTO meta VALUES ('last_refresh', ?)",

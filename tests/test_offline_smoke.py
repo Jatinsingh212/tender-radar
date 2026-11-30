@@ -125,7 +125,7 @@ def test_upsert_lifecycle_extension(tmp_db):
     con.close()
 
 
-@pytest.mark.xfail(strict=True, reason="CHG-19: a deadline moved EARLIER is recorded with kind='' and no flag (tenders.py:378)")
+# CHG-19, fixed in Phase 8: a deadline moved earlier is flagged "reduced" (it was an expected failure)
 def test_upsert_deadline_reduction_is_flagged(tmp_db):
     import tenders as T
     con = T.db()

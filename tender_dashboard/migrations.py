@@ -13,6 +13,7 @@ Rules for migrations:
 
 Only the standard library is imported, so make_seed.py, tools and tests can use this module.
 """
+import json
 import os
 import re
 import sqlite3
@@ -214,11 +215,58 @@ def _m4_documents(con):
 
 
 # (version, title, step): append only; never edit or reorder a released step
+# ---------------------------------------------------------------- migration 5: notices and tender identity (Phase 8)
+# New columns notice_type, canon_key, parent_id, link_rule and event_flags; tables opp_alias (derived index of strong
+# identifiers), opp_change (append-only events) and opp_link_decision (what a person decided about a link).
+# event_flags is filled from today's flags: a flag counts as an event when the history has a change of that kind, or
+# when the old substring rule (frozen copy below) cannot explain it from the text. Every row's old flags go to
+# migration_log first, so tools/reverse_migration_5.py can restore them; opp.flags itself is not changed here.
+_M5_FLAG_WORDS = {"corrigendum": "corrigendum", "addendum": "corrigendum", "amendment": "corrigendum",
+                  "extension": "extension", "extended": "extension", "cancel": "cancellation", "withdrawn": "cancellation",
+                  "re-tender": "re-tender", "retender": "re-tender"}
+M5_TABLES = (
+    "CREATE TABLE IF NOT EXISTS opp_alias (alias TEXT, opp_id TEXT, rule TEXT, PRIMARY KEY (alias, opp_id))",
+    "CREATE INDEX IF NOT EXISTS opp_alias_opp ON opp_alias (opp_id)",
+    """CREATE TABLE IF NOT EXISTS opp_change (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT, opp_id TEXT, at REAL, event TEXT, old TEXT, new TEXT, origin TEXT
+    )""",
+    "CREATE INDEX IF NOT EXISTS opp_change_opp ON opp_change (opp_id)",
+    """CREATE TABLE IF NOT EXISTS opp_link_decision (
+        child_id TEXT, parent_id TEXT, decision TEXT, at REAL, actor TEXT, PRIMARY KEY (child_id, parent_id)
+    )""",
+)
+
+
+def _m5_identity(con):
+    have = set(columns(con, "opp"))
+    for col in ("notice_type TEXT DEFAULT ''", "canon_key TEXT DEFAULT ''", "parent_id TEXT DEFAULT ''",
+                "link_rule TEXT DEFAULT ''", "event_flags TEXT DEFAULT '[]'"):
+        if col.split()[0] not in have:
+            con.execute(f"ALTER TABLE opp ADD COLUMN {col}")
+    for ddl in M5_TABLES:
+        con.execute(ddl)
+    con.execute("CREATE INDEX IF NOT EXISTS opp_parent ON opp (parent_id)")
+    rows = con.execute("SELECT id, flags, changes, title, scope, authority FROM opp "
+                       "WHERE COALESCE(flags, '') NOT IN ('', '[]')").fetchall()
+    for row_id, flags, changes, title, scope, authority in rows:
+        try:
+            old = json.loads(flags)
+            kinds = {c.get("kind") for c in json.loads(changes or "[]") if isinstance(c, dict)}
+        except ValueError:
+            continue
+        text = f"{title or ''} {scope or ''} {authority or ''}".lower()
+        events = sorted({f for f in old if f in kinds or not any(
+            w in text for w, v in _M5_FLAG_WORDS.items() if v == f)})
+        con.execute("INSERT OR IGNORE INTO migration_log VALUES (5, ?, 'flags', ?)", (row_id, flags))
+        con.execute("UPDATE opp SET event_flags=? WHERE id=?", (json.dumps(events), row_id))
+
+
 MIGRATIONS = (
     (1, "baseline: the tables db() created up to Phase 2", _m1_baseline),
     (2, "source_health.reason and source_health.ran, backfilled from the Phase 1 error prefix", _m2_health_reason),
     (3, "deadline provenance, manual overrides and audit, AIIB dates, non-tender kinds", _m3_lifecycle),
     (4, "document versions, GeM document checks, deadline candidates from documents", _m4_documents),
+    (5, "notices and tender identity: notice type, strong identifiers, links, events", _m5_identity),
 )
 LATEST = MIGRATIONS[-1][0]
 _WARNED = set()
