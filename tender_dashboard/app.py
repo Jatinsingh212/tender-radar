@@ -925,6 +925,27 @@ def opp_cancellation(opp_id: str, body: dict = Body(...)):
     return {"ok": True, "opp": row[0] if row else None}
 
 
+@app.get("/api/opp/{opp_id:path}/score", dependencies=[Depends(require_token)])
+def opp_score(opp_id: str):
+    """Why a tender scores what it does: the score in use, and the reviewed rules (v2) with the words that gave or
+    removed points (plan Phase 9 item 2). v2 is shown only, until the manager signs off the switch."""
+    with closing(T.db()) as con:
+        r = con.execute("SELECT id, title, scope, authority, kind, docs, source, relevance, themes, score_v2, "
+                        "score_detail, matched_kw FROM opp WHERE id=?", (opp_id,)).fetchone()
+        if r is None:
+            raise HTTPException(404, "no such tender")
+        v2, det = T._v2_of(r)
+        return {"relevance": r["relevance"], "scorer": T.scorer_version(), "themes": json.loads(r["themes"] or "[]"),
+                "v2": v2, "detail": det, "matched_kw": r["matched_kw"] or ""}
+
+
+@app.get("/api/relevance/shadow", dependencies=[Depends(require_token)])
+def relevance_shadow(threshold: int = 25):
+    """The v1 / v2 comparison for the sign-off (plan Phase 9 item 3). Read-only."""
+    with closing(T.db()) as con:
+        return T.relevance_shadow(con, threshold=max(1, min(int(threshold), 100)))
+
+
 @app.get("/api/opp/{opp_id:path}/audit", dependencies=[Depends(require_token)])
 def opp_audit(opp_id: str):
     """The manual values of one tender and its audit trail, newest first."""

@@ -1148,6 +1148,11 @@ details.more > summary::-webkit-details-marker { display: none; }
               <div id="alertPreview"></div>
             </div>
             <div class="panel">
+              <div class="panel-head"><h3>Relevance rules: review</h3><button class="btn sm" data-action="relevance-shadow">Compare</button></div>
+              <p class="desc">The reviewed rules (v2) are computed next to today's on every refresh, in shadow: scores and alerts follow today's rules until <span class="mono">config.toml</span> <span class="mono">[relevance] scorer = "v2"</span> is set after the manager's sign-off.</p>
+              <div id="relevanceShadow"></div>
+            </div>
+            <div class="panel">
               <div class="panel-head"><h3>Source health</h3><button class="btn sm" data-action="health-all" id="healthAllBtn" hidden>Show all</button></div>
               <p class="desc" id="healthSummary">Loading…</p>
               <div style="overflow-x:auto"><table class="simple" id="healthTable"></table></div>
@@ -2063,7 +2068,8 @@ function openDrawer(id) {
   const replacedNote = o.doc_replaced ? `<div class="small warn-text" style="margin-bottom:8px">Document replaced ${esc(fmtDate(localDay(o.doc_replaced)))}: the buttons give the newest file.</div>` : '';
   h += `<div class="section"><h4>Documents</h4>${replacedNote}${docsSection}
     <div style="margin-top:8px"><button class="btn sm ghost" data-action="show-versions">Versions</button></div><div id="versionBox"></div></div>`;
-  if ((o.themes || []).length) h += `<div class="section"><h4>Why it matched</h4><div class="t-tags">${o.themes.map(t => `<span class="tag">${esc(THEME_LABELS[t] || t)}</span>`).join('')}</div></div>`;
+  h += `<div class="section"><h4>Why it matched</h4>${(o.themes || []).length ? `<div class="t-tags">${o.themes.map(t => `<span class="tag">${esc(THEME_LABELS[t] || t)}</span>`).join('')}</div>` : '<div class="small dim">No theme matched.</div>'}
+    <div style="margin-top:8px"><button class="btn sm ghost" data-action="show-score">Explain the score</button></div><div id="scoreBox"></div></div>`;
   if ((o.changes || []).length) h += `<div class="section"><h4>Change history</h4><div class="timeline">${o.changes.slice().reverse().map(changeRow).join('')}</div></div>`;
   if (o.deadline_candidate) {
     const c = o.deadline_candidate;
@@ -2264,6 +2270,23 @@ const ACTIONS = {
     if (item.link && !/^https?:\/\//i.test(item.link)) return toast('The link must start with http:// or https://');
     try { await api('/api/opp', { method: 'POST', json: item }); ['addTitle', 'addAuthority', 'addDeadline', 'addLink', 'addRef', 'addNotes'].forEach(id => { $(id).value = ''; });
       toast('Tender added'); await loadData(); } catch (e) { toast('Could not add: ' + e.message); } },
+  'show-score': async () => { const o = S.sheet; if (!o) return;
+    try { const r = await api(`/api/opp/${encodeURIComponent(o.id)}/score`); const d = r.detail || {};
+      $('scoreBox').innerHTML = `<div class="small" style="margin-top:8px">Score in use: <b>${esc(String(r.relevance))}</b> (${r.scorer === 'v2' ? 'reviewed rules' : "today's rules"}).</div>
+        <div class="small" style="margin-top:4px">Reviewed rules (v2${r.scorer === 'v2' ? '' : ', not in use yet'}): <b>${esc(String(r.v2))}</b>${d.ptype ? ` · type: ${esc(d.ptype)}` : ''}</div>
+        <div class="small mono dim" style="margin-top:4px;word-break:break-word">${esc(d.drivers || '')}</div>
+        ${r.matched_kw ? `<div class="small dim" style="margin-top:4px">Found by the GeM search for “${esc(r.matched_kw)}”.</div>` : ''}`;
+    } catch (e) { toast('Could not explain the score: ' + e.message); } },
+  'relevance-shadow': async () => {
+    $('relevanceShadow').innerHTML = '<div class="small dim">Loading…</div>';
+    try { const r = await api('/api/relevance/shadow');
+      const row = x => `<tr><td class="small"><a href="#" data-action="open" data-id="${esc(x.id)}">${esc((x.title || '').slice(0, 80))}</a><div class="dim mono" style="word-break:break-word">${esc(x.why || '')}</div></td><td class="small">${esc(x.source || '')}</td><td class="small">${x.v1} → <b>${x.v2}</b></td></tr>`;
+      const table = (title, n, xs) => `<div class="small" style="margin-top:10px"><b>${esc(title)}</b> (${n})</div>` + (xs.length ? `<div style="overflow-x:auto"><table class="simple">${xs.map(row).join('')}</table></div>` : '');
+      $('relevanceShadow').innerHTML = `<div class="small" style="margin-top:6px">Scoring ${r.threshold}+: all rows ${r.all.v1} today → ${r.all.v2} reviewed; open ${r.open.v1} → <b>${r.open.v2}</b>.</div>
+        <div class="small dim">Rules in use: ${r.scorer === 'v2' ? 'reviewed (v2)' : "today's (v1)"}.</div>`
+        + table('Open tenders the reviewed rules would add', r.counts.newly_pass, r.newly_pass)
+        + table('Open tenders the reviewed rules would drop', r.counts.newly_fail, r.newly_fail);
+    } catch (e) { $('relevanceShadow').innerHTML = ''; toast('Could not compare: ' + e.message); } },
   'alert-preview': async () => {
     $('alertPreview').innerHTML = '<div class="small dim">Loading…</div>';
     try {

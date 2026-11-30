@@ -34,6 +34,7 @@ import lifecycle  # plan Phase 5
 from lifecycle import today_ist
 import docversions  # plan Phase 7
 import identity  # plan Phase 8
+import relevance_v2  # plan Phase 9
 import dates  # plan Phase 3 item 3
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -129,6 +130,36 @@ def load_config():
             return tomllib.load(f)
     except OSError:
         return {}
+
+
+_SCORER = {}
+
+
+def scorer_version():
+    """[relevance] scorer: "v1" (today's rules, the default) or "v2" (the reviewed rules, after the manager's sign-off;
+    plan Phase 9 item 3). v2 is always computed next to v1 as score_v2; this only says which one is `relevance`."""
+    try:
+        key = (CONFIG, os.path.getmtime(CONFIG))
+    except OSError:
+        key = (CONFIG, None)
+    if key not in _SCORER:
+        v = str((load_config().get("relevance", {}) or {}).get("scorer", "v1")).strip().lower()
+        _SCORER.clear()
+        _SCORER[key] = v if v in ("v1", "v2") else "v1"
+    return _SCORER[key]
+
+
+def score_both(title, scope, authority, kind, docs, source):
+    """(relevance, themes, score_v2, score_detail JSON, ptype). relevance and themes follow scorer_version(); with
+    "v1" they are exactly today's numbers."""
+    rel, themes = score(scored_text(title, scope, authority), kind or "")
+    rel = _rfp_boost(rel, docs or "")
+    v2, v2_themes, bd = relevance_v2.score_v2(title or "", scope or "", authority or "", kind or "", docs or "", source or "")
+    det = relevance_v2.detail(v2, bd, kind)
+    det["v1"] = rel
+    if scorer_version() == "v2":
+        rel, themes = v2, v2_themes
+    return rel, themes, v2, json.dumps(det), det["ptype"]
 
 
 # ---------------------------------------------------------------- portal registry (coverage panel)
@@ -361,8 +392,10 @@ def detect_region(*texts):
 # ---------------------------------------------------------------- storage
 FIELDS = ["source", "title", "authority", "reference", "scope", "location", "published", "deadline", "prebid",
           "value", "emd", "eligibility", "jv", "link", "docs", "kind", "status",
-          "deadline_at", "deadline_source", "deadline_reason"]  # the last three: plan Phase 5 item 3 (migration 3)
+          "deadline_at", "deadline_source", "deadline_reason",  # plan Phase 5 item 3 (migration 3)
+          "matched_kw"]  # the GeM search keyword that found the row (plan Phase 9 item 5, migration 6)
 ALWAYS_SET = {"deadline_reason", "deadline_at"}  # recomputed on every write; other fields keep their stored value when empty
+KEEP_FIRST = {"matched_kw"}  # the stored value wins: the first GeM search that found the row (keyword yield)
 EDITABLE = ("deadline", "prebid", "value", "emd", "eligibility", "jv", "status", "title", "authority", "link")
 STATUSES = ("open", "closed", "awarded", "cancelled", "stale")
 TRACKED = ["title", "deadline", "prebid", "status", "value", "emd", "eligibility", "jv", "docs"]
@@ -455,11 +488,19 @@ def upsert(con, item, now=None):
     text_flags = identity.text_flags(item["title"] or (old["title"] if old is not None else ""), ntype)
     if not item["location"]:
         item["location"] = detect_region(item["title"], item["authority"], item["scope"])
+    _m = (lambda k: item[k] or (old[k] if old is not None else "") or "")  # stored values where the scrape is empty
+    score_v2, v2_themes, _bd = relevance_v2.score_v2(_m("title"), _m("scope"), _m("authority"), _m("kind"),
+                                                     _m("docs"), _m("source"))
+    _det = relevance_v2.detail(score_v2, _bd, _m("kind"))
+    _det["v1"] = rel
+    score_detail, ptype = json.dumps(_det), _det["ptype"]
+    if scorer_version() == "v2":  # after the manager's sign-off only (plan Phase 9 item 3)
+        rel, themes = score_v2, v2_themes
     if old is None:
         con.execute(f"INSERT INTO opp (id,{','.join(FIELDS)},relevance,themes,flags,changes,first_seen,last_seen,last_changed,"
-                    f"notice_type) VALUES (?,{','.join('?' * len(FIELDS))},?,?,?,?,?,?,?,?)",
+                    f"notice_type,score_v2,score_detail,ptype) VALUES (?,{','.join('?' * len(FIELDS))},?,?,?,?,?,?,?,?,?,?,?)",
                     [item["id"]] + [item[k] for k in FIELDS] + [rel, json.dumps(themes), json.dumps(sorted(text_flags)),
-                                                               "[]", now, now, now, ntype])
+                                                               "[]", now, now, now, ntype, score_v2, score_detail, ptype])
         _record_docs(con, item["id"], "", item["docs"], now)
         return "new"
     if old["manual"]:
@@ -494,10 +535,12 @@ def upsert(con, item, now=None):
         identity.record_event(con, item["id"], "cancelled", old["status"], "cancelled", "scrape", now)
     flags = identity.merge_flags(text_flags, events)
     con.execute(f"UPDATE opp SET {','.join(f'{k}=?' for k in FIELDS)}, relevance=?, themes=?, flags=?, changes=?, last_seen=?, "
-                "notice_type=?, event_flags=?" + (", last_changed=?" if diff else "") + " WHERE id=?",
-                [item[k] if k in ALWAYS_SET else (item[k] or old[k]) for k in FIELDS]
+                "notice_type=?, event_flags=?, score_v2=?, score_detail=?, ptype=?" + (", last_changed=?" if diff else "")
+                + " WHERE id=?",
+                [item[k] if k in ALWAYS_SET else (old[k] or item[k]) if k in KEEP_FIRST else (item[k] or old[k])
+                 for k in FIELDS]
                 + [rel, json.dumps(themes), json.dumps(flags), json.dumps(changes[-20:]), now, ntype,
-                   json.dumps(sorted(events))]
+                   json.dumps(sorted(events)), score_v2, score_detail, ptype]
                 + ([now] if diff else []) + [item["id"]])
     if any(k == "deadline" for k, _, _ in diff):
         con.execute("UPDATE opp SET alerted_deadline=0 WHERE id=?", (item["id"],))  # new date -> new reminders
@@ -647,18 +690,71 @@ def _rfp_boost(rel, docs_json):
 
 
 def rescore(con):
-    """Re-apply the current relevance rules and region detection to every stored row."""
-    for r in con.execute("SELECT id,title,scope,authority,kind,location,source,manual,docs,deadline,deadline_reason "
-                         "FROM opp").fetchall():
-        rel, themes = score(scored_text(r["title"], r["scope"], r["authority"]), r["kind"] or "")
-        rel = _rfp_boost(rel, r["docs"])
-        loc = r["location"]
-        if not r["manual"]:
-            loc = detect_region(r["title"], r["authority"], r["scope"]) or ("India" if r["source"] == "World Bank" else "")
+    """Re-apply the relevance rules (v1 and the v2 shadow), region detection and deadline reasons to every stored row.
+    A location already stored (the portal's, or a person's) is kept: it used to be overwritten by the detected one
+    (CHG-18). Only rows whose values change are written. Returns how many were."""
+    n = 0
+    for r in con.execute("SELECT id,title,scope,authority,kind,location,source,docs,deadline,deadline_reason,relevance,"
+                         "themes,score_v2,score_detail,ptype FROM opp").fetchall():
+        rel, themes, v2, det, pt = score_both(r["title"], r["scope"], r["authority"], r["kind"], r["docs"], r["source"])
+        loc = r["location"] or detect_region(r["title"], r["authority"], r["scope"]) or \
+            ("India" if r["source"] == "World Bank" else "")
         reason = lifecycle.deadline_reason(r["source"], r["kind"], r["deadline"])
-        con.execute("UPDATE opp SET relevance=?, themes=?, location=?, deadline_reason=? WHERE id=?",
-                    (rel, json.dumps(themes), loc, reason, r["id"]))
+        new = (rel, json.dumps(themes), loc, reason, v2, det, pt)
+        if new != (r["relevance"], r["themes"], r["location"], r["deadline_reason"], r["score_v2"], r["score_detail"],
+                   r["ptype"]):
+            con.execute("UPDATE opp SET relevance=?, themes=?, location=?, deadline_reason=?, score_v2=?, score_detail=?, "
+                        "ptype=? WHERE id=?", new + (r["id"],))
+            n += 1
+    return n
 
+
+
+def _v2_of(r):
+    """score_v2 and its detail for a row; computed on the fly for a row the rescore has not reached yet."""
+    if r["score_v2"] is not None and r["score_detail"]:
+        return r["score_v2"], json.loads(r["score_detail"])
+    v2, _, bd = relevance_v2.score_v2(r["title"] or "", r["scope"] or "", r["authority"] or "", r["kind"] or "",
+                                      r["docs"] or "", r["source"] or "")
+    return v2, relevance_v2.detail(v2, bd, r["kind"])
+
+
+def relevance_shadow(con, threshold=25, limit=60):
+    """v1 against v2 (plan Phase 9 item 3): how many rows each lets through (all and open), by source, the open rows
+    whose decision would change, and GeM keyword yield. Read-only."""
+    rows = con.execute("SELECT id, title, scope, authority, kind, docs, source, status, deadline, relevance, score_v2, "
+                       "score_detail, matched_kw FROM opp").fetchall()
+    out = {"scorer": scorer_version(), "threshold": threshold, "all": {"v1": 0, "v2": 0}, "open": {"v1": 0, "v2": 0},
+           "by_source": {}, "newly_pass": [], "newly_fail": [], "gem_keywords": {}}
+    for r in rows:
+        v1 = int(r["relevance"] or 0)
+        v2, det = _v2_of(r)
+        is_open = (r["status"] or "") == "open"
+        src = out["by_source"].setdefault(r["source"] or "", {"v1": 0, "v2": 0, "open_v1": 0, "open_v2": 0})
+        for key, val in (("v1", v1), ("v2", v2)):
+            if val >= threshold:
+                out["all"][key] += 1
+                src[key] += 1
+                if is_open:
+                    out["open"][key] += 1
+                    src["open_" + key] += 1
+        if is_open and (v1 >= threshold) != (v2 >= threshold):
+            out["newly_pass" if v2 >= threshold else "newly_fail"].append(
+                {"id": r["id"], "title": r["title"], "source": r["source"], "deadline": r["deadline"], "v1": v1, "v2": v2,
+                 "why": det.get("drivers", ""), "ptype": det.get("ptype", "")})
+        if r["source"] == "GeM" and r["matched_kw"]:
+            k = out["gem_keywords"].setdefault(r["matched_kw"], {"rows": 0, "open": 0, "v1": 0, "v2": 0})
+            k["rows"] += 1
+            k["open"] += is_open
+            k["v1"] += v1 >= threshold
+            k["v2"] += v2 >= threshold
+    out["newly_pass"].sort(key=lambda x: -x["v2"])
+    out["newly_fail"].sort(key=lambda x: -x["v1"])
+    out["counts"] = {"newly_pass": len(out["newly_pass"]), "newly_fail": len(out["newly_fail"])}
+    out["newly_pass"], out["newly_fail"] = out["newly_pass"][:limit], out["newly_fail"][:limit]
+    out["by_source"] = sorted(({"source": k, **v} for k, v in out["by_source"].items() if v["v1"] or v["v2"]),
+                              key=lambda x: -(x["v1"] + x["v2"]))
+    return out
 
 # ---------------------------------------------------------------- source: World Bank (official API)
 WB_API = "https://search.worldbank.org/api/v2/procnotices"
@@ -1064,6 +1160,7 @@ def fetch_gem(progress, cfg):
                         "deadline": deadline,
                         "link": f"{GEM}/showbidDocument/{doc_id}" if doc_id else f"{GEM}/all-bids",
                         "status": "open",
+                        "matched_kw": kw,  # which search found it: keyword yield (plan Phase 9 item 5)
                     })
                 if fresh == 0:
                     break  # newest-first: nothing new means stop paging

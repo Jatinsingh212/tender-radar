@@ -261,12 +261,24 @@ def _m5_identity(con):
         con.execute("UPDATE opp SET event_flags=? WHERE id=?", (json.dumps(events), row_id))
 
 
+# ---------------------------------------------------------------- migration 6: relevance v2 in shadow (Phase 9)
+# score_v2 and score_detail (the v2 score and its explanation, computed next to v1 on every write), ptype (a derived
+# procurement type that never overwrites kind) and matched_kw (the GeM search keyword that found the row, so keyword
+# yield can be measured). Columns only: the next refresh's rescore fills them; relevance itself is unchanged.
+def _m6_relevance(con):
+    have = set(columns(con, "opp"))
+    for col in ("score_v2 INTEGER", "score_detail TEXT DEFAULT ''", "ptype TEXT DEFAULT ''", "matched_kw TEXT DEFAULT ''"):
+        if col.split()[0] not in have:
+            con.execute(f"ALTER TABLE opp ADD COLUMN {col}")
+
+
 MIGRATIONS = (
     (1, "baseline: the tables db() created up to Phase 2", _m1_baseline),
     (2, "source_health.reason and source_health.ran, backfilled from the Phase 1 error prefix", _m2_health_reason),
     (3, "deadline provenance, manual overrides and audit, AIIB dates, non-tender kinds", _m3_lifecycle),
     (4, "document versions, GeM document checks, deadline candidates from documents", _m4_documents),
     (5, "notices and tender identity: notice type, strong identifiers, links, events", _m5_identity),
+    (6, "relevance v2 in shadow: score_v2, score_detail, ptype, matched GeM keyword", _m6_relevance),
 )
 LATEST = MIGRATIONS[-1][0]
 _WARNED = set()
