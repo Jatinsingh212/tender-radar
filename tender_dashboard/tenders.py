@@ -2062,6 +2062,7 @@ def enrich_from_docs(progress=lambda m, f: None, cfg=None):
                 continue
             if not (r["deadline"] or "").strip():
                 _deadline_candidate(con, r["id"], pages, url, hashlib.sha256(body).hexdigest())
+                con.commit()
             upd, vals = [], []
             if not (r["eligibility"] or "").strip():
                 elig = _doc_section(text,

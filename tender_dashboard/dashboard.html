@@ -1456,8 +1456,11 @@ const FLAG = { cancellation: ['b-bad', 'Cancelled'], eligibility_change: ['b-war
 const flagBadges = o => (o.flags || []).map(f => { const [c, t] = FLAG[f] || ['b-info', f.replace(/[_-]+/g, ' ')]; return `<span class="badge ${c}">${esc(t)}</span>`; }).join('');
 const changeRow = c => {
   const when = esc(new Date(c.at * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }));
-  if (c.field === 'docs')   // routine capture, not a real change: one clean line, no URLs
-    return `<div class="tl-item"><span class="mono dim">${when}</span><div><b>Bid documents</b> captured — RFP + bid file ready below</div></div>`;
+  if (c.field === 'docs') {  // routine capture: one clean line, no URLs
+    const which = { rfp: 'RFP', bid: 'Bid document' }[c.role] || 'Bid documents';
+    const what = !c.role ? 'captured — RFP + bid file ready below' : !c.to ? 'removed by the portal' : c.from ? 'replaced by a new file' : 'captured';
+    return `<div class="tl-item"><span class="mono dim">${when}</span><div><b>${which}</b> ${what}</div></div>`;
+  }
   const fld = { deadline: 'Bid due', prebid: 'Pre-bid', eligibility: 'Eligibility', jv: 'Consortium / JV' }[c.field] || c.field;
   return `<div class="tl-item"><span class="mono dim">${when}</span><div><b>${esc(fld)}</b>: <span class="muted">${esc((c.from || '—').slice(0, 90))}</span> → <b>${esc(String(c.to || '').slice(0, 90))}</b></div></div>`;
 };
@@ -2043,9 +2046,18 @@ function openDrawer(id) {
       : `${esc(o.source || 'This portal')} keeps bid files behind login &mdash; open the portal page to download them directly.`;
     docsSection = `<div class="muted sm">${waiting}</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">${portalBtn}</div>`;
   }
-  h += `<div class="section"><h4>Documents</h4>${docsSection}</div>`;
+  const replacedNote = o.doc_replaced ? `<div class="small warn-text" style="margin-bottom:8px">Document replaced ${esc(fmtDate(localDay(o.doc_replaced)))}: the buttons give the newest file.</div>` : '';
+  h += `<div class="section"><h4>Documents</h4>${replacedNote}${docsSection}
+    <div style="margin-top:8px"><button class="btn sm ghost" data-action="show-versions">Versions</button></div><div id="versionBox"></div></div>`;
   if ((o.themes || []).length) h += `<div class="section"><h4>Why it matched</h4><div class="t-tags">${o.themes.map(t => `<span class="tag">${esc(THEME_LABELS[t] || t)}</span>`).join('')}</div></div>`;
   if ((o.changes || []).length) h += `<div class="section"><h4>Change history</h4><div class="timeline">${o.changes.slice().reverse().map(changeRow).join('')}</div></div>`;
+  if (o.deadline_candidate) {
+    const c = o.deadline_candidate;
+    h += `<div class="alert-box">${icon('calendar', 'sm')}<div><b>Deadline found in the document: ${esc(fmtDate(c.value))}</b> (page ${esc(String(c.page))})
+      <div class="small muted" style="margin-top:4px">“${esc(c.evidence || '')}”</div>
+      <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap"><button class="btn sm" data-action="candidate" data-accept="1">Use this date</button><button class="btn sm ghost" data-action="candidate" data-accept="0">Not right</button></div>
+      <div class="small dim" style="margin-top:4px">Not used until confirmed; confirming records it in the audit trail.</div></div></div>`;
+  }
   h += `<div class="section"><h4>Correct the deadline</h4><div class="form-grid">
       <input class="field" type="date" id="editDeadline" value="${esc(o.deadline || '')}" aria-label="Deadline">
       <input class="field" id="editReason" placeholder="Reason, e.g. corrigendum of 2 Dec" aria-label="Reason">
@@ -2187,6 +2199,21 @@ const ACTIONS = {
   'clear-deadline': async () => { const o = S.sheet; if (!o) return; const reason = $('editReason').value.trim() || 'back to the portal date';
     try { const r = await api(`/api/opp/${encodeURIComponent(o.id)}`, { method: 'PATCH', json: { changes: { deadline: null }, reason } });
       if (r.opp) Object.assign(o, r.opp); toast('Portal date restored'); openDrawer(o.id); render(); } catch (e) { toast('Could not save: ' + e.message); } },
+  'show-versions': async () => { const o = S.sheet; if (!o) return;
+    try { const r = await api(`/api/opp/${encodeURIComponent(o.id)}/docs`);
+      const docs = r.docs || [];
+      const role = x => ({ rfp: 'RFP', bid: 'Bid document' }[x] || x);
+      const state = x => ({ current: 'current', replaced: 'replaced', removed: 'removed by the portal' }[x] || x);
+      $('versionBox').innerHTML = docs.length ? `<table class="simple" style="margin-top:8px"><tr><th>Document</th><th>Seen</th><th>Versions read</th></tr>` + docs.map(d => `<tr>
+        <td class="small"><b>${esc(role(d.role))}</b> <span class="dim">${esc(state(d.state))}</span></td>
+        <td class="small">${esc(fmtDate(localDay(d.first_seen)))}</td>
+        <td class="small">${(d.versions || []).length ? d.versions.map(v => `${esc(fmtDate(localDay(v.fetched_at)))} · ${Math.round((v.size || 0) / 1024)} KB · <span class="mono dim">${esc((v.sha256 || '').slice(0, 10))}</span>`).join('<br>') : '<span class="dim">not read yet</span>'}</td></tr>`).join('') + '</table>'
+        : '<div class="small dim" style="margin-top:8px">No documents recorded yet.</div>';
+    } catch (e) { toast('Could not load the versions: ' + e.message); } },
+  'candidate': async el => { const o = S.sheet; if (!o || !o.deadline_candidate) return; const accept = el.dataset.accept === '1';
+    try { const r = await api(`/api/opp/${encodeURIComponent(o.id)}/deadline_candidate`, { method: 'POST', json: { value: o.deadline_candidate.value, accept } });
+      if (r.opp) Object.assign(o, r.opp); if (!accept) o.deadline_candidate = null;
+      toast(accept ? 'Deadline set from the document' : 'Suggestion dismissed'); openDrawer(o.id); render(); } catch (e) { toast('Could not save: ' + e.message); } },
   'show-audit': async () => { const o = S.sheet; if (!o) return;
     try { const r = await api(`/api/opp/${encodeURIComponent(o.id)}/audit`);
       const rows = r.audit || [];
