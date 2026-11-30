@@ -359,3 +359,20 @@ def test_gep_pass_and_requests_end_by_the_deadline():
 def test_cloud_page_does_not_wait_for_the_refresh():
     page = open(T.HERE + "/dashboard.html", encoding="utf-8").read()
     assert "async function cloudRefresh()" in page and "if (S.data && S.data.serverless) return cloudRefresh();" in page
+
+
+def test_steps_left_out_last_time_go_first(tmp_db, monkeypatch):
+    order = []
+    cfg = {"refresh": {"budget_secs": 120}, "notify": {"deadlines": {"enabled": False}}}
+    monkeypatch.setattr(T, "load_config", lambda: cfg)
+    monkeypatch.setattr(T, "refresh_steps", lambda cfg, cursors=None: [
+        (n, True, lambda p, n=n: order.append(n) or ([] if n not in T.LATE_STEPS else 0))
+        for n in ("World Bank", "GeM", "Static portals", "CPPP", "State portals (GeP)", "Document enrichment", "Money fields")])
+    con = T.db()
+    con.execute("INSERT OR REPLACE INTO meta VALUES ('last_refresh', ?)",
+                (json.dumps({"at": 1, "not_run": ["CPPP", "State portals (GeP)", "Money fields"]}),))
+    con.commit()
+    con.close()
+    T.refresh()
+    assert order == ["CPPP", "State portals (GeP)", "World Bank", "GeM", "Static portals", "Document enrichment",
+                     "Money fields"]

@@ -2749,6 +2749,12 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
     rotation = load_rotation(con)
     cursors = {group: {"start": rotation.get(group, 0)} for group in ROTATION_GROUPS.values()}
     steps = refresh_steps(cfg, cursors)
+    if budget_end is not None:
+        # steps the budget left out last time go first this time (the late steps stay last), so a slow GeM or
+        # static pass cannot keep CPPP and GeP from ever running in the cloud
+        skipped_last = set((_meta_json(con, "last_refresh", {}) or {}).get("not_run") or [])
+        steps = [s for _, s in sorted(enumerate(steps), key=lambda e: (e[1][0] in LATE_STEPS,
+                                                                        e[1][0] not in skipped_last, e[0]))]
     gated = {"CPPP", "State portals (GeP)"}  # portals behind a CAPTCHA (plan decision D7)
     try:
         health = {r["name"]: dict(r) for r in con.execute("SELECT * FROM source_health").fetchall()}
