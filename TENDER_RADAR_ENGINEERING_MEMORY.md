@@ -240,6 +240,11 @@ Line numbers refer to the code as of 2026-11-28 17:57.
   - Change its word lists only with a new blind holdout. The labelled fixture is AI-labelled until D12.
 - **A Vercel deploy can upload and still create nothing** ("fetch failed"). Check `vercel ls` and redeploy; Cloudflare
   may already serve the new page, so retry at once.
+- **The PC sends rows to production only through `push_rows()`.**
+  - It sends changes since `meta.push_state.ack` plus the ids it saw again, and the full book weekly.
+  - Never add another push loop.
+  - `/api/push_tenders` must stay idempotent, because a failed run is resent whole.
+- **On the cloud, swap the database file only through `cloudsync.download()`.** It takes the write gate.
 
 ## 5. Credentials (names and consumers only)
 

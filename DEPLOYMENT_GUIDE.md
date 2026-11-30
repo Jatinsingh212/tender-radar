@@ -146,6 +146,9 @@ through a crafted link. To invalidate every session:
 - **The PC worker** (`RUN_TENDER_RADAR.cmd`) pushes rows to production after each refresh, using the push key. It
   is resolved from `TENDER_PUSH_KEY`, then `config.local.toml`, then `config.toml`.
 - **Credentials are never rotated or moved** without the manager (plan section 9.3).
+- **PC pushes** (Phase 10): each run sends only the rows that changed since the last acknowledged push, plus the
+  ids it saw again; the full open book goes every `[push] mirror_every_days` (default 7, not in `config.toml`, so
+  the default applies). `0` sends the full book on every run, as before.
 - **The service worker** keeps the page and the last tender list for offline use (cache `tender-radar-v8`). A
   changed `sw.js` reaches each device on its next visit. A 401 removes the offline list, so a signed-out or revoked
   device stops showing tenders offline.
@@ -168,3 +171,4 @@ through a crafted link. To invalidate every session:
 | 2026-11-29 | Faster bundled CAPTCHA models (owner-approved): `*_int8_noconv.onnx` | `789fdbb` | Vercel `tender-radar-kvz6owagh` (function 109 MB) | CLI lost its connection ("fetch failed"); `vercel inspect` showed Ready and aliased. Health 200 on both sites; `/api/data` and `/api/push_health` 401; page 200; no runtime errors; tests 329 passed |
 | 2026-11-30 | Phase 8: notice classifier, strong-identifier links (no merges), suggestions, linked cancellations, opp_change, alert switches off with shadow counts, migration 5 | `c9a2238` | Vercel `tender-radar-q5xqs6odn`, Cloudflare `129841a5` | Health 200 on both sites, `last_refresh_at` unchanged; `/api/data`, `/api/opp/x/related`, `POST /link`, `POST /cancellation` 401 without sign-in; NIC PDF 200; Phase 8 page served; no runtime errors; tests 408 passed |
 | 2026-11-30 | Phase 9: relevance v2 in shadow (score_v2, score_detail, ptype), score explanation, v1/v2 comparison, GeM keyword yield, rescore keeps locations, migration 6 | `548f3ed` | Vercel `tender-radar-qg6ez2qhu` (first CLI run "fetch failed" with no deployment; retry Ready, aliased), Cloudflare `060bb372` | Health 200 on both sites, `last_refresh_at` unchanged; `/api/data`, `/api/opp/x/score`, `/api/relevance/shadow` 401 without sign-in; NIC PDF 200; Phase 9 page served; no runtime errors; tests 422 passed |
+| 2026-11-30 | Phase 10: unchanged saves skipped, write gate, one PC push path (changes + seen ids, weekly mirror, retries), indexes (migration 7), batched seen marks | `aa7b701` | Vercel `tender-radar-i0txh1l4e`, Cloudflare `15e67bab` | Health 200 on both sites, `last_refresh_at` unchanged; `/api/data`, `/api/review` 401 without sign-in; `/api/push_tenders` 401 without the key; NIC PDF 200; no runtime errors; tests 431 passed |

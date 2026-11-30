@@ -5,6 +5,71 @@ it back.
 
 ---
 
+## 2026-11-30: Phase 10, database and sync integrity (deployed to Vercel and Cloudflare)
+
+**Owner's instruction.** Continue through all phases without stopping. Three parts of this phase wait for decisions
+and were left out:
+- user state with the cloud as the system of record (D13);
+- backup access and retention (D25);
+- the gzip dual write: like D23's conditional writes, it needs a check on a separate Blob store before production.
+
+**Changed** (commit `aa7b701` on `main`):
+1. **Unchanged saves are skipped (SYNC-10).** `cloudsync.upload` skips the 5 MB PUT when the database file is
+   byte-identical to the copy last downloaded or uploaded on this instance. Create-only uploads are never skipped.
+2. **Write gate (SYNC-15).**
+   - Every signed-in `/api` request holds the gate shared.
+   - A download takes it exclusively to swap the file. It waits up to 20 s; if the gate is still held, it raises
+     `Busy` and the request treats that as a failed check.
+   - A running request therefore never has its file replaced underneath it. Its writes used to go to the unlinked
+     old file.
+3. **One PC push path (SYNC-19).** `push_rows()` replaces the per-run changed-items push and the full mirror on every
+   run.
+   - It sends the rows new or changed since the last acknowledged push, plus the ids seen again unchanged. The live
+     app only moves their `last_seen`, and re-opens a stale row.
+   - The full open book goes every `[push] mirror_every_days`, by default 7.
+   - Requests carry 500 rows and retry with backoff on network errors, 5xx and 429.
+   - The acknowledgement moves only when every request succeeded.
+   - `/api/push_tenders` accepts `seen[]`.
+   - This takes effect on the PC when its app restarts.
+4. **Migration 7 (SYNC-18).** Two indexes: `(status, deadline)` and the page order.
+5. **Batched "seen" marks.** The page sends them in one request, 3 s after the last opened tender, and on page hide.
+
+**Evidence.**
+- Index timings on the real-data copy:
+
+  | Query | Before | After |
+  |---|---|---|
+  | Reminders and close sweep | 3.3-3.6 ms (full scan) | 0.1-0.3 ms (index search) |
+  | Open count | 3.3 ms | 0.03 ms |
+  | Page list | 58 ms | 42 ms |
+
+- Tests: 431 passed, 9 of them new. They cover:
+  - the skipped PUT;
+  - the gate making a download wait or give up without touching the file;
+  - mirror weekly and changes in between;
+  - a failed push keeping the acknowledgement;
+  - retries only for failures that can pass;
+  - `seen` ids re-opening a stale row;
+  - the indexes being used;
+  - the page batching.
+- Safe preview: three opened tenders produced one request with three ids, after 3 s.
+- Asset check: none changed.
+
+**Deployed.**
+- Vercel `tender-radar-i0txh1l4e` (first try), then Cloudflare `15e67bab`.
+- Smoke test on both sites:
+  - health 200, `last_refresh_at` unchanged;
+  - `/api/data` and `/api/review` 401 without sign-in;
+  - `/api/push_tenders` 401 without the key;
+  - NIC PDF 200;
+  - no runtime errors.
+
+**Rollback.**
+- `git revert aa7b701`, or promote Vercel `tender-radar-qg6ez2qhu`. The indexes stay; they are harmless.
+- `[push] mirror_every_days = 0` restores the full mirror on every run.
+
+---
+
 ## 2026-11-30: Phase 9, relevance v2 in shadow (deployed to Vercel and Cloudflare)
 
 **Owner's instruction.** Continue through all phases without stopping. Scores and alerts do not change:

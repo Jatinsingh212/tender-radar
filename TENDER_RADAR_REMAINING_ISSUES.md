@@ -229,12 +229,12 @@ How to read the table:
 
 | ID | Severity | Title | Category | Effort | Check | Note | Status |
 |---|---|---|---|---|---|---|---|
-| CHG-15 | P2 | Notes/stars/reminder state are per-instance and can be wiped by a seed fallback | sync | M | inspector |  | open |
-| SYNC-10 | P2 | Every write uploads the full uncompressed 5.16 MB DB | performance | M | audit-confirmed |  | open |
-| SYNC-11 | P2 | User state is split between the PC DB and the cloud DB | data_integrity | M | inspector |  | open |
-| SYNC-15 | P2 | download() can swap the DB file under an open connection | sync | M | inspector |  | in progress: no download swap while a change is being written (07aba0f, live 2026-11-29); readers are Phase 10 |
-| SYNC-18 | P3 | Indexes are not a critical gap; add only a minimal pair later | performance | S | inspector |  | open |
-| SYNC-19 | P3 | Three redundant PC push paths; mirror_all resends every row and stops at the first failure | sync | M | inspector |  | open |
+| CHG-15 | P2 | Notes/stars/reminder state are per-instance and can be wiped by a seed fallback | sync | M | inspector |  | in progress: seed.db carries no user state (make_seed.py) and a seed copy is never uploaded (Phase 1); per-instance user state waits for D13 |
+| SYNC-10 | P2 | Every write uploads the full uncompressed 5.16 MB DB | performance | M | audit-confirmed |  | in progress (aa7b701, live 2026-11-30): a save is skipped when the file is unchanged, and 'seen' marks go in one batched request; the gzip object (a smaller PUT) waits for a check on a separate Blob store, as D23 |
+| SYNC-11 | P2 | User state is split between the PC DB and the cloud DB | data_integrity | M | inspector |  | open: making the cloud the system of record for user state and giving the PC a read-only copy needs D13 |
+| SYNC-15 | P2 | download() can swap the DB file under an open connection | sync | M | inspector |  | fixed (aa7b701, live 2026-11-30): a read/write gate; a download swaps the file only when no request on the instance is using it (waits up to 20 s, else the check counts as failed); tests/test_phase10.py |
+| SYNC-18 | P3 | Indexes are not a critical gap; add only a minimal pair later | performance | S | inspector |  | fixed (aa7b701, live 2026-11-30): migration 7 adds (status, deadline) and the page-order index; measured: reminder and close-sweep queries 3.3-3.6 ms -> 0.1-0.3 ms, page list 58 -> 42 ms |
+| SYNC-19 | P3 | Three redundant PC push paths; mirror_all resends every row and stops at the first failure | sync | M | inspector |  | fixed (aa7b701): one PC push path (changes since the last acknowledged push plus the ids seen again; the full book weekly; 500 rows per request; retries with backoff; acknowledged only on success); live once the PC app restarts |
 | SYNC-22 | P3 | Daily Blob backups are never deleted; a retention policy needs the manager | data_integrity | S | Phase 1 review | D25 | open |
 
 ## Phase 11: Scheduling and performance (10)

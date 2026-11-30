@@ -31,6 +31,7 @@ connection.
 | 4 | Phase 7 documents: tables `doc`, `doc_version` (append-only), `doc_check` and `deadline_candidate`. The backfill adds one `current` `doc` row per URL in `opp.docs` (idempotent, no download). `opp` is not touched. See `DOCUMENT_VERSIONING.md` |
 | 5 | Phase 8 identity: `opp.notice_type`, `canon_key`, `parent_id`, `link_rule`, `event_flags`; tables `opp_alias` (derived, rebuilt by `identity.relink`), `opp_change` (append-only events) and `opp_link_decision`. `event_flags` is filled from the old flags; the old flags go to `migration_log` for `tools/reverse_migration_5.py`. `opp.flags` is recomputed by the relink step at the end of each refresh |
 | 6 | Phase 9 relevance shadow: `opp.score_v2`, `score_detail` (JSON: version, drivers, gate, ptype, v1), `ptype` (derived procurement type, never overwrites `kind`), `matched_kw` (the first GeM search keyword that found the row). Columns only; the rescore fills them |
+| 7 | Phase 10 indexes: `opp_status_deadline (status, deadline)` and `opp_order ((deadline=''), deadline)`. No row changes |
 
 Rules for a new migration: append a step to `migrations.MIGRATIONS`. Never edit or reorder a released step. Keep it
 additive, and test it on copies of `tenders.db` and `seed.db`.

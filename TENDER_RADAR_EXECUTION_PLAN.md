@@ -39,7 +39,18 @@ Switching the policy, and turning those switches on, need the manager's sign-off
 - Waiting: the switch to v2 needs the manager's sign-off (preview gate), and D12 labels replace the AI labels in
   the test fixture. SRC-10 moves with the switch.
 
-Next: Phase 10 (database and sync integrity).
+**Phase 10 deployed (2026-11-30):** Vercel `tender-radar-i0txh1l4e` and Cloudflare `15e67bab`, from `aa7b701`.
+- Done:
+  - item 1 without the gzip object;
+  - item 2;
+  - item 3's seed part, which was already true;
+  - items 4 and 5.
+- Waiting:
+  - the gzip dual write needs a separate-store check, as D23;
+  - user state needs D13;
+  - backup access needs D25.
+
+Next: Phase 11 (scheduling and performance).
 (deadlines).
 Baseline taken 2026-11-28 (read-only) · plan v2 written 2026-11-29, after an independent three-lens review covering
 factual accuracy, safety and completeness · owner: Claude (principal engineer) · approvals: you and the manager.
