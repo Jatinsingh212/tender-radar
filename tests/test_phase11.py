@@ -60,7 +60,7 @@ def test_no_budget_on_the_pc_by_default(monkeypatch):
     monkeypatch.setattr(T, "SERVERLESS", False)
     assert T.refresh_budget({}) is None
     monkeypatch.setattr(T, "SERVERLESS", True)
-    assert T.refresh_budget({}) == 220 and T.refresh_budget({"refresh": {"budget_secs": 0}}) is None
+    assert T.refresh_budget({}) == 190 and T.refresh_budget({"refresh": {"budget_secs": 0}}) is None
 
 
 # ------------------------------------------------------------------ scheduler backoff (SYNC-13)
@@ -304,3 +304,58 @@ def test_gep_serverless_stops_on_connection_failures(monkeypatch):
     visit = G._Visit()
     assert G.fetch_portal_serverless(GEP, visit=visit, attempts=8) == []
     assert len(gets) == 3 and visit.record([], 1)["outcome"] == "NETWORK_FAILURE"
+
+
+
+# ------------------------------------------------------------------ the cloud run must fit 300 s (2026-11-30 12:03)
+def test_rescore_in_slices_continues_where_it_stopped(tmp_db, monkeypatch):
+    con = T.db()
+    for i in range(250):
+        T.upsert(con, {"id": f"r:{i:03d}", "source": "UNDP", "title": f"Study {i}", "status": "open"})
+    con.execute("UPDATE opp SET score_v2=NULL")
+    con.execute("DELETE FROM meta WHERE k IN ('rescore_hash', 'rescore_progress')")
+    con.commit()
+    passes = 0
+    while T.rescore_if_rules_changed(con, deadline=0) is not None:  # a deadline already gone: one slice per call
+        passes += 1
+        assert passes < 10
+    assert passes == 3  # 100 + 100 + 50 rows
+    assert con.execute("SELECT COUNT(*) FROM opp WHERE score_v2 IS NULL").fetchone()[0] == 0
+    assert con.execute("SELECT 1 FROM meta WHERE k='rescore_progress'").fetchone() is None
+    con.close()
+
+
+def test_cloud_steps_get_the_runs_end_and_the_links_wait(tmp_db, monkeypatch):
+    import fetch_stategep as G
+    seen = {}
+    cfg = {"refresh": {"budget_secs": 120}, "stategep": {"portals": [{"name": "X", "base": "https://x.example.test"}]},
+           "static": {"enabled": False}, "gem": {"enabled": False}, "notify": {"deadlines": {"enabled": False}}}
+    monkeypatch.setattr(T, "SERVERLESS", True)
+    monkeypatch.setattr(T, "load_config", lambda: cfg)
+    for name in ("fetch_worldbank", "fetch_adb", "fetch_undp"):
+        monkeypatch.setattr(T, name, lambda *a, **k: [])
+    monkeypatch.setattr(T, "fetch_cppp", lambda p, cfg, deadline_ts=None, cursor=None: seen.setdefault("cppp", deadline_ts) and [])
+    monkeypatch.setattr(G, "fetch_stategep_serverless_all", lambda p, cfg, cursor=None, deadline=None: seen.setdefault("gep", deadline) and [])
+    monkeypatch.setattr(T, "enrich_from_docs", lambda p, cfg: 0)
+    monkeypatch.setattr(T, "enrich_money", lambda p, cfg: 0)
+    monkeypatch.setattr(T, "require_module", lambda *a, **k: None)
+    monkeypatch.setattr(T, "WRAP_SECS", 0)  # the wrap-up is already late: the links wait for the next run
+    t0 = time.time()
+    T.refresh()
+    assert seen["gep"] and seen["gep"] <= t0 + 121 and seen["cppp"] <= t0 + 121
+    con = T.db()
+    meta = json.loads(con.execute("SELECT v FROM meta WHERE k='last_refresh'").fetchone()[0])
+    assert meta["deferred"] == ["notice links"] and T.RUN_END is None
+    con.close()
+
+
+def test_gep_pass_and_requests_end_by_the_deadline():
+    import fetch_stategep as G
+    now = time.time()
+    assert G._within(45, None) == 45 and 9 < G._within(45, now + 10) <= 10 and G._within(45, now - 5) == 0
+    assert G._request_timeout(35, None) == 35 and G._request_timeout(35, now + 2) == 5.0
+
+
+def test_cloud_page_does_not_wait_for_the_refresh():
+    page = open(T.HERE + "/dashboard.html", encoding="utf-8").read()
+    assert "async function cloudRefresh()" in page and "if (S.data && S.data.serverless) return cloudRefresh();" in page

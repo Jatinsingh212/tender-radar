@@ -2199,8 +2199,23 @@ async function poll() {
     }
   } catch (e) { clearInterval(pollT); pollT = null; $('refreshBtn').classList.remove('spin'); }
 }
+// The cloud runs a refresh inside the request, and Cloudflare gives up waiting after about 100 s (HTTP 524) while
+// the run goes on: so the cloud page does not wait for the answer, it watches for the new results instead.
+async function cloudRefresh() {
+  const before = ((S.data && S.data.last_refresh) || {}).at || 0;
+  const stop = () => { clearInterval(watch); clearTimeout(limit); $('refreshBtn').classList.remove('spin'); };
+  toast('Refreshing in the cloud: up to 5 minutes. The list updates when it is done.');
+  const watch = setInterval(async () => {
+    await loadData(); const lr = (S.data && S.data.last_refresh) || {};
+    if ((lr.at || 0) > before) { stop(); const s = lr.summary || {}; toast(`Refresh done: ${s.new || 0} new, ${s.updated || 0} changed${(lr.errors || []).length ? ` · ${lr.errors.length} source error(s)` : ''}`); }
+  }, 20000);
+  const limit = setTimeout(() => { stop(); toast('The cloud refresh has not reported back yet: the list will update on its own.'); }, 7 * 60000);
+  try { const r = await api('/api/refresh', { method: 'POST' }); if (r && r.started === false) { stop(); toast('A refresh is already running'); } }
+  catch (e) { if (!/HTTP 5(02|04|24)\b/.test(e.message)) { stop(); toast('Refresh failed: ' + e.message); } }
+}
 async function triggerRefresh() {
   $('refreshBtn').classList.add('spin');
+  if (S.data && S.data.serverless) return cloudRefresh();
   try { const r = await api('/api/refresh', { method: 'POST' }); toast(r.started ? 'Refreshing sources…' : 'A refresh is already running'); startPolling(); }
   catch (e) { $('refreshBtn').classList.remove('spin'); toast('Refresh failed: ' + e.message); }
 }

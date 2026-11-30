@@ -353,6 +353,11 @@ def _finish(items):
 
 
 # ---------------------------------------------------------------- one portal
+def _request_timeout(default, deadline):
+    """A request timeout that ends by the deadline (at least 5 s, so a request is still possible)."""
+    return default if not deadline else max(5.0, min(default, deadline - time.time()))
+
+
 def _gave_up(visit, misses, stop_after, portal_name, progress):
     """True once `misses` attempts in a row found no CAPTCHA or no connection: the rest of the attempts would meet
     the same page, so the portal is left until the next run (the record still says why)."""
@@ -523,7 +528,7 @@ def fetch_portal_serverless(portal, progress=lambda m, f: None, attempts=4, max_
         if _gave_up(visit, misses, stop_after, portal["name"], progress):
             break
         try:
-            html = s.get(active, timeout=35).text
+            html = s.get(active, timeout=_request_timeout(35, deadline)).text
             misses = 0
             png = _parse_captcha_png(html)
             ok, info = captcha_image.check_captcha(png)
@@ -546,7 +551,7 @@ def fetch_portal_serverless(portal, progress=lambda m, f: None, attempts=4, max_
                 visit.fail("CAPTCHA_UNAVAILABLE", "low_confidence", f"answer not submitted: {problem}")
                 continue
             data["captchaText"] = text
-            html2 = s.post(f"{base}/nicgep/app", data=data, timeout=40).text
+            html2 = s.post(f"{base}/nicgep/app", data=data, timeout=_request_timeout(40, deadline)).text
             if "Invalid Captcha" in html2 or html2.find("S.No") == -1:
                 _answer_failure(visit, html2, portal["name"])
                 progress(f"{portal['name']}: captcha rejected (attempt {attempt + 1})",
@@ -610,7 +615,7 @@ def _pass(portals, pool_size, fetch, progress, budget, cursor, label="", **kw):
     return items
 
 
-def fetch_stategep_serverless_all(progress=lambda m, f: None, cfg=None, per_run=None, cursor=None):
+def fetch_stategep_serverless_all(progress=lambda m, f: None, cfg=None, per_run=None, cursor=None, deadline=None):
     """A small slice of GeP portals per serverless run: from cursor["start"] when refresh() gives a cursor dict (the
     next run continues after this slice, plan Phase 2 item 6), else from the day of the year. The pass stops at
     [stategep] serverless_budget seconds (default 45), so the cron keeps time to save its work."""
@@ -620,10 +625,16 @@ def fetch_stategep_serverless_all(progress=lambda m, f: None, cfg=None, per_run=
     pool = enabled_portals(cfg)
     portals = rotation.rotate_slice(pool, int(per_run or sg.get("serverless_per_run", 2)), cursor)
     return _pass(portals, len(pool), fetch_portal_serverless, progress,
-                 float(sg.get("serverless_budget", SERVERLESS_BUDGET_SECS)), cursor, " (serverless)",
+                 _within(float(sg.get("serverless_budget", SERVERLESS_BUDGET_SECS)), deadline), cursor, " (serverless)",
                  stop_after=int(sg.get("stop_after", DEFAULT_STOP_AFTER)),
                  answer_len=int(sg.get("captcha_length", ANSWER_LENGTH)),
                  min_confidence=float(sg.get("min_confidence", 0.0)))
+
+
+def _within(budget, deadline):
+    """The pass budget, shortened so the pass ends by the refresh's own deadline (time.time() value) when one is
+    given: the cloud run has to keep time for its wrap-up and its save (300 s limit)."""
+    return budget if not deadline else max(0.0, min(budget, deadline - time.time()))
 
 
 def enabled_portals(cfg):

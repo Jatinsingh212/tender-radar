@@ -710,15 +710,24 @@ def rules_hash():
     return h.hexdigest()
 
 
-def rescore_if_rules_changed(con):
-    """rescore() when rules_hash() differs from the one stored after the last full rescore; returns the rows written,
-    or None when it was skipped."""
+def rescore_if_rules_changed(con, deadline=None):
+    """Rescore every row when rules_hash() differs from the one stored after the last full rescore. With a deadline
+    (serverless) it works in slices: it stops at the deadline and the next run continues from the last row reached
+    (meta rescore_progress), so a change of rules can never make a run miss its save; the hash is stored only when
+    every row has been done. Returns the rows written, or None when nothing was due."""
     row = con.execute("SELECT v FROM meta WHERE k='rescore_hash'").fetchone()
     now_hash = rules_hash()
     if row and row[0] == now_hash:
         return None
-    n = rescore(con)
-    con.execute("INSERT OR REPLACE INTO meta VALUES ('rescore_hash', ?)", (now_hash,))
+    state = _meta_json(con, "rescore_progress", {})
+    after = state.get("after", "") if state.get("hash") == now_hash else ""
+    n, last = _rescore_pass(con, after=after, deadline=deadline)
+    if last is None:
+        con.execute("INSERT OR REPLACE INTO meta VALUES ('rescore_hash', ?)", (now_hash,))
+        con.execute("DELETE FROM meta WHERE k='rescore_progress'")
+    else:
+        con.execute("INSERT OR REPLACE INTO meta VALUES ('rescore_progress', ?)",
+                    (json.dumps({"hash": now_hash, "after": last}),))
     return n
 
 
@@ -726,9 +735,19 @@ def rescore(con):
     """Re-apply the relevance rules (v1 and the v2 shadow), region detection and deadline reasons to every stored row.
     A location already stored (the portal's, or a person's) is kept: it used to be overwritten by the detected one
     (CHG-18). Only rows whose values change are written. Returns how many were."""
+    return _rescore_pass(con)[0]
+
+
+def _rescore_pass(con, after="", deadline=None):
+    """rescore() over the rows after `after` (by id), until the deadline: (rows written, last id reached, or None
+    when every row was done)."""
     n = 0
-    for r in con.execute("SELECT id,title,scope,authority,kind,location,source,docs,deadline,deadline_reason,relevance,"
-                         "themes,score_v2,score_detail,ptype FROM opp").fetchall():
+    for i, r in enumerate(con.execute(
+            "SELECT id,title,scope,authority,kind,location,source,docs,deadline,deadline_reason,relevance,"
+            "themes,score_v2,score_detail,ptype FROM opp WHERE id>? ORDER BY id", (after,)).fetchall()):
+        if deadline is not None and i % 100 == 0 and time.time() > deadline and i:
+            return n, last
+        last = r["id"]
         rel, themes, v2, det, pt = score_both(r["title"], r["scope"], r["authority"], r["kind"], r["docs"], r["source"])
         loc = r["location"] or detect_region(r["title"], r["authority"], r["scope"]) or \
             ("India" if r["source"] == "World Bank" else "")
@@ -739,7 +758,7 @@ def rescore(con):
             con.execute("UPDATE opp SET relevance=?, themes=?, location=?, deadline_reason=?, score_v2=?, score_detail=?, "
                         "ptype=? WHERE id=?", new + (r["id"],))
             n += 1
-    return n
+    return n, None
 
 
 
@@ -2607,7 +2626,8 @@ def refresh_steps(cfg, cursors=None):
         # serverless cron runs have a time budget: CPPP gets a share of it, and successive runs continue the keyword
         # list where the last one stopped - local runs have no budget
         ("CPPP", cfg.get("cppp", {}).get("enabled", True),
-         lambda p: fetch_cppp(p, cfg, deadline_ts=time.time() + cppp_budget, cursor=cursors.get("cppp"))
+         lambda p: fetch_cppp(p, cfg, deadline_ts=min(time.time() + cppp_budget, RUN_END or float("inf")),
+                              cursor=cursors.get("cppp"))
          if SERVERLESS else fetch_cppp(p, cfg)),
     ]
     if not SERVERLESS:
@@ -2623,7 +2643,7 @@ def refresh_steps(cfg, cursors=None):
         # bundled int8 GeP specialist (2 portals/run; local browser worker covers the rest)
         steps.append(("State portals (GeP)", bool(cfg.get("stategep", {}).get("portals")),
                       lambda p: __import__("fetch_stategep").fetch_stategep_serverless_all(
-                          p, cfg, cursor=cursors.get("gep"))))
+                          p, cfg, cursor=cursors.get("gep"), deadline=RUN_END)))
     # Document enrichment: pull eligibility/scope/JV from captured RFP/bid PDFs into empty tab fields (capped per run;
     # filled rows are skipped next time). Without pypdf it is reported as not run, never as an empty success.
     steps.append(("Document enrichment", True,
@@ -2669,14 +2689,17 @@ def _portal_health_rows(prefix, runs, health, step_new):
 
 # ---------------------------------------------------------------- refresh
 LATE_STEPS = ("Document enrichment", "Money fields")  # left out first when time is short
+RUN_END = None  # during a budgeted refresh: when its steps must be done (CPPP and the cloud GeP pass stop there)
+WRAP_SECS = 250  # serverless: the wrap-up (rescore, links) stops by run start + this, leaving time for alerts and the save
 LATE_RESERVE = 60  # seconds a late step needs before the budget's end
 
 
 def refresh_budget(cfg):
     """Seconds a refresh may spend on its steps before the wrap-up (scores, links, alerts, the save), or None. Vercel
-    stops a function at 300 s and a run stopped there loses everything, so serverless runs default to 220 s;
+    stops a function at 300 s and a run stopped there loses everything, so serverless runs default to 190 s (220 s
+    was not enough on 2026-11-30: the last step ran past it and the first full rescore did not fit);
     [refresh] budget_secs overrides it (0 = none)."""
-    v = float(((cfg or {}).get("refresh", {}) or {}).get("budget_secs", 220 if SERVERLESS else 0) or 0)
+    v = float(((cfg or {}).get("refresh", {}) or {}).get("budget_secs", 190 if SERVERLESS else 0) or 0)
     return v if v > 0 else None
 
 
@@ -2707,7 +2730,10 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
     record_attempt(con, run_started)
     budget = refresh_budget(cfg)
     budget_end = run_started + budget if budget else None
-    over_budget = []
+    wrap_end = run_started + WRAP_SECS if budget_end is not None else None
+    over_budget, deferred = [], []
+    global RUN_END
+    RUN_END = budget_end
     summary, errors, sources, new_ids = {"new": 0, "updated": 0, "unchanged": 0}, [], [], []
     import tls
     tls.configure(cfg)
@@ -2814,15 +2840,19 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
     except Exception as e:
         errors.append(f"Source health persist: {type(e).__name__}: {e}"[:200])
 
+    RUN_END = None
     progress("re-scoring and checking deadlines", 0.99)
-    rescore_if_rules_changed(con)
+    rescore_if_rules_changed(con, deadline=wrap_end - 20 if wrap_end else None)
     con.execute("UPDATE opp SET status='closed' WHERE status='open' AND deadline!='' AND deadline<?", (today_ist(),))
     sql, params = lifecycle.stale_sql(time.time())  # decision D11: unseen for 21 days on a fully read portal
     con.execute(sql, params)
     con.commit()
     try:
-        identity.relink(con)  # notice types, strong identifiers, links and flags (plan Phase 8)
-        con.commit()
+        if wrap_end is not None and time.time() > wrap_end - 15:
+            deferred.append("notice links")  # the next run does them; the save must not be missed
+        else:
+            identity.relink(con)  # notice types, strong identifiers, links and flags (plan Phase 8)
+            con.commit()
     except Exception as e:
         con.rollback()
         errors.append(f"Notice links: {type(e).__name__}: {e}"[:200])
@@ -2862,6 +2892,7 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
     con.execute("INSERT OR REPLACE INTO meta VALUES ('last_refresh', ?)",
                 (json.dumps({"at": time.time(), "summary": {**summary, "new_ids": new_ids}, "errors": errors,
                              "sources": sources, "partial": bool(over_budget), "not_run": over_budget,
+                             "deferred": deferred,
                              "secs": round(time.time() - run_started, 1)}),))
     con.commit()
     con.close()
