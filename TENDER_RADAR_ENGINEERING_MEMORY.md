@@ -67,6 +67,13 @@ Line numbers refer to the code as of 2026-11-28 17:57.
   - The UI calls `JSON.parse` on a string.
   - `push_tenders` truncates the field at 4,000 characters.
   - `_rfp_boost` adds +10 whenever `rfp` is non-empty.
+  - Since Phase 7 it is the "latest" view. `upsert` merges per slot (`docversions.merge`): an empty incoming slot
+    keeps the stored URL.
+  - Change or clear a slot only through `upsert` or `tenders.set_docs()`. Both write the `doc` rows and the history
+    in the caller's transaction.
+- **`doc_version` and `opp_audit` are append-only.** Never update or delete their rows.
+- **A `deadline_candidate` is a suggestion.** Only a person's confirmation in the drawer turns it into a deadline, as
+  a Phase 5 override.
 - **`meta.last_refresh`** = `{at, summary{new, updated, unchanged, new_ids}, errors[str],
   sources[{name, enabled, ok, error, count, new, secs, ...}]}`. Add keys, never rename them. Without `ok` the UI shows a
   source as failed. It is read by `dashboard.html`, `crontrig.py`, `/api/health` and `notify_preview`.
@@ -209,6 +216,11 @@ Line numbers refer to the code as of 2026-11-28 17:57.
   `select_deadline_due()` and `select_new_bids()` for any new alert path, and check
   `/api/notify/preview?compare=<policy>` before changing `[notify] policy`, `deliver_all` or `reminders_first`.
 - **The service worker can serve an old page while a local server starts.** Reload once before checking the page.
+- **Document downloads go through `docfetch.fetch`**, never a bare `requests.get`. It applies the host allowlist,
+  the public-address check on every redirect hop, the size cap and the magic bytes. A test fails if enrichment calls
+  `requests.get`.
+- **Document versions and deadline candidates do not sync between the PC and the cloud yet.** Only `opp.docs` travels,
+  through `push_tenders` and `upsert`. The keyed push waits for D23.
 - **The preview server reads `dashboard.html` once.** Restart the `tender-preview-safe` entry after editing the page.
 - **`vercel --prod` can answer "Not authorized" once although the CLI is signed in.** Check `vercel whoami`, then
   retry with `vercel deploy --prod --yes --scope adinos`.

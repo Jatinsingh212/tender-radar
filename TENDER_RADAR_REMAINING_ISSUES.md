@@ -182,17 +182,17 @@ How to read the table:
 
 | ID | Severity | Title | Category | Effort | Check | Note | Status |
 |---|---|---|---|---|---|---|---|
-| CHG-12 | P2 | Document change history loses URLs; GeM doc writes bypass history | documents | S | inspector |  | open |
-| DOC-2 | P1→P2 | Documents are overwritten in place: no versions, no URL history, and partial scans drop the RFP | data_integrity | M | re-checked: partially confirmed |  | open |
-| DOC-3 | P1→P2 | GeM document pass re-fetches the same 30 rows; 92% of open GeM bids have no documents | documents | S | re-checked: partially confirmed |  | open |
+| CHG-12 | P2 | Document change history loses URLs; GeM doc writes bypass history | documents | S | inspector |  | fixed (97d9eb0 and 247d085, live 2026-11-30): history entries carry the role and the real URLs; the GeM pass writes through set_docs and the history |
+| DOC-2 | P1→P2 | Documents are overwritten in place: no versions, no URL history, and partial scans drop the RFP | data_integrity | M | re-checked: partially confirmed |  | fixed (97d9eb0 and 247d085, live 2026-11-30): per-slot merge keeps a slot the scrape leaves empty; every URL is a doc row, every content an append-only doc_version; byte-identical docs JSON tested; tests/test_phase7.py |
+| DOC-3 | P1→P2 | GeM document pass re-fetches the same 30 rows; 92% of open GeM bids have no documents | documents | S | re-checked: partially confirmed |  | fixed (97d9eb0 and 247d085, live 2026-11-30): doc_check records every look (next due in 7 days if found, 1 day if not), never-checked and nearest-deadline bids first, real counts; coverage of open GeM bids to be re-measured after a week of runs |
 | DOC-4 | P2 | Non-documents stored as RFP/bid: UNIDO login page (109 rows), UNGM notice pages (26) | documents | S | inspector |  | open |
 | DOC-6 | P2 | RFP slot filled with corrigenda, results and keyword false positives | relevance | S | inspector |  | open |
 | DOC-7 | P2 | GeM 'Bid document' chosen alphabetically: MSE/MII forms and generic GeM PDFs | documents | S | inspector |  | open |
-| DOC-8 | P2 | Document enrichment and money fields retry the same top-ranked rows every run | documents | S | inspector |  | open |
-| SRC-19 | P2 | GeM public-docs pass targets the furthest deadlines | documents | S | inspector |  | open |
+| DOC-8 | P2 | Document enrichment and money fields retry the same top-ranked rows every run | documents | S | inspector |  | in progress (97d9eb0 and 247d085, live 2026-11-30): enrichment skips a file read in the last 7 days and downloads through docfetch; the money-field retries are still open |
+| SRC-19 | P2 | GeM public-docs pass targets the furthest deadlines | documents | S | inspector |  | fixed with DOC-3 (97d9eb0 and 247d085, live 2026-11-30): nearest deadline first |
 | DOC-13 | P3 | Link hygiene: &amp; not unescaped; the GeP extractor takes the site footer PDF and session links | documents | S | inspector |  | open |
-| DOC-15 | P3 | Five divergent document extractors; random recheck rotation; login fallback picks closed rows | maintainability | M | audit-confirmed |  | open |
-| DOC-16 | P3 | No tests or fixtures for document capture, roles or /api/doc | testing | M | inspector |  | open |
+| DOC-15 | P3 | Five divergent document extractors; random recheck rotation; login fallback picks closed rows | maintainability | M | audit-confirmed |  | in progress (97d9eb0 and 247d085, live 2026-11-30): the weekly recheck uses a stable crc32 day slot; one extractor and the login fallback wait for the classifier (D22) |
+| DOC-16 | P3 | No tests or fixtures for document capture, roles or /api/doc | testing | M | inspector |  | in progress (97d9eb0 and 247d085, live 2026-11-30): tests for capture, versions, GeM targeting, enrichment and the endpoints; classifier fixtures wait for D22 |
 
 ## Phase 8: Corrigendum intelligence (8)
 
@@ -202,7 +202,7 @@ How to read the table:
 | CHG-6 | P2 | Text flags use substring matching and never clear; 'cancelled' path is dead | corrigendum | S | inspector |  | open |
 | CHG-7 | P2 | Re-issued notices get new ids: extensions missed, bid re-announced | data_integrity | M | inspector |  | open |
 | CHG-8 | P2 | No canonical identity: WB stages, GeM B/R and cross-portal rows stay separate | data_integrity | M | inspector |  | open |
-| FE-11 | P2 | Corrigenda and replaced documents are not distinguishable | corrigendum | M | inspector |  | open |
+| FE-11 | P2 | Corrigenda and replaced documents are not distinguishable | corrigendum | M | inspector |  | in progress (97d9eb0 and 247d085, live 2026-11-30): replaced documents shown in the drawer (note, history, version list); telling corrigenda apart is Phase 8 |
 | SRC-10 | P2 | Reference column misuse (UNIDO/AIIB types, Oil India '10') | data_integrity | S | inspector |  | open |
 | SRC-16 | P2 | UNDP amendments create duplicate rows | corrigendum | S | inspector |  | open |
 | CHG-19 | P3 | Deadline reductions are unflagged (none observed yet) | deadlines | S | inspector |  | open |

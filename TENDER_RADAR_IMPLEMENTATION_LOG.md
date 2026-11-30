@@ -5,6 +5,100 @@ it back.
 
 ---
 
+## 2026-11-30: Phase 7, document versioning (deployed to Vercel and Cloudflare)
+
+**Owner's instruction.** "Start Phase 7", then "continue" after the usage limit. No decision was needed:
+- nothing changes who is alerted;
+- no score changes;
+- no portal is contacted for diagnostics.
+
+Byte storage (D16), the classifier fixtures (D22) and the role-based RFP boost (the Phase 6 preview gate) were left
+out. See `DOCUMENT_VERSIONING.md`.
+
+**Changed** (commits `97d9eb0` and `247d085` on `main`):
+1. **Per-slot merge in `upsert` (DOC-2).**
+   - A slot the scrape leaves empty keeps its stored URL.
+   - `opp.docs` stays the exact `{"bid","rfp"}` JSON string, byte-identical when nothing changed.
+2. **Migration 4.** Tables `doc`, `doc_version` (append-only), `doc_check` and `deadline_candidate`. The backfill adds
+   one `doc` row per stored URL; it is metadata only and idempotent.
+3. **History (CHG-12).** Document changes record the role and the real URLs. The GeM pass writes through `set_docs()`
+   and the history.
+4. **GeM targeting (DOC-3, SRC-19).**
+   - Never-checked bids first, then the nearest deadline first.
+   - Every look is recorded in `doc_check` and backs off: 7 days if documents were found, 1 day if not.
+   - The weekly recheck uses a stable crc32 day slot.
+5. **Enrichment.**
+   - Downloads go through `docfetch.fetch`: the `/api/doc` host, redirect, size and magic-byte checks. It used to
+     call `requests.get` directly.
+   - Each download is recorded as a version.
+   - A file read in the last 7 days is skipped (DOC-8).
+   - Tenders without a deadline are included.
+6. **Deadlines from documents (plan item 8).**
+   - `dates.find_deadline` over the RFP pages stores an `unconfirmed` candidate with its page and evidence.
+   - The drawer offers **Use this date** and **Not right**.
+   - Confirming is a Phase 5 override; the audit reason is "found in the document, page N".
+   - Nothing sets a deadline by itself.
+7. **API.**
+   - `GET /api/opp/{id}/docs`;
+   - `POST /api/opp/{id}/deadline_candidate`;
+   - `/api/data` rows carry `doc_replaced` and `deadline_candidate`.
+8. **Drawer (FE-11, in part).**
+   - "Document replaced <date>";
+   - a **Versions** list;
+   - history lines such as "Bid document replaced by a new file".
+9. **Fix during testing.** A candidate was not committed when no eligibility or scope field changed; it is now
+   committed at once.
+
+**Evidence.**
+- Real data: migration 4 on a copy of the phase-7 backup.
+  - It moved the copy from version 3 to 4.
+  - Every `opp` row was unchanged.
+  - It added 996 bid and 716 rfp `doc` rows across 1,672 tenders.
+  - A second backfill added nothing (1,712 rows).
+  - The integrity check passed.
+- Tests: 376 passed, 1 expected xfail (CHG-19). The 11 tests in `tests/test_phase7.py` are new, with every download
+  faked.
+- Safe preview, on a throwaway database with a seeded replacement and candidate:
+  - the replaced note, the history lines and the Versions table appear;
+  - **Use this date** set the deadline with the audit reason "found in the document, page 2" and removed the box;
+  - the table fits a 375 px screen;
+  - no console errors.
+- Asset check: 319 recorded, none changed.
+
+**Deployed.**
+- Vercel `tender-radar-oftdgr8r4`.
+  - The first CLI attempt said "Not authorized" and created nothing.
+  - The second printed "fetch failed".
+  - `vercel ls` and `vercel inspect` showed it Ready and aliased to `tender-radar-tau.vercel.app`.
+- Cloudflare `ec9b28a4`.
+- Smoke test on both sites:
+  - health 200, `last_refresh_at` unchanged;
+  - `/api/data`, `/api/opp/x/docs` and `POST /api/opp/x/deadline_candidate` 401 without sign-in;
+  - `/openapi.json` 404;
+  - the NIC PDF 200;
+  - the Phase 7 page served;
+  - no runtime errors in the Vercel log.
+- Backup: `backups/local/tenders-20261129-225156-phase7.db`.
+
+**Not done** (see `DOCUMENT_VERSIONING.md`):
+
+| Item | Waits for |
+|---|---|
+| Byte capture into `doc_store/` with conditional GETs | D16 |
+| Extra roles and one classifier | D22 |
+| `_rfp_boost` by role | Item 6 and the Phase 6 preview gate |
+| A keyed push of document metadata from the PC | D23 |
+| `/api/doc` serving stored versions | Byte capture |
+
+Until the keyed push exists, versions and candidates found on the PC stay on the PC. The cloud reads its own, 4 files
+per run.
+
+**Rollback.**
+- `git revert 247d085 97d9eb0`, or promote Vercel `tender-radar-pth3nyz0a`.
+- The new tables stay unused: older code leaves a version-4 file as it is.
+
+---
+
 ## 2026-11-29: Phase 6, notification relevance (deployed to Vercel and Cloudflare)
 
 **Owner's instruction.** "Start Phase 6". Who is alerted did not change, so no decision was needed now:

@@ -27,6 +27,8 @@ connection.
 |---|---|
 | 1 | Baseline: the tables `db()` created up to Phase 2 (`opp` with its three added columns, `portal_check`, `meta`, `schedule`, `push_sub`, `notify_log`, `source_health`) |
 | 2 | `source_health.reason TEXT DEFAULT ''` and `source_health.ran INTEGER DEFAULT 1`. The backfill moves a Phase 1 `"[reason] "` prefix out of `error` into `reason`, and sets `ran = 0` for `switched_off` and `disabled` |
+| 3 | Phase 5 lifecycle: `opp.deadline_at`, `opp.deadline_source`, `opp.deadline_reason`; tables `opp_override`, `opp_audit` (append-only) and `migration_log`. Data fixes, with old values in `migration_log` for `tools/reverse_migration_3.py`: AIIB listing dates move from `deadline` to `published`; sales, auctions and non-bid notices get `kind` `sale` or `intel` |
+| 4 | Phase 7 documents: tables `doc`, `doc_version` (append-only), `doc_check` and `deadline_candidate`. The backfill adds one `current` `doc` row per URL in `opp.docs` (idempotent, no download). `opp` is not touched. See `DOCUMENT_VERSIONING.md` |
 
 Rules for a new migration: append a step to `migrations.MIGRATIONS`. Never edit or reorder a released step. Keep it
 additive, and test it on copies of `tenders.db` and `seed.db`.
@@ -42,6 +44,13 @@ additive, and test it on copies of `tenders.db` and `seed.db`.
 | `schedule` | PC refresh schedules (cron expressions) |
 | `push_sub` | Web Push subscriptions |
 | `notify_log` | Notifications sent (the last ones are shown in Settings) |
+| `opp_override` | Manual values that win over the portal (one per tender and field), with the reason and the scraped value they replaced |
+| `opp_audit` | Append-only trail of manual changes: who (`signed-in user` or `pc`, never the sign-in ID), when, old, new, reason |
+| `migration_log` | Old values changed by a data migration (migration 3), for its reverse tool |
+| `doc` | One row per document URL a tender has had: role, `first_seen`, `last_seen`, state `current` / `replaced` / `removed` |
+| `doc_version` | Append-only: one row per distinct content seen in a download of a `doc` (sha256, size, type, status, `supersedes`) |
+| `doc_check` | When the GeM document pass last looked at a tender, how often, and when it is next due |
+| `deadline_candidate` | Deadlines found in RFP text, with page and evidence; `unconfirmed` until a person confirms or rejects them |
 
 Read `source_health` through `outcomes.health_view()`. It also understands rows written by Phase 1, or by older code
 after a rollback, where the reason is a prefix of `error`.

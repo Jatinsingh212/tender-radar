@@ -18,7 +18,16 @@ per-source extraction waits for D22.
 **Phase 6 deployed (2026-11-29):** Vercel `tender-radar-pth3nyz0a` and Cloudflare `6b0c8aa8`, from `3887874`. Done:
 items 1, 2 (default P1), 3, 5 and 8, plus the shadow log. Items 4 and 6 are built behind switches that stay off.
 Switching the policy, and turning those switches on, need the manager's sign-off after a week of shadow counts (D9).
-Next: Phase 7 (document versioning).
+**Phase 7 deployed (2026-11-30):** Vercel `tender-radar-oftdgr8r4` and Cloudflare `ec9b28a4`, from `97d9eb0` and
+`247d085`.
+- Done: items 1, 5, 8 and 11, plus the metadata parts of 2, 3, 9 and 10 (`DOCUMENT_VERSIONING.md`).
+- Waiting:
+  - item 4 and the stored-version half of 10 wait for D16;
+  - item 6 waits for D22;
+  - item 7 waits for item 6 and the Phase 6 preview gate;
+  - the keyed metadata push waits for D23.
+
+Next: Phase 8 (corrigendum intelligence and tender identity).
 (deadlines).
 Baseline taken 2026-11-28 (read-only) · plan v2 written 2026-11-29, after an independent three-lens review covering
 factual accuracy, safety and completeness · owner: Claude (principal engineer) · approvals: you and the manager.
