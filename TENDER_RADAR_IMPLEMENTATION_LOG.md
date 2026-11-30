@@ -5,6 +5,42 @@ it back.
 
 ---
 
+## 2026-11-30 (evening): Why the portals fail, from the PC's 17:38 run
+
+**Owner's instruction.** "first fix the issues and problems".
+
+**Done.**
+1. **PC app.** It had died again about 12:05: my starts were cleaned up together with my shell. It now starts
+   through a one-off Windows scheduled task, which is deleted once it has run. The app then runs under Task Scheduler,
+   outside the tools.
+2. **Evidence from normal runs only** (no extra requests to any portal), commit `6bb4b12`:
+   - certificate errors keep their reason;
+   - HTTP errors name the address and page title;
+   - a GeP page without a CAPTCHA is described, and saved to `diagnostics/` on the PC.
+
+   Also in `6bb4b12`: a cloud step that took longer last time than the time left waits for the next run.
+3. **What the 17:38 run showed** (25 minutes, against 48 in the morning; 135 new tenders):
+   - **GeP:** all 7 portals served the identical "Portal Under Maintenance - SERVICE TEMPORARILY UNAVAILABLE" page.
+   - **CPPP:** answers 404 "Not Found" at its search page. It runs on the same eProcurement platform as GeP, so this
+     is most likely the same maintenance; its address was not changed.
+   - **DEA, NIRDPR and DC-MSME:** "unable to get local issuer certificate", meaning an incomplete certificate chain.
+4. **Fixes** (`51242be`):
+   - A maintenance page is reported as ACCESS_RESTRICTED / maintenance, and the portal is left after one try.
+   - On Windows, a certificate refused only for an incomplete chain is retried once with the OS trust store, which
+     fetches the missing intermediate as browsers do. Verification stays on, and an expired or wrong certificate is
+     never retried.
+5. **Tests:** 467 passed.
+
+**Deployed.**
+- Vercel `tender-radar-821ydqfro`, then `tender-radar-hhjb47q3e`.
+- Cloudflare `4d46a75a`.
+- The PC app restarted on the new code at 18:11; its next run is at 00:02.
+
+**Still outside our control.** The NIC portals' maintenance, the ONGC and REC connection failures, and NPC's moved
+page. Finding NPC's new address needs a look at its site, which waits for D8.
+
+---
+
 ## 2026-11-30: After the plan: the PC restarted, failing portals stop early, the cloud run fits 300 s
 
 **Owner's instructions.** In order: restart the PC app; check its refresh; make CPPP give up early; do the same for

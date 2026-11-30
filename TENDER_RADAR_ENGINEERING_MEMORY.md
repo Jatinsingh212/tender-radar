@@ -263,8 +263,11 @@ Line numbers refer to the code as of 2026-11-28 17:57.
   - Test a cloud run end to end after any change to refresh().
 - **Cloudflare answers 524 after about 100 s while the Vercel run goes on.** The cloud page must never wait for
   `/api/refresh`.
-- **Start the PC app from Explorer** (`RUN_TENDER_RADAR.cmd`). A process started from the tools' shell dies when that
-  shell is replaced.
+- **Start the PC app outside the tools.** The user double-clicks `RUN_TENDER_RADAR.cmd`, or the tools use a one-off
+  scheduled task (Register-ScheduledTask + Start-ScheduledTask, then Unregister). Anything started from the tools'
+  shell dies with it, even through explorer.exe.
+- **A GeP page without a CAPTCHA is saved to `diagnostics/` on the PC.** Read it before changing the parser: on
+  2026-11-30 it was the NIC maintenance page.
 
 ## 5. Credentials (names and consumers only)
 
