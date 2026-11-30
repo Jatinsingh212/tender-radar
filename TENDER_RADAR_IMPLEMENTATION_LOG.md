@@ -5,6 +5,106 @@ it back.
 
 ---
 
+## 2026-11-30: Phase 8, notices and tender identity (deployed to Vercel and Cloudflare)
+
+**Owner's instruction.** "Start Phase 8", then "complete all phases automatically, don't stop in between". Who is
+alerted does not change: the three event switches are built and stay off.
+
+**Changed** (commit `c9a2238` on `main`):
+1. **Notice classifier** (`identity.py`, CHG-4).
+   - It is title-led and word-bounded, and removes BHEL's standing note first.
+   - Types: corrigendum, extension, cancellation, prebid, result.
+   - Not notices: "Extension of hostel building", PGCIL's "Pre-bid tie-up", and a GeM scope with "bond
+     cancellation".
+2. **Flags (CHG-6).**
+   - Text flags are recomputed from the title on every write.
+   - Events stay in `event_flags`: extension, reduced, cancelled, reissued, cancel_notice.
+   - A deadline moved earlier is flagged `reduced` (CHG-19).
+3. **Identity without merging (CHG-7, CHG-8, SRC-16).**
+   - Strong identifiers only:
+     - GeM bid number and bid document;
+     - World Bank reference;
+     - UNDP reference without ",N";
+     - NIC tender id;
+     - a validated tender number.
+   - Links:
+     - a notice to its tender (number or canon);
+     - GeM B/R and World Bank stages;
+     - the same bid on two portals;
+     - UNDP re-issues;
+     - works of one NIT ("sibling").
+   - Ids never change.
+4. **Suggestions.** Title similarity only suggests a tender. A person links it or rejects it; a rejected one is not
+   offered again.
+5. **Cancellations.** A linked cancellation notice flags the tender. A person confirms it (a manual status, in the
+   audit trail) or keeps the tender open.
+6. **Events.** The append-only `opp_change` records extended, reduced, docs_replaced, cancelled, reissued, linked
+   and kept_open.
+7. **Alert switches** in `[notify.events]`: `exclude_notices`, `suppress_reissue` and `urgent_reduction`.
+   - All are off.
+   - Each run's shadow log records what they would change (`events` in `notify_shadow`).
+8. **Migration 5 and its reverse.**
+   - New columns and tables.
+   - `event_flags` rebuilt from the history.
+   - Old flags in `migration_log`.
+   - `tools/reverse_migration_5.py` restores them.
+9. **API and page.**
+   - Endpoints: `GET /api/opp/{id}/related`, `POST /api/opp/{id}/link`, `POST /api/opp/{id}/cancellation`.
+   - A notice badge, the "Corrigenda & notices" filter, a notice box, a Related section and the cancellation box.
+   - "Sales & notices" is renamed "Sales & plans".
+
+**Evidence.**
+- Real data: a copy of the phase-8 backup, migrated to version 4 and then to 5, then relinked.
+  - **Notices:** 133 (121 open): 63 corrigendum, 31 pre-bid, 18 result, 12 cancellation, 9 extension.
+  - **Links:**
+
+    | Rule | Count |
+    |---|---|
+    | Stages | 109 |
+    | Works of one NIT | 19 |
+    | Same bid on two portals | 6 |
+    | Re-issues | 5 |
+    | Notices by number | 4 |
+
+  - **NIC suffixes:** first treated as re-issues; the data showed they are different works, so they became
+    "sibling".
+  - **Flags:** 60 rows' flags corrected, for example the GeM "Custom House Agent" bid lost its false "Cancelled".
+  - **Unchanged:** every other `opp` column, including notes, stars, documents, scores and deadlines.
+  - **Integrity:** ok.
+  - **Relink:** about 2.5 s for 5,137 rows, and idempotent.
+- Tests: 408 passed.
+  - 31 are new (`tests/test_phase8.py`), including a node parse check of the page's scripts.
+  - The CHG-19 expected failure is now a passing test.
+- Safe preview, on a throwaway database:
+  - a notice shows its badge and is linked through the Related section;
+  - **Mark cancelled** set the status by hand with the reason "cancellation notice ...";
+  - a page syntax error introduced during the work was caught there and fixed.
+- Asset check: none changed.
+
+**Deployed.**
+- Vercel `tender-radar-q5xqs6odn` and Cloudflare `129841a5`.
+- Smoke test on both sites:
+  - health 200, `last_refresh_at` unchanged;
+  - `/api/data`, `/related`, `/link` and `/cancellation` 401 without sign-in;
+  - NIC PDF 200;
+  - the Phase 8 page served;
+  - no runtime errors.
+- Backup: `backups/local/tenders-20261130-075746-phase8.db`.
+
+**Not done.**
+
+| Item | Why |
+|---|---|
+| New id functions (UNDP `nego_id`, ADB, DGFT, EEPC, KVIC) | Re-issues are linked instead. Changing ids without page fixtures risks duplicates (D22) |
+| Reference cleaning for UNIDO, AIIB and Oil India (SRC-10) | Moving the type into `kind` changes scores, so it goes with Phase 9's shadow scorer |
+| Classifier precision against person labels | Waits for D12 |
+
+**Rollback.**
+- `git revert c9a2238`, or promote Vercel `tender-radar-oftdgr8r4`.
+- `tools/reverse_migration_5.py <db> --apply` restores the old flags.
+
+---
+
 ## 2026-11-30: Phase 7, document versioning (deployed to Vercel and Cloudflare)
 
 **Owner's instruction.** "Start Phase 7", then "continue" after the usage limit. No decision was needed:

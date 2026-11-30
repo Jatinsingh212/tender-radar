@@ -198,14 +198,14 @@ How to read the table:
 
 | ID | Severity | Title | Category | Effort | Check | Note | Status |
 |---|---|---|---|---|---|---|---|
-| CHG-4 | P1 | Corrigendum/cancellation notices are open opportunities with no parent link | corrigendum | M | audit-confirmed |  | open |
-| CHG-6 | P2 | Text flags use substring matching and never clear; 'cancelled' path is dead | corrigendum | S | inspector |  | open |
-| CHG-7 | P2 | Re-issued notices get new ids: extensions missed, bid re-announced | data_integrity | M | inspector |  | open |
-| CHG-8 | P2 | No canonical identity: WB stages, GeM B/R and cross-portal rows stay separate | data_integrity | M | inspector |  | open |
-| FE-11 | P2 | Corrigenda and replaced documents are not distinguishable | corrigendum | M | inspector |  | in progress (97d9eb0 and 247d085, live 2026-11-30): replaced documents shown in the drawer (note, history, version list); telling corrigenda apart is Phase 8 |
+| CHG-4 | P1 | Corrigendum/cancellation notices are open opportunities with no parent link | corrigendum | M | audit-confirmed |  | in progress (c9a2238, live 2026-11-30): notices classified (title-led, word-bounded), badged, filterable and linked to their tender where an identifier says so; they stay in alerts until [notify.events] exclude_notices is signed off (shadow counts per run) |
+| CHG-6 | P2 | Text flags use substring matching and never clear; 'cancelled' path is dead | corrigendum | S | inspector |  | fixed (c9a2238, live 2026-11-30): text flags word-bounded and recomputed on every write; events (extension, reduced, cancelled, re-issued) kept in event_flags; the cancelled path is live through a confirmed cancellation notice; tests/test_phase8.py |
+| CHG-7 | P2 | Re-issued notices get new ids: extensions missed, bid re-announced | data_integrity | M | inspector |  | in progress (c9a2238, live 2026-11-30): re-issues linked to the first row (UNDP ,N; same reference) and flagged; id functions unchanged, so a re-issue is still its own row (alert suppression behind a switch) |
+| CHG-8 | P2 | No canonical identity: WB stages, GeM B/R and cross-portal rows stay separate | data_integrity | M | inspector |  | fixed (c9a2238, live 2026-11-30): canon_key and opp_alias from strong identifiers; GeM B/R and World Bank stages, the same bid on two portals and works of one NIT are linked, never merged |
+| FE-11 | P2 | Corrigenda and replaced documents are not distinguishable | corrigendum | M | inspector |  | fixed (97d9eb0, 247d085 and c9a2238, live 2026-11-30): replaced documents (note, history, versions) and notices (badge, filter, Related section) are shown apart |
 | SRC-10 | P2 | Reference column misuse (UNIDO/AIIB types, Oil India '10') | data_integrity | S | inspector |  | open |
-| SRC-16 | P2 | UNDP amendments create duplicate rows | corrigendum | S | inspector |  | open |
-| CHG-19 | P3 | Deadline reductions are unflagged (none observed yet) | deadlines | S | inspector |  | open |
+| SRC-16 | P2 | UNDP amendments create duplicate rows | corrigendum | S | inspector |  | in progress (c9a2238, live 2026-11-30): UNDP amendments linked as re-issues of the first row; their alerts are suppressed only after sign-off ([notify.events] suppress_reissue) |
+| CHG-19 | P3 | Deadline reductions are unflagged (none observed yet) | deadlines | S | inspector |  | fixed (c9a2238, live 2026-11-30): a deadline moved earlier is flagged 'reduced' and logged in opp_change; an urgent alert waits behind [notify.events] urgent_reduction (shadow counts) |
 
 ## Phase 9: Relevance (13)
 

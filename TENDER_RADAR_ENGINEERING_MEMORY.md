@@ -224,6 +224,16 @@ Line numbers refer to the code as of 2026-11-28 17:57.
 - **The preview server reads `dashboard.html` once.** Restart the `tender-preview-safe` entry after editing the page.
 - **`vercel --prod` can answer "Not authorized" once although the CLI is signed in.** Check `vercel whoami`, then
   retry with `vercel deploy --prod --yes --scope adinos`.
+- **Never merge or re-key tenders.** Related rows are linked through `parent_id` and `link_rule`. `identity.relink()`
+  rebuilds the automatic links from strong identifiers on every refresh.
+  - A link a person made (`person`), or a suggestion a person rejected (`opp_link_decision`), is never changed by it.
+  - Title similarity is a suggestion only.
+- **NIC tender ids ending in `_2`, `_3`, ... are other works of the same notice, not re-issues** (checked on real
+  data). They are linked as `sibling`.
+- **Flags have two sources.** `identity.text_flags(title)` is recomputed on every write. `opp.event_flags` holds the
+  sticky events. Write events through `identity.record_event` (`opp_change` is append-only).
+- **A one-line function in `dashboard.html` cannot take a trailing `//` comment.** It swallows the rest of the line
+  and blanks the page. `tests/test_phase8.py::test_page_scripts_parse` runs `node --check` on every inline script.
 
 ## 5. Credentials (names and consumers only)
 

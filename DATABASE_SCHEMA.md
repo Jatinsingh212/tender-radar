@@ -29,6 +29,7 @@ connection.
 | 2 | `source_health.reason TEXT DEFAULT ''` and `source_health.ran INTEGER DEFAULT 1`. The backfill moves a Phase 1 `"[reason] "` prefix out of `error` into `reason`, and sets `ran = 0` for `switched_off` and `disabled` |
 | 3 | Phase 5 lifecycle: `opp.deadline_at`, `opp.deadline_source`, `opp.deadline_reason`; tables `opp_override`, `opp_audit` (append-only) and `migration_log`. Data fixes, with old values in `migration_log` for `tools/reverse_migration_3.py`: AIIB listing dates move from `deadline` to `published`; sales, auctions and non-bid notices get `kind` `sale` or `intel` |
 | 4 | Phase 7 documents: tables `doc`, `doc_version` (append-only), `doc_check` and `deadline_candidate`. The backfill adds one `current` `doc` row per URL in `opp.docs` (idempotent, no download). `opp` is not touched. See `DOCUMENT_VERSIONING.md` |
+| 5 | Phase 8 identity: `opp.notice_type`, `canon_key`, `parent_id`, `link_rule`, `event_flags`; tables `opp_alias` (derived, rebuilt by `identity.relink`), `opp_change` (append-only events) and `opp_link_decision`. `event_flags` is filled from the old flags; the old flags go to `migration_log` for `tools/reverse_migration_5.py`. `opp.flags` is recomputed by the relink step at the end of each refresh |
 
 Rules for a new migration: append a step to `migrations.MIGRATIONS`. Never edit or reorder a released step. Keep it
 additive, and test it on copies of `tenders.db` and `seed.db`.

@@ -27,7 +27,14 @@ Switching the policy, and turning those switches on, need the manager's sign-off
   - item 7 waits for item 6 and the Phase 6 preview gate;
   - the keyed metadata push waits for D23.
 
-Next: Phase 8 (corrigendum intelligence and tender identity).
+**Phase 8 deployed (2026-11-30):** Vercel `tender-radar-q5xqs6odn` and Cloudflare `129841a5`, from `c9a2238`.
+- Done: items 1-4, item 5 behind switches that stay off (shadow counts), and item 7.
+- Not done:
+  - item 6's id changes: re-issues are linked instead (D22);
+  - the reference cleaning (SRC-10) moves to Phase 9;
+  - classifier precision waits for D12.
+
+Next: Phase 9 (relevance).
 (deadlines).
 Baseline taken 2026-11-28 (read-only) · plan v2 written 2026-11-29, after an independent three-lens review covering
 factual accuracy, safety and completeness · owner: Claude (principal engineer) · approvals: you and the manager.
