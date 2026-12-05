@@ -276,6 +276,16 @@ Line numbers refer to the code as of 2026-11-28 17:57.
   shell dies with it, even through explorer.exe.
 - **A GeP page without a CAPTCHA is saved to `diagnostics/` on the PC.** Read it before changing the parser: on
   2026-11-30 it was the NIC maintenance page.
+- **GeM closes idle connections in under 2 s** (2026-12-05 timed run: 34 of 75 requests dropped on reused
+  connections). Keep `Connection: close` in `fetch_gem`. Retry a dropped connection after a pause, with the same token.
+  Fetch a new token only after an error answer. Retrying at once, or refetching the token on every drop, brings back
+  the failures.
+- **"HTTP 404" from CPPP can be maintenance.** On 2026-12-05 the search page answered 404 while every other
+  eprocure.gov.in address forwarded to `Announcement.html`. `cppp_maintenance()` checks the home page once per run
+  before calling a 404 a moved page.
+- **The PC app's console window is its life.** If the window is closed, the app stops, and a refresh in progress
+  saves nothing. Its output is not logged to a file. When fresh PC-source tenders stop, check that port 8090
+  answers first.
 
 ## 5. Credentials (names and consumers only)
 

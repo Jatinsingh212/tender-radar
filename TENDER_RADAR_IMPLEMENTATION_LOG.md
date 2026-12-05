@@ -5,6 +5,57 @@ it back.
 
 ---
 
+## 2026-12-05 (afternoon): CPPP's maintenance named; GeM's dropped connections retried
+
+**Owner's instruction.** "fix the CPPP 404 and GeM connection failures". The owner approved a capped live check:
+CPPP at most 10 public page loads (no CAPTCHA, no search), GeM one normal run of its 38 searches, timed, saved to a
+throwaway database. Used: CPPP 3 loads, GeM 1 run.
+
+**What the checks showed.**
+- **CPPP is down for emergency maintenance.** Every eprocure.gov.in address, the CPPP home page included, forwards to
+  `eprocure.gov.in/Announcement.html` ("Due to an emergency situation, the portal is currently under maintenance").
+  The search page itself answers a bare 404, which is why runs reported "HTTP 404" for every keyword. The address
+  is right; nothing on our side can bring results back until CPPP returns.
+- **GeM closes connections we try to reuse.** 75 requests in 56 s, 34 of them "Remote end closed connection without
+  response" (20 searches, 14 token pages), each failing within 0.4 s, so GeM was never asked. GeM closes an idle
+  connection in under 2 s, sometimes right after an answer. Every search after the 2 s pause went out on a dead
+  connection, and its retry fetched a new token at once. Result: 18 of 38 searches failed, and 156 bids were read.
+
+**Fix** (`63c56a2`, `tender_dashboard/tenders.py`).
+- **CPPP:** when the search form is missing, the page is checked for a maintenance notice. If the page is an HTTP
+  error, CPPP's home page is loaded once per run to tell maintenance from a moved page. Maintenance is reported as
+  ACCESS_RESTRICTED / maintenance, with the notice's own words. The other keywords are recorded as "not searched",
+  and the run leaves CPPP after 2 requests instead of 404 on every keyword. A 404 with a healthy home page is still
+  reported as `http_404`. Each run tries again.
+- **GeM:**
+  - Every request opens its own connection (`Connection: close`).
+  - A dropped connection is retried after 1.5 s and then 4 s, with the same token, because the request never reached
+    GeM. Only an error answer fetches a new token.
+  - The token page is retried the same way.
+  - `[gem] search_attempts` sets the tries per search: 3 on the PC by default, 2 on the cloud, whose run has a time
+    budget.
+- **Tests:** `tests/test_portal_fixes_20261205.py`, 10 tests. The CPPP tests use the real maintenance and 404 pages,
+  saved in `tests/fixtures/cppp/2026-12-05/` (no tokens). The GeM tests replay the timed run's pattern: every first
+  try drops, every search still succeeds, and the token is fetched once. 480 passed.
+
+**Deployed.**
+- Vercel `tender-radar-j45zcop2m`, production alias.
+- Smoke tests passed: health 200 on both sites, with `last_refresh_at` 1796458587 unchanged; `/api/data` 401; NIC
+  PDF 200; headers present; no log errors.
+- Cloudflare was not redeployed, because no page file changed; its API forwards to Vercel.
+
+**The PC app stopped.**
+- It was found not running at 14:00. Its refresh had begun at 13:37:15, and the database was last written at 13:38.
+  That run saved nothing: source health and `last_refresh` still date from 2026-11-30 18:02.
+- No Python crash was recorded in Windows' Application log, and its console window was gone. The cause is unknown;
+  closing the window is the likeliest.
+- Nothing from this session stopped it.
+- The PC sources (CPPP, GeP, and GeM's longer run) need the app running, now with this fix.
+
+**Rollback.** `git revert 63c56a2`, then redeploy Vercel, or promote `tender-radar-8rbykiy4v`.
+
+---
+
 ## 2026-12-05: Latest tenders first; only relevant bids at the top and in alerts
 
 **Owner's instruction.** "fresh tenders are still not coming at first and now i'm getting unnecessary bids and all
@@ -50,6 +101,25 @@ which shouldn't be the case, my initial project purpose was not this, try to und
   the deployment log.
 - Production scores change at the next cloud refresh (cron 14:30 UTC), which rescores every row once because the
   rules hash includes the scorer. Until then the stored scores are v1's.
+
+**PC app restarted** (owner: "Yes, restart it").
+- Backup first: `backups/local/tenders-20261205-133705-restart.db` (quick_check ok, 5,582 rows). The app was not
+  running and the WAL was empty, so the main file was complete; `tools/backup_local.py` refuses while `-wal`/`-shm`
+  exist, so it was copied by hand.
+- Started at 13:37 through a one-off scheduled task (`TenderRadarStartOnce`: interactive, no time limit, deleted
+  right after the start; the app kept running). It listens on 127.0.0.1:8090 and began its refresh about a minute
+  later, on the new code (v2 scores, P5 alerts).
+
+**Cloud refresh** (owner: "press refresh on the site now"; the owner signed in to the browser pane, I pressed
+Refresh at 13:44, after checking that the PC run was still on the static portals, far from its push).
+- Finished at 13:46:27 in 148 s, saved, nothing left out. 47 new tenders, 2 updated. The full v2 rescore fitted in
+  that one run.
+- Open tenders scoring 25 or more: 539 before, 144 after (2,333 open).
+- The top strip before: scalpel handles, an edge AI computer, election tents, a server rack, a thermal analyser.
+  After: eight consultancy notices (EXIM Bank, NTPC, SAIL, GeM consultancy hiring).
+- The page reads the alert rule as P5.
+- Failures, unchanged from before: GeM 19 of 38 searches (connection), DEA (tls), CPPP (HTTP 404), DNHDD GeP
+  (maintenance), Ladakh GeP (blank CAPTCHA).
 
 **Rollback.**
 - One behaviour: `[relevance] scorer = "v1"` or `[notify] policy = "P1"` in `config.toml`, then a Vercel redeploy.
