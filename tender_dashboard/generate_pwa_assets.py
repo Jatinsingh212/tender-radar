@@ -1,95 +1,98 @@
-"""Generate PWA icons (192x192, 512x512, apple-touch-icon, favicon) for Tender Radar."""
+"""Generate the Tender Radar icons and the page logo from the logo artwork.
+
+    python -B generate_pwa_assets.py        (needs Pillow and numpy; not deployed, see .vercelignore)
+
+The source is icons/logo-source.png, the logo as supplied: teal and orange on white. It is small, so it is first
+redrawn at high resolution: a smooth upscale, then every pixel snapped to the nearest logo colour. That keeps the
+shapes and gives clean edges at every size, 512 px included. Written into icons/:
+
+    icon-192.png, icon-512.png   white rounded tile ("any" icons; the corners are transparent)
+    icon-maskable.png            full white square, logo inside the central safe zone (Android adaptive icons)
+    apple-touch-icon.png         full white square (iOS rounds the corners itself)
+    favicon.png                  64 px white rounded tile, the logo larger because it is shown small
+    logo.png                     the logo on a transparent background, for the page header (the page draws the tile)
+"""
 import os
-import math
+
+import numpy as np
 from PIL import Image, ImageDraw
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ICONS_DIR = os.path.join(HERE, "icons")
-os.makedirs(ICONS_DIR, exist_ok=True)
+SOURCE = os.path.join(ICONS_DIR, "logo-source.png")
+WHITE = (255, 255, 255)
+UPSCALE = 10      # source pixel -> master pixels
+SUPERSAMPLE = 4   # tiles are drawn this much larger, then reduced, so their rounded corners are smooth
+
+ICONS = {  # file: (size, logo height as a share of the icon, rounded tile)
+    "icon-192.png": (192, 0.76, True),
+    "icon-512.png": (512, 0.76, True),
+    "icon-maskable.png": (512, 0.58, False),   # the logo's corners stay inside the 80 % safe circle
+    "apple-touch-icon.png": (180, 0.70, False),
+    "favicon.png": (64, 0.84, True),
+}
+HEADER_LOGO_HEIGHT = 160  # px; shown at about 28 px, so this covers 3x screens with room to spare
 
 
-def draw_radar_icon(size: int) -> Image.Image:
-    # 32-bit RGBA image
-    im = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+def master_logo(path=SOURCE):
+    """The logo redrawn at UPSCALE times its size, cropped to the artwork, on a transparent background."""
+    src = Image.open(path).convert("RGBA")
+    flat = Image.new("RGBA", src.size, WHITE + (255,))
+    flat.alpha_composite(src)
+    flat = flat.convert("RGB")
+    rgb = np.asarray(flat, dtype=np.float32)
+    r, b = rgb[..., 0], rgb[..., 2]
+    teal = np.median(rgb[(r < 90) & (b > r + 30)], axis=0)
+    orange = np.median(rgb[(r > 200) & (r - b > 120)], axis=0)
+    inks = [np.array(WHITE, dtype=np.float32), teal, orange]
+
+    ink = np.abs(rgb - 255).max(axis=2) > 20
+    ys, xs = np.nonzero(ink)
+    m = 3
+    box = (max(int(xs.min()) - m, 0), max(int(ys.min()) - m, 0),
+           min(int(xs.max()) + m + 1, flat.width), min(int(ys.max()) + m + 1, flat.height))
+    crop = flat.crop(box)
+    big = np.asarray(crop.resize((crop.width * UPSCALE, crop.height * UPSCALE), Image.BICUBIC), dtype=np.float32)
+
+    dist = np.stack([((big - c) ** 2).sum(axis=2) for c in inks])
+    nearest = dist.argmin(axis=0)
+    out = np.zeros(big.shape[:2] + (4,), dtype=np.uint8)
+    for i in (1, 2):
+        out[nearest == i, :3] = np.clip(inks[i].round(), 0, 255).astype(np.uint8)
+        out[nearest == i, 3] = 255
+    logo = Image.fromarray(out, "RGBA")
+    return logo.crop(logo.getbbox())
+
+
+def fit(logo, height):
+    """The logo scaled to the given height, keeping its proportions."""
+    return logo.resize((max(1, round(logo.width * height / logo.height)), height), Image.LANCZOS)
+
+
+def tile(logo, size, share, rounded):
+    """A white square icon, rounded with transparent corners or full-bleed, with the logo centred."""
+    s = size * SUPERSAMPLE
+    im = Image.new("RGBA", (s, s), (0, 0, 0, 0))
     draw = ImageDraw.Draw(im)
-
-    # Background squircle / rounded rect
-    corner_radius = int(size * 0.22)
-    bg_color = (15, 23, 42, 255)       # Slate 900
-    border_color = (56, 189, 248, 160) # Sky 400
-    draw.rounded_rectangle([0, 0, size - 1, size - 1], radius=corner_radius, fill=bg_color, outline=border_color, width=max(2, int(size * 0.02)))
-
-    # Radar rings
-    cx, cy = size / 2, size / 2
-    radii = [size * 0.15, size * 0.27, size * 0.38]
-    for r in radii:
-        draw.ellipse([cx - r, cy - r, cx + r, cy + r], outline=(30, 58, 138, 200), width=max(1, int(size * 0.015)))
-
-    # Crosshairs
-    arm = size * 0.40
-    draw.line([cx - arm, cy, cx + arm, cy], fill=(37, 99, 235, 140), width=max(1, int(size * 0.012)))
-    draw.line([cx, cy - arm, cx, cy + arm], fill=(37, 99, 235, 140), width=max(1, int(size * 0.012)))
-
-    # Radar sweep sector (45-degree wedge)
-    sweep_points = [(cx, cy)]
-    start_angle = 310
-    end_angle = 370
-    for a in range(start_angle, end_angle + 1, 2):
-        rad = math.radians(a)
-        sweep_points.append((cx + arm * math.cos(rad), cy + arm * math.sin(rad)))
-    sweep_points.append((cx, cy))
-    draw.polygon(sweep_points, fill=(59, 130, 246, 60))
-
-    # Tender Target Blips
-    # Blip 1: Central Amber Target
-    b1_x, b1_y = cx + size * 0.18, cy - size * 0.18
-    b_r1 = max(3, int(size * 0.035))
-    draw.ellipse([b1_x - b_r1 * 2, b1_y - b_r1 * 2, b1_x + b_r1 * 2, b1_y + b_r1 * 2], fill=(245, 158, 11, 80))
-    draw.ellipse([b1_x - b_r1, b1_y - b_r1, b1_x + b_r1, b1_y + b_r1], fill=(251, 191, 36, 255))
-
-    # Blip 2: Emerald Blip (Active open tender)
-    b2_x, b2_y = cx - size * 0.22, cy + size * 0.12
-    b_r2 = max(2, int(size * 0.025))
-    draw.ellipse([b2_x - b_r2 * 2, b2_y - b_r2 * 2, b2_x + b_r2 * 2, b2_y + b_r2 * 2], fill=(16, 185, 129, 80))
-    draw.ellipse([b2_x - b_r2, b2_y - b_r2, b2_x + b_r2, b2_y + b_r2], fill=(52, 211, 153, 255))
-
-    # Blip 3: Cyan Blip
-    b3_x, b3_y = cx - size * 0.08, cy - size * 0.28
-    b_r3 = max(2, int(size * 0.02))
-    draw.ellipse([b3_x - b_r3, b3_y - b_r3, b3_x + b_r3, b3_y + b_r3], fill=(56, 189, 248, 240))
-
-    # Center Pulse
-    c_r = max(4, int(size * 0.045))
-    draw.ellipse([cx - c_r * 1.6, cy - c_r * 1.6, cx + c_r * 1.6, cy + c_r * 1.6], fill=(59, 130, 246, 120))
-    draw.ellipse([cx - c_r, cy - c_r, cx + c_r, cy + c_r], fill=(255, 255, 255, 255))
-
-    return im
-
-
-def full_bleed(size: int, content_scale: float) -> Image.Image:
-    """Opaque square icon: platforms (Android adaptive icons, iOS) apply their own mask, so no transparent corners.
-    Maskable icons keep the artwork inside the central safe zone (80% circle) -> content_scale ~0.72."""
-    im = Image.new("RGBA", (size, size), (15, 23, 42, 255))
-    inner = int(size * content_scale)
-    art = draw_radar_icon(inner)
-    im.alpha_composite(art, ((size - inner) // 2, (size - inner) // 2))
-    return im
+    if rounded:
+        draw.rounded_rectangle([0, 0, s - 1, s - 1], radius=round(s * 0.22), fill=WHITE + (255,))
+    else:
+        draw.rectangle([0, 0, s - 1, s - 1], fill=WHITE + (255,))
+    art = fit(logo, round(s * share))
+    im.alpha_composite(art, ((s - art.width) // 2, (s - art.height) // 2))
+    return im.resize((size, size), Image.LANCZOS)
 
 
 def main():
-    sizes = {
-        "icon-192.png": 192,
-        "icon-512.png": 512,
-        "apple-touch-icon.png": 180,
-        "favicon.png": 64,
-        "icon-maskable.png": 512,
-    }
-    special = {"icon-maskable.png": 0.72, "apple-touch-icon.png": 0.92}
-    for filename, s in sizes.items():
-        img = full_bleed(s, special[filename]) if filename in special else draw_radar_icon(s)
-        p = os.path.join(ICONS_DIR, filename)
-        img.save(p, "PNG")
-        print(f"Created {p} ({s}x{s})")
+    logo = master_logo()
+    for name, (size, share, rounded) in ICONS.items():
+        p = os.path.join(ICONS_DIR, name)
+        tile(logo, size, share, rounded).save(p, "PNG", optimize=True)
+        print(f"Created {p} ({size}x{size})")
+    p = os.path.join(ICONS_DIR, "logo.png")
+    header = fit(logo, HEADER_LOGO_HEIGHT)
+    header.save(p, "PNG", optimize=True)
+    print(f"Created {p} ({header.width}x{header.height})")
 
 
 if __name__ == "__main__":

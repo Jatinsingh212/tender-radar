@@ -5,6 +5,31 @@ it back.
 
 ---
 
+## 2026-12-05 (evening): New logo
+
+**Instruction.** prashantj27 (collaborator): "change the logo of tender radar to something better", then supplied
+the artwork to use: a light bulb holding a target, with radar waves (teal and orange). "no need to test or review. i
+will check manually".
+
+**Done.**
+- `tender_dashboard/icons/logo-source.png` is the supplied artwork (213x226 px). `generate_pwa_assets.py` now builds
+  every icon from it instead of drawing the old radar. The artwork is small, so it is redrawn at 10x first (smooth
+  upscale, each pixel snapped to the logo's teal or orange) and the 512 px icons stay sharp. Regenerated on white:
+  `icon-192`, `icon-512`, `icon-maskable` (logo inside the safe zone), `apple-touch-icon` and `favicon`; new:
+  `logo.png` (transparent) for the page.
+- `dashboard.html`: the sidebar, the mobile header and the sign-in screen show `/icons/logo.png` on a white tile
+  instead of the gold clock-like mark. It is a new file name, so no cached copy of the old mark can show. No inline
+  script changed, so the CSP hashes are unchanged. `CACHE_NAME` stays v9: the service worker fetches icons
+  network-first.
+
+**Not done.** Tests and review, at the requester's instruction. Not deployed: deploys go from the owner's PC.
+Browsers may keep the old favicon and app icons for a while (the app sends icons with a 7-day cache), and an
+installed app keeps its old icon until Chrome refreshes it (Android) or it is added to the home screen again (iOS).
+
+**Roll back.** `git revert` this commit, then redeploy.
+
+---
+
 ## 2026-12-05 (afternoon): The code pushed to a private GitHub repository
 
 **Owner's instruction.** "is it deployed on github", then "push here" (the Jatinsingh212 GitHub account).
