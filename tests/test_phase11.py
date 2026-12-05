@@ -30,7 +30,7 @@ def test_rescore_only_when_the_rules_change(tmp_db, monkeypatch):
     T.upsert(con, {"id": "x:1", "source": "UNDP", "title": "Feasibility study", "status": "open"})
     assert T.rescore_if_rules_changed(con) is not None  # first time: no stored hash
     assert T.rescore_if_rules_changed(con) is None
-    monkeypatch.setattr(T, "scorer_version", lambda: "v2")  # the switch changes what the scores depend on
+    monkeypatch.setattr(T, "scorer_version", lambda: "v1")  # a switch back changes what the scores depend on
     assert T.rescore_if_rules_changed(con) is not None
     con.close()
 

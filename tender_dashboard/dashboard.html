@@ -913,9 +913,9 @@ details.more > summary::-webkit-details-marker { display: none; }
               </div>
               <select class="select" id="stateFilter" aria-label="State or UT"></select>
               <select class="select" id="sortBy" aria-label="Sort">
+                <option value="newest">Latest → oldest</option>
                 <option value="rel">Best match (high → low)</option>
                 <option value="rfp">RFPs first</option>
-                <option value="newest">Latest → oldest</option>
                 <option value="deadline">Closing soonest</option>
               </select>
             </div>
@@ -1140,12 +1140,12 @@ details.more > summary::-webkit-details-marker { display: none; }
             </div>
             <div class="panel">
               <div class="panel-head"><h3>Alert preview</h3><button class="btn sm" data-action="alert-preview">Preview</button></div>
-              <p class="desc">Who would be alerted under each rule, from the data on this server. Nothing is sent from here. The rule in force changes only in <span class="mono">config.toml</span> <span class="mono">[notify] policy</span>, after the manager's sign-off.</p>
+              <p class="desc">Who would be alerted under each rule, from the data on this server. Nothing is sent from here. The rule in force is P5 (relevant tenders only); <span class="mono">config.toml</span> <span class="mono">[notify] policy = "P1"</span> would send every open tender again.</p>
               <div id="alertPreview"></div>
             </div>
             <div class="panel">
               <div class="panel-head"><h3>Relevance rules: review</h3><button class="btn sm" data-action="relevance-shadow">Compare</button></div>
-              <p class="desc">The reviewed rules (v2) are computed next to today's on every refresh, in shadow: scores and alerts follow today's rules until <span class="mono">config.toml</span> <span class="mono">[relevance] scorer = "v2"</span> is set after the manager's sign-off.</p>
+              <p class="desc">Scores and alerts follow the reviewed rules (v2), which leave out goods and works such as furniture, gloves and lab supplies. The old rules (v1) are still computed next to them; <span class="mono">config.toml</span> <span class="mono">[relevance] scorer = "v1"</span> would bring them back.</p>
               <div id="relevanceShadow"></div>
             </div>
             <div class="panel">
@@ -1203,7 +1203,7 @@ details.more > summary::-webkit-details-marker { display: none; }
                 <input type="checkbox" id="relevantOnly" checked><span class="track" style="flex-shrink:0;"></span>
               </label>
               <label class="switch" style="height:auto;padding:12px 14px;width:100%;justify-content:space-between;gap:16px;white-space:normal;">
-                <span style="min-width:0;"><b style="display:block;font-size:13.5px;">Also for the top strips, inbox and bell</b><span class="small muted" style="font-weight:500;display:block;">Apply "Relevant only" there too (off: they show every open tender)</span></span>
+                <span style="min-width:0;"><b style="display:block;font-size:13.5px;">Also for the top strips, inbox and bell</b><span class="small muted" style="font-weight:500;display:block;">Apply "Relevant only" there too (on by default; off: they show every open tender, goods and works included)</span></span>
                 <input type="checkbox" id="relEverywhere"><span class="track" style="flex-shrink:0;"></span>
               </label>
             </div>
@@ -1444,8 +1444,9 @@ function daysUntil(d) { if (!d) return null; return Math.round((new Date(d) - ne
 const isOpen = o => o.status === 'open' && !o.non_tender && !o.overseas;
 const isRecent = (o, days = 7) => (o.first_seen || 0) >= Date.now() / 1000 - days * 86400;
 const localDay = t => { const d = new Date(t * 1000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-// Posting day: the portal's published date, else the day the radar first saw the bid (some portals give no date)
-const postedDay = o => o.published || (o.first_seen ? localDay(o.first_seen) : '');
+// Posting day: the portal's published date, else the day the radar first saw the bid (some portals give no date).
+// A published date after that first sighting is a scheduled start (GeM gives tomorrow's), so the sighting day counts.
+const postedDay = o => { const seen = o.first_seen ? localDay(o.first_seen) : ''; return o.published && (!seen || o.published <= seen) ? o.published : seen; };
 // Latest first: newest posting day, then newest arrival within that day. Arrival time alone is not enough: one
 // refresh stores hundreds of bids milliseconds apart, and a source's first run brings in its older notices too.
 const byLatest = (a, b) => postedDay(b).localeCompare(postedDay(a)) || (b.first_seen || 0) - (a.first_seen || 0);
@@ -1455,7 +1456,8 @@ const isUpdated = o => !isNew(o) && (o.changes || []).length > 0 && o.last_chang
 const relOK = o => !$('relevantOnly').checked || o.relevance >= REL_MIN || o.starred || o.manual;
 const NIC_ID = 'nic:2025';  // the NIC 2025 showcase: shown, never counted or exported (FE-16)
 const counted = o => o.id !== NIC_ID;
-const relEverywhere = o => !($('relEverywhere') && $('relEverywhere').checked) || relOK(o);  // FE-7, opt-in
+const relEverywhere = o => !($('relEverywhere') && $('relEverywhere').checked) || relOK(o);  // FE-7, on by default
+const userSort = () => store.get('sort', 'newest');  // fresh tenders first unless the person picked another order
 function ago(ts) { if (!ts) return 'never'; const s = Date.now() / 1000 - ts;
   if (s < 90) return 'just now'; if (s < 3600) return `${Math.round(s / 60)} min ago`; if (s < 86400) return `${Math.round(s / 3600)} h ago`; return `${Math.round(s / 86400)} d ago`; }
 const when = ts => ts ? new Date(ts * 1000).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
@@ -2242,7 +2244,7 @@ const ACTIONS = {
   stat: el => { const v = el.dataset.view;
     S.quick = v === 'soon' ? 'soon' : v === 'latest' ? 'latest' : 'open';
     S.rfpOnly = v === 'rfp';
-    $('sortBy').value = v === 'soon' ? 'deadline' : v === 'latest' ? 'newest' : 'rel';
+    $('sortBy').value = v === 'soon' ? 'deadline' : v === 'latest' ? 'newest' : userSort();
     S.limit = PAGE; navigateTab('opps'); render(); },
   'theme-filter': el => { S.theme = S.theme === el.dataset.theme && el.dataset.theme !== 'all' ? 'all' : el.dataset.theme; S.limit = PAGE; navigateTab('opps'); renderChips(); renderFeed(); },
   'clear-state': () => { S.state = ''; render(); },
@@ -2264,7 +2266,7 @@ const ACTIONS = {
   state: el => { S.state = el.dataset.region; S.quick = 'open'; S.limit = PAGE; navigateTab('opps'); render(); },
   'portal-group': el => { S.portalGroup = el.dataset.group; renderPortals(); },
   'check-portal': async el => { try { await api('/api/portal_check', { method: 'POST', json: { name: el.dataset.name } }); toast('Marked as checked today'); loadData(); } catch (e) { toast('Could not save: ' + e.message); } },
-  'strip': el => { closeNotif(); S.quick = el.dataset.quick || 'open'; $('sortBy').value = el.dataset.sort || 'rel'; S.limit = PAGE; navigateTab('opps'); render(); },
+  'strip': el => { closeNotif(); S.quick = el.dataset.quick || 'open'; $('sortBy').value = el.dataset.sort || userSort(); S.limit = PAGE; navigateTab('opps'); render(); },
   refresh: triggerRefresh,
   reload: loadData,
   'sign-out': signOut,
@@ -2340,7 +2342,7 @@ const ACTIONS = {
       <iframe src="/NIC_2025_Final.pdf" width="100%" height="480px" style="border:none;"><p style="padding:20px;text-align:center;">Your browser does not support inline PDF viewing. <a href="/NIC_2025_Final.pdf" target="_blank" class="btn primary sm" style="margin-top:10px;display:inline-block;">Open PDF Directly</a></p></iframe></object>`; },
   'show-score': async () => { const o = S.sheet; if (!o) return;
     try { const r = await api(`/api/opp/${encodeURIComponent(o.id)}/score`); const d = r.detail || {};
-      $('scoreBox').innerHTML = `<div class="small" style="margin-top:8px">Score in use: <b>${esc(String(r.relevance))}</b> (${r.scorer === 'v2' ? 'reviewed rules' : "today's rules"}).</div>
+      $('scoreBox').innerHTML = `<div class="small" style="margin-top:8px">Score in use: <b>${esc(String(r.relevance))}</b> (${r.scorer === 'v2' ? 'reviewed rules' : 'old rules'}).</div>
         <div class="small" style="margin-top:4px">Reviewed rules (v2${r.scorer === 'v2' ? '' : ', not in use yet'}): <b>${esc(String(r.v2))}</b>${d.ptype ? ` · type: ${esc(d.ptype)}` : ''}</div>
         <div class="small mono dim" style="margin-top:4px;word-break:break-word">${esc(d.drivers || '')}</div>
         ${r.matched_kw ? `<div class="small dim" style="margin-top:4px">Found by the GeM search for “${esc(r.matched_kw)}”.</div>` : ''}`;
@@ -2350,10 +2352,10 @@ const ACTIONS = {
     try { const r = await api('/api/relevance/shadow');
       const row = x => `<tr><td class="small"><a href="#" data-action="open" data-id="${esc(x.id)}">${esc((x.title || '').slice(0, 80))}</a><div class="dim mono" style="word-break:break-word">${esc(x.why || '')}</div></td><td class="small">${esc(x.source || '')}</td><td class="small">${x.v1} → <b>${x.v2}</b></td></tr>`;
       const table = (title, n, xs) => `<div class="small" style="margin-top:10px"><b>${esc(title)}</b> (${n})</div>` + (xs.length ? `<div style="overflow-x:auto"><table class="simple">${xs.map(row).join('')}</table></div>` : '');
-      $('relevanceShadow').innerHTML = `<div class="small" style="margin-top:6px">Scoring ${r.threshold}+: all rows ${r.all.v1} today → ${r.all.v2} reviewed; open ${r.open.v1} → <b>${r.open.v2}</b>.</div>
-        <div class="small dim">Rules in use: ${r.scorer === 'v2' ? 'reviewed (v2)' : "today's (v1)"}.</div>`
-        + table('Open tenders the reviewed rules would add', r.counts.newly_pass, r.newly_pass)
-        + table('Open tenders the reviewed rules would drop', r.counts.newly_fail, r.newly_fail);
+      $('relevanceShadow').innerHTML = `<div class="small" style="margin-top:6px">Scoring ${r.threshold}+: all rows ${r.all.v1} old rules → ${r.all.v2} reviewed; open ${r.open.v1} → <b>${r.open.v2}</b>.</div>
+        <div class="small dim">Rules in use: ${r.scorer === 'v2' ? 'reviewed (v2)' : 'old (v1)'}.</div>`
+        + table(r.scorer === 'v2' ? 'Open tenders the reviewed rules add' : 'Open tenders the reviewed rules would add', r.counts.newly_pass, r.newly_pass)
+        + table(r.scorer === 'v2' ? 'Open tenders the reviewed rules leave out' : 'Open tenders the reviewed rules would drop', r.counts.newly_fail, r.newly_fail);
     } catch (e) { $('relevanceShadow').innerHTML = ''; toast('Could not compare: ' + e.message); } },
   'alert-preview': async () => {
     $('alertPreview').innerHTML = '<div class="small dim">Loading…</div>';
@@ -2430,9 +2432,12 @@ window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); S.pwa 
 (function init() {
   paintIcons();
   setTheme(document.documentElement.dataset.theme || 'dark');
+  if (store.get('prefs_v', '') !== '2') {  // once per device: fresh tenders first, relevant ones only at the top too
+    store.set('sort', 'newest'); store.set('rel_only', '1'); store.set('rel_everywhere', '1'); store.set('prefs_v', '2');
+  }
   $('relevantOnly').checked = store.get('rel_only', '1') === '1';
-  $('relEverywhere').checked = store.get('rel_everywhere', '0') === '1';
-  $('sortBy').value = store.get('sort', 'rel');
+  $('relEverywhere').checked = store.get('rel_everywhere', '1') === '1';
+  $('sortBy').value = userSort();
   routeHash();
   loadData();
   setInterval(() => { if (!document.hidden && !S.sheet && !pollT && !signingIn) loadData(); }, 60000);

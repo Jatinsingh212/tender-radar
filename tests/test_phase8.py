@@ -171,11 +171,11 @@ def test_event_switches_default_off_and_shadow(tmp_db, monkeypatch):
                 {"id": "u:a1", "source": "UNDP", "title": "Study A", "reference": "UNDP-IND-00900,1", "deadline": LATER},
                 {"id": "q:n", "source": "QCI", "title": "Corrigendum 3 Empanelment", "deadline": LATER}])
     I.relink(con)
-    cfg = {"notify": {}}
+    cfg = {"notify": {"policy": "P1"}}  # every open tender, so only the event switches decide
     ids = ["u:a", "u:a1", "q:n"]
-    assert len(T.select_new_bids(con, cfg, ids)) == 3  # today's behaviour: everything
+    assert len(T.select_new_bids(con, cfg, ids)) == 3  # switches off: everything
     assert T.event_shadow(con, cfg, ids)["new_notices"] == 1 and T.event_shadow(con, cfg, ids)["new_repeats"] == 1
-    on = {"notify": {"events": {"exclude_notices": True, "suppress_reissue": True}}}
+    on = {"notify": {"policy": "P1", "events": {"exclude_notices": True, "suppress_reissue": True}}}
     assert [r["id"] for r in T.select_new_bids(con, on, ids)] == ["u:a"]
     T.upsert(con, {"id": "u:a", "source": "UNDP", "title": "Study A", "status": "open", "deadline": FUT})
     entry = T.record_shadow(con, cfg, ids, since=0)

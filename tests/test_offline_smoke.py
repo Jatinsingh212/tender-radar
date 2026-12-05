@@ -172,7 +172,8 @@ def test_notify_preview_counts(tmp_db):
     con.execute("INSERT OR REPLACE INTO meta VALUES ('last_refresh', ?)",
                 (json.dumps({"at": time.time(), "summary": {"new_ids": ["a:1", "a:2"]}, "errors": [], "sources": []}),))
     con.commit()
-    res = T.notify_preview({"notify": {"include_all": True, "deadlines": {"min_relevance": 25, "days_before": [7, 3, 1]}}}, con)
+    res = T.notify_preview({"notify": {"policy": "P1", "include_all": True,
+                                       "deadlines": {"min_relevance": 25, "days_before": [7, 3, 1]}}}, con)
     con.close()
     assert res["policy"] == {"new": "P1", "reminders": "P1"}
     assert res["policies"]["P1"]["new_bids"] == 2 and res["policies"]["P2"]["new_bids"] == 1
@@ -185,7 +186,7 @@ def test_notify_preview_filtered_config_without_new_ids(tmp_db):
     import tenders as T
     con = T.db()
     try:
-        res = T.notify_preview({"notify": {"include_all": False, "deadlines": {"min_relevance": 25}}}, con)
+        res = T.notify_preview({"notify": {"policy": "P1", "include_all": False, "deadlines": {"min_relevance": 25}}}, con)
     finally:
         con.close()
     assert res["policy"]["new"] == "P2" and res["policies"]["P1"]["new_bids"] == 0

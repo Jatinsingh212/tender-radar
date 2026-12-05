@@ -32,12 +32,17 @@ def test_policy_eligible(row, expected):
 
 
 def test_alert_policy_defaults_and_overrides():
-    assert T.alert_policy({}) == ("P1", 25) and T.alert_policy({}, "new") == ("P1", 25)
-    assert T.alert_policy({"notify": {"include_all": False}}, "new")[0] == "P2"
-    assert T.alert_policy({"notify": {"deadlines": {"include_all": False, "min_relevance": 30}}}) == ("P2", 30)
+    # P5 by default since the owner's instruction of 2026-12-05; the old include_all switches only matter with P1
+    assert T.alert_policy({}) == ("P5", 25) and T.alert_policy({}, "new") == ("P5", 25)
+    assert T.alert_policy({"notify": {"include_all": True, "deadlines": {"include_all": True}}}) == ("P5", 25)
+    p1 = {"policy": "P1"}
+    assert T.alert_policy({"notify": p1}) == ("P1", 25)
+    assert T.alert_policy({"notify": {**p1, "include_all": False}}, "new")[0] == "P2"
+    assert T.alert_policy({"notify": {**p1, "deadlines": {"include_all": False, "min_relevance": 30}}}) == ("P2", 30)
     assert T.alert_policy({"notify": {"policy": "p5"}}) == ("P5", 25)
-    assert T.alert_policy({"notify": {"policy": "nonsense"}})[0] == "P1"
-    assert "every open tender" in T.policy_text({})
+    assert T.alert_policy({"notify": {"policy": "nonsense"}})[0] == "P5"
+    assert "every open tender" not in T.policy_text({}) and "25 or more" in T.policy_text({})
+    assert "every open tender" in T.policy_text({"notify": p1})
 
 
 # ------------------------------------------------------------------ selectors and the reminder digest
@@ -104,7 +109,7 @@ def test_preview_and_shadow(tmp_db):
     con.execute("INSERT OR REPLACE INTO meta VALUES ('last_refresh', ?)",
                 (json.dumps({"at": time.time(), "summary": {"new_ids": ["r:c", "r:g"]}}),))
     con.commit()
-    cfg = {"notify": {"deadlines": {"days_before": [3]}}}
+    cfg = {"notify": {"policy": "P1", "deadlines": {"days_before": [3]}}}  # the old rule, to compare against P5
     entry = T.record_shadow(con, cfg, ["r:c", "r:g"])
     assert entry["reminders"]["P1"] == 2 and entry["reminders"]["P5"] == 1 and entry["new"]["P2"] == 1
     for _ in range(70):
@@ -147,7 +152,7 @@ def test_api_preview_channels_and_rule(client):
     assert set(ch) == {"server", "telegram", "desktop", "push", "push_devices", "policy"}
     assert all(isinstance(ch[k], bool) for k in ("telegram", "desktop", "push"))
     rule = c.get("/api/data").json()["notify_rule"]
-    assert rule["policy"] == "P1" and rule["reminders"] == "every open tender"
+    assert rule["policy"] == "P5" and "every open tender" not in rule["reminders"]
 
 
 def test_page_routes_alert_links_and_has_the_preview():

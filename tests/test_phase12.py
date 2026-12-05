@@ -25,10 +25,44 @@ def test_offline_copy_is_dated_and_covers_server_errors():
     assert "function showOffline(cachedAt)" in PAGE and "Offline copy from" in PAGE
 
 
-def test_relevant_everywhere_is_opt_in_and_nic_is_not_counted():
-    assert 'id="relEverywhere"' in PAGE and "store.get('rel_everywhere', '0') === '1'" in PAGE
+def test_relevant_everywhere_is_on_by_default_and_nic_is_not_counted():
+    # on by default since the owner's instruction of 2026-12-05: the strips showed furniture and gloves as latest bids
+    assert 'id="relEverywhere"' in PAGE and "store.get('rel_everywhere', '1') === '1'" in PAGE
     assert "const counted = o => o.id !== NIC_ID;" in PAGE
     assert "filter(isOpen);" not in PAGE  # every open list goes through counted()/relEverywhere()
+
+
+def test_fresh_tenders_first_by_default():
+    sel = PAGE[PAGE.index('<select class="select" id="sortBy"'):]
+    assert re.search(r'<option value="(\w+)"', sel).group(1) == "newest"  # the first option is latest first
+    assert "const userSort = () => store.get('sort', 'newest');" in PAGE
+    assert "$('sortBy').value = userSort();" in PAGE and "|| 'rel'" not in PAGE and ": 'rel';" not in PAGE
+    # once per device, the old defaults (best match first, every open tender at the top) give way to the new ones
+    init = PAGE[PAGE.index("(function init() {"):]
+    assert init.index("store.get('prefs_v', '') !== '2'") < init.index("$('relEverywhere').checked")
+    assert "store.set('sort', 'newest'); store.set('rel_only', '1'); store.set('rel_everywhere', '1');" in init
+
+
+@pytest.mark.skipif(not NODE, reason="node is not installed")
+def test_latest_first_orders_by_posting_day(tmp_path):
+    start, end = PAGE.index("const localDay = t =>"), PAGE.index("const notExpired = o =>")
+    code = PAGE[start:end] + """
+const at = (y, m, d, h) => new Date(y, m - 1, d, h).getTime() / 1000;
+const rows = [
+  {id: 'old-published', published: '2026-11-20', first_seen: at(2026, 12, 5, 9)},   // a source's first run: old notice
+  {id: 'today-early', published: '', first_seen: at(2026, 12, 5, 8)},
+  {id: 'today-late', published: '', first_seen: at(2026, 12, 5, 10)},
+  {id: 'gem-tomorrow', published: '2026-12-06', first_seen: at(2026, 12, 5, 7)},    // GeM's scheduled start
+  {id: 'yesterday', published: '2026-12-04', first_seen: at(2026, 12, 4, 9)},
+];
+console.log(JSON.stringify([rows.sort(byLatest).map(o => o.id), postedDay(rows.find(o => o.id === 'gem-tomorrow'))]));"""
+    f = tmp_path / "latest.js"
+    f.write_text(code, encoding="utf-8")
+    r = subprocess.run([NODE, str(f)], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    order, gem_day = json.loads(r.stdout)
+    assert order == ["today-late", "today-early", "gem-tomorrow", "yesterday", "old-published"]
+    assert gem_day == "2026-12-05"
 
 
 def test_exports_leave_the_nic_showcase_out(tmp_db):

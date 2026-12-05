@@ -137,22 +137,23 @@ _SCORER = {}
 
 
 def scorer_version():
-    """[relevance] scorer: "v1" (today's rules, the default) or "v2" (the reviewed rules, after the manager's sign-off;
-    plan Phase 9 item 3). v2 is always computed next to v1 as score_v2; this only says which one is `relevance`."""
+    """[relevance] scorer: "v2" (the reviewed rules, the default since the owner's instruction of 2026-12-05) or "v1"
+    (the old rules, which passed furniture, gloves and lab supplies as relevant; set it to roll back). Both are always
+    computed: score_v2 holds v2 and score_detail["v1"] holds v1; this only says which one is `relevance`."""
     try:
         key = (CONFIG, os.path.getmtime(CONFIG))
     except OSError:
         key = (CONFIG, None)
     if key not in _SCORER:
-        v = str((load_config().get("relevance", {}) or {}).get("scorer", "v1")).strip().lower()
+        v = str((load_config().get("relevance", {}) or {}).get("scorer", "v2")).strip().lower()
         _SCORER.clear()
-        _SCORER[key] = v if v in ("v1", "v2") else "v1"
+        _SCORER[key] = v if v in ("v1", "v2") else "v2"
     return _SCORER[key]
 
 
 def score_both(title, scope, authority, kind, docs, source):
     """(relevance, themes, score_v2, score_detail JSON, ptype). relevance and themes follow scorer_version(); with
-    "v1" they are exactly today's numbers."""
+    "v1" they are exactly the old rules' numbers."""
     rel, themes = score(scored_text(title, scope, authority), kind or "")
     rel = _rfp_boost(rel, docs or "")
     v2, v2_themes, bd = relevance_v2.score_v2(title or "", scope or "", authority or "", kind or "", docs or "", source or "")
@@ -779,8 +780,8 @@ def relevance_shadow(con, threshold=25, limit=60):
     out = {"scorer": scorer_version(), "threshold": threshold, "all": {"v1": 0, "v2": 0}, "open": {"v1": 0, "v2": 0},
            "by_source": {}, "newly_pass": [], "newly_fail": [], "gem_keywords": {}}
     for r in rows:
-        v1 = int(r["relevance"] or 0)
         v2, det = _v2_of(r)
+        v1 = int(det["v1"] if det.get("v1") is not None else (r["relevance"] or 0))  # relevance is v2 once in force
         is_open = (r["status"] or "") == "open"
         src = out["by_source"].setdefault(r["source"] or "", {"v1": 0, "v2": 0, "open_v1": 0, "open_v2": 0})
         for key, val in (("v1", v1), ("v2", v2)):
@@ -1999,15 +2000,18 @@ def alert_worthy(cfg, row):
 
 
 # ---------------------------------------------------------------- alert policies (plan Phase 6)
-# Who gets alerted. The default stays P1 (today's rule); switching needs the manager's sign-off after the preview and
-# a week of shadow comparison (decision D9). Definitions as in engineering/baseline-2026-11-28/notes/changes.md (d).
+# Who gets alerted. The default is P5 since the owner's instruction of 2026-12-05 ("unnecessary bids ... shouldn't be
+# the case"): P1 sent every open tender, goods and works included (decision D9 had kept it until a sign-off).
+# [notify] policy = "P1" restores it. Definitions as in engineering/baseline-2026-11-28/notes/changes.md (d).
 POLICIES = ("P1", "P2", "P3", "P4", "P5")
+DEFAULT_POLICY = "P5"
 POLICY_TEXT = {
     "P1": "every open tender",
     "P2": "tenders scoring {min} or more",
     "P3": "tenders scoring {min} or more without a works or goods word",
     "P4": "tenders scoring {min} or more without a works or goods word, unless clearly consultancy",
-    "P5": "as P4, plus World Bank consultancy (CS) and UNDP RFP notices that are not for goods",
+    "P5": "tenders scoring {min} or more without a works or goods word unless clearly consultancy, plus World Bank "
+          "consultancy (CS) and UNDP RFP notices that are not for goods",
 }
 GOODS_NEGATIVE = ["supply of", "supply and installation", "procurement of goods", "hardware", "printing", "books"]
 P5_KINDS = {"CS", "RFP - Request for proposal"}
@@ -2042,15 +2046,15 @@ def policy_eligible(row, policy, min_rel=25):
 
 
 def alert_policy(cfg, what="reminders"):
-    """(policy, min_relevance) in force for "new" bids or "reminders". [notify] policy (default P1). With P1 the
-    legacy switches still apply: [notify] include_all = false (new bids) or [notify.deadlines] include_all = false
-    (reminders) means P2."""
+    """(policy, min_relevance) in force for "new" bids or "reminders". [notify] policy (default P5). Only with an
+    explicit P1 do the legacy switches still apply: [notify] include_all = false (new bids) or [notify.deadlines]
+    include_all = false (reminders) then means P2."""
     n = (cfg or {}).get("notify", {}) or {}
     d = n.get("deadlines", {}) or {}
     min_rel = int(d.get("min_relevance", 25))
-    policy = str(n.get("policy", "P1")).strip().upper()
+    policy = str(n.get("policy", DEFAULT_POLICY)).strip().upper()
     if policy not in POLICIES:
-        policy = "P1"
+        policy = DEFAULT_POLICY
     if policy == "P1" and not bool((n if what == "new" else d).get("include_all", True)):
         policy = "P2"
     return policy, min_rel
@@ -2115,7 +2119,7 @@ def check_deadlines(cfg, con=None):
 
     alerted_deadline stores the smallest threshold already reminded (0 = none) and resets when the deadline changes.
     Missed days are caught up: a tender 2 days out that was never reminded still gets the 3-day reminder.
-    Who is included follows the alert policy (alert_policy; P1 by default: every open tender). With [notify]
+    Who is included follows the alert policy (alert_policy; P5 by default, P1 = every open tender). With [notify]
     deliver_all on, every line is delivered and only delivered tenders count as reminded (plan Phase 6 item 4,
     off until the manager signs off: today the digest shows 80 lines and the rest count as reminded, CHG-1)."""
     dcfg = cfg.get("notify", {}).get("deadlines", {})

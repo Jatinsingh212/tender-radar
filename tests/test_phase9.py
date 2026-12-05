@@ -1,5 +1,5 @@
-"""Phase 9 (relevance): the v2 scorer runs in shadow. With [relevance] scorer = "v1" (the default) every stored score
-is today's; v2 is stored next to it with its explanation. The port equals the frozen prototype; on the blind holdout
+"""Phase 9 (relevance): the v2 scorer, in force by default since the owner's instruction of 2026-12-05 ([relevance]
+scorer = "v1" brings the old rules back); the other score is always stored next to it with its explanation. The port equals the frozen prototype; on the blind holdout
 (AI-labelled until the manager's labels, D12) v2 keeps precision >= 0.8 and recall >= v1's. Rescore keeps a stored
 location and writes only changed rows; GeM rows remember their search keyword; the endpoints and the page."""
 import importlib.util
@@ -47,7 +47,8 @@ def _prf(rows, score):
     return tp / max(tp + fp, 1), tp / max(tp + fn, 1)
 
 
-def test_holdout_precision_and_recall_guard():
+def test_holdout_precision_and_recall_guard(monkeypatch):
+    monkeypatch.setattr(T, "scorer_version", lambda: "v1")  # the old rules, to compare against
     rows = _rows()
     p2, r2 = _prf(rows, lambda o: P.score_v2(*_args(o))[0])
     p1, r1 = _prf(rows, lambda o: T.score_both(o["title"], o["scope"], o["authority"], o["kind"], o["docs"],
@@ -68,24 +69,42 @@ def test_golden_cases(title, source, kind, passes):
     assert (P.score_v2(title, "", "", kind, "", source)[0] >= 25) is passes
 
 
-# ------------------------------------------------------------------ shadow mode: v1 stays in force
+# ------------------------------------------------------------------ v2 in force, v1 kept next to it
 def _item(**kw):
     return {"id": "u:1", "source": "UNDP", "title": "RFP for District Disaster Management Plans", "status": "open",
             "kind": "RFP - Request for proposal", **kw}
 
 
-def test_v1_in_force_v2_stored(tmp_db, monkeypatch):
+def test_v2_in_force_v1_kept(tmp_db, monkeypatch):
     con = T.db()
     T.upsert(con, _item())
     row = con.execute("SELECT relevance, score_v2, score_detail, ptype FROM opp WHERE id='u:1'").fetchone()
     v1, _ = T.score(T.scored_text(_item()["title"], "", ""), _item()["kind"])
     det = json.loads(row["score_detail"])
-    assert row["relevance"] == v1 and row["score_v2"] == det["score"] and det["v1"] == v1 and det["v"] == "rel-2"
+    assert row["relevance"] == row["score_v2"] == det["score"] and det["v1"] == v1 and det["v"] == "rel-2"
     assert row["score_v2"] >= 25 and row["ptype"] == "consulting"
-    monkeypatch.setattr(T, "scorer_version", lambda: "v2")  # after the manager's sign-off
+    monkeypatch.setattr(T, "scorer_version", lambda: "v1")  # the rollback switch
     T.upsert(con, _item(title="RFP for District Disaster Management Plans (revised)"))
-    row = con.execute("SELECT relevance, score_v2 FROM opp WHERE id='u:1'").fetchone()
-    assert row["relevance"] == row["score_v2"]
+    row = con.execute("SELECT relevance, score_v2, score_detail FROM opp WHERE id='u:1'").fetchone()
+    assert row["relevance"] == json.loads(row["score_detail"])["v1"] and row["score_v2"] >= 25
+    con.close()
+
+
+def test_v2_leaves_out_the_goods_v1_let_through(tmp_db):
+    """The owner's complaint of 2026-12-05: furniture, tents and medical goods reached the top as relevant."""
+    con = T.db()
+    goods = ["Return Top,Steel Almirah,Study Table,Revolving chair,Mid Back Chair,Sofa Seater (GEM/2026/B/1)",
+             "Study Table,Study Chair,Palang/ Takhat (GEM/2026/B/2)",
+             "Tentage Service Lumpsum Based - Election; Tent Rentals, Decoration, Power Supply, Logistics (GEM/2026/B/3)",
+             "Ultra-Portable 12-Lead DIGITAL ECG Machine with Raw Data Export (GEM/2026/B/4)"]
+    for i, title in enumerate(goods):
+        T.upsert(con, {"id": f"g:{i}", "source": "GeM", "title": title, "status": "open"})
+    T.upsert(con, {"id": "g:c", "source": "GeM", "status": "open",
+                   "title": "Hiring of Consultancy Services - Percentage based - Technology Consultants (GEM/2026/B/9)"})
+    rows = {r["id"]: r for r in con.execute("SELECT id, relevance, score_detail FROM opp")}
+    for i in range(len(goods)):
+        assert rows[f"g:{i}"]["relevance"] < 25 <= json.loads(rows[f"g:{i}"]["score_detail"])["v1"]
+    assert rows["g:c"]["relevance"] >= 25
     con.close()
 
 
@@ -94,9 +113,15 @@ def test_scorer_version_reads_the_config(tmp_path, monkeypatch):
     cfg.write_text('[relevance]\nscorer = "v2"\n', encoding="utf-8")
     monkeypatch.setattr(T, "CONFIG", str(cfg))
     assert T.scorer_version() == "v2"
-    cfg.write_text('[relevance]\nscorer = "v9"\n', encoding="utf-8")
+    cfg.write_text('[relevance]\nscorer = "v1"\n', encoding="utf-8")
     os.utime(cfg, (1, 1))
-    assert T.scorer_version() == "v1"  # anything else means today's rules
+    assert T.scorer_version() == "v1"  # the rollback
+    cfg.write_text('[relevance]\nscorer = "v9"\n', encoding="utf-8")
+    os.utime(cfg, (2, 2))
+    assert T.scorer_version() == "v2"  # anything else means the reviewed rules
+    cfg.write_text('port = 1\n', encoding="utf-8")
+    os.utime(cfg, (3, 3))
+    assert T.scorer_version() == "v2"  # the default
 
 
 def test_rescore_keeps_location_and_writes_only_changes(tmp_db):
@@ -118,7 +143,7 @@ def test_gem_rows_remember_their_keyword(tmp_db):
                    "status": "open", "matched_kw": "study"})
     assert con.execute("SELECT matched_kw FROM opp").fetchone()[0] == "consultancy"  # the first search that found it
     shadow = T.relevance_shadow(con)
-    assert shadow["gem_keywords"]["consultancy"]["rows"] == 1 and shadow["scorer"] == "v1"
+    assert shadow["gem_keywords"]["consultancy"]["rows"] == 1 and shadow["scorer"] == "v2"
     con.close()
 
 
@@ -132,7 +157,7 @@ def test_score_and_shadow_endpoints(client):
     con.commit()
     con.close()
     r = c.get("/api/opp/u:1/score").json()
-    assert r["scorer"] == "v1" and r["v2"] >= 25 and "solicit" in r["detail"]["drivers"]
+    assert r["scorer"] == "v2" and r["v2"] >= 25 and "solicit" in r["detail"]["drivers"]
     assert c.get("/api/opp/nope/score").status_code == 404
     s = c.get("/api/relevance/shadow").json()
     assert {"all", "open", "by_source", "newly_pass", "newly_fail", "counts", "gem_keywords"} <= set(s)
