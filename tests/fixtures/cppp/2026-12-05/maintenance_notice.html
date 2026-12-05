@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Important Notice</title>
+<style>
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+body {
+    font-family: "Segoe UI", Arial, sans-serif;
+    min-height: 100vh;
+    background: linear-gradient(135deg, #0f172a, #1e3a8a, #2563eb);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    overflow-x: hidden;
+    padding: 25px;
+}
+body::before {
+    content: "";
+    position: fixed;
+    width: 500px;
+    height: 500px;
+    background: rgba(255,255,255,0.08);
+    border-radius: 50%;
+    top: -200px;
+    right: -100px;
+}
+body::after {
+    content: "";
+    position: fixed;
+    width: 400px;
+    height: 400px;
+    background: rgba(255,255,255,0.05);
+    border-radius: 50%;
+    bottom: -150px;
+    left: -100px;
+}
+.container {
+    position: relative;
+    z-index: 1;
+    width: 95%;
+    max-width: 1000px;
+    padding: 55px;
+    text-align: center;
+    background: rgba(255,255,255,0.12);
+    backdrop-filter: blur(15px);
+    -webkit-backdrop-filter: blur(15px);
+    border: 1px solid rgba(255,255,255,0.2);
+    border-radius: 22px;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.3);
+}
+.logo {
+    font-size: 85px;
+    margin-bottom: 25px;
+}
+h1 {
+    color: #ffffff;
+    font-size: 52px;
+    margin-bottom: 30px;
+    font-weight: 700;
+    letter-spacing: 1px;
+}
+.notice {
+    background: rgba(255,255,255,0.12);
+    border: 1px solid rgba(255,255,255,0.15);
+    border-left: 15px solid #60a5fa;
+    border-radius: 12px;
+    padding: 45px;
+    margin-top: 10px;
+    color: #ffffff;
+    text-align: left;
+    font-size: 26px;
+    line-height: 1.9;
+    font-weight: 500;
+}
+.admin {
+    margin-top: 25px;
+    color: #ffffff;
+    font-weight: 700;
+    font-size: 22px;
+}
+.footer {
+    margin-top: 30px;
+    color: #e2e8f0;
+    font-size: 18px;
+    line-height: 1.7;
+}
+@media (max-width: 768px) {
+    body { padding: 15px; }
+    .container {
+        width: 100%;
+        padding: 30px 22px;
+    }
+    .logo { font-size: 65px; }
+    h1 {
+        font-size: 36px;
+        margin-bottom: 25px;
+    }
+    .notice {
+        font-size: 20px;
+        padding: 25px;
+        line-height: 1.8;
+        border-left-width: 10px;
+    }
+    .admin { font-size: 19px; }
+    .footer { font-size: 16px; }
+}
+</style>
+</head>
+<body>
+<div class="container">
+    <div class="logo">ð£</div>
+    <h1>Important Notice</h1>
+    <div class="notice">
+        Due to an emergency situation, the portal is currently under maintenance. Our teams are working to restore the services at the earliest.
+        All affected tenders will be extended as per the defined System Malfunctioning Process.
+        We sincerely apologise for the inconvenience caused.
+    </div>
+    <div class="admin">Portal Administration Team</div>
+    <div class="footer">
+        We regret the inconvenience caused and appreciate your patience and cooperation.
+    </div>
+</div>
+</body>
+</html>

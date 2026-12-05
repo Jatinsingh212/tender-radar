@@ -29,6 +29,7 @@ from outcomes import (FAILURE_OUTCOMES, PORTAL_GROUPS, OutcomeError, ParseFailur
                       aggregate_outcome, classify_exception, describe_exception, failure_of, health_view,
                       http_failure, http_outcome, next_health, ran_for, require_module, run_ran, run_result,
                       step_role)
+import outcomes  # is_maintenance, response_note (CPPP maintenance, 2026-12-05)
 from rotation import rotate_slice  # noqa: F401  (plan Phase 2 item 6)
 from captcha_image import answer_problem  # plan Phase 4 item 7
 import lifecycle  # plan Phase 5
@@ -1112,13 +1113,22 @@ def _gem_docs(data):
     return docs if isinstance(docs, list) else None
 
 
+GEM_RETRY_WAITS = (0.0, 1.5, 4.0)  # seconds before the 1st, 2nd and 3rd try of a GeM request
+
+
 def fetch_gem(progress, cfg):
     """Search GeM (bidplus.gem.gov.in) for consulting/study bids using the AJAX API.
 
-    Each keyword page is one search (two tries, the second with a fresh token). SRC-13: when no search works and no
-    bid was read, the run raises OutcomeError with the most common failure, so a GeM outage or API change is recorded
-    instead of SUCCESS_EMPTY; when some searches fail, the bids found are returned as a Partial. Requests and pacing
-    are unchanged for answers that worked; an HTTP error answer now gets the second try, as an HTML answer did."""
+    Each keyword page is one search. SRC-13: when no search works and no bid was read, the run raises OutcomeError
+    with the most common failure, so a GeM outage or API change is recorded instead of SUCCESS_EMPTY; when some
+    searches fail, the bids found are returned as a Partial.
+
+    Connections (2026-12-05, a timed run from the PC: 34 of 75 requests ended "Remote end closed connection without
+    response"): GeM closes an idle connection in under 2 s, and sometimes right after an answer, so the search after
+    the 2 s pause always failed on the reused connection, and the retry then fetched a new token at once, in bursts.
+    Now every request opens its own connection (Connection: close); a dropped connection is tried again after a short
+    pause with the same token (it never reached GeM); only an error answer fetches a new token. [gem] search_attempts
+    (3 on the PC, 2 on the cloud, whose run has a time budget) bounds the tries per search."""
     GEM = "https://bidplus.gem.gov.in"
     gem_cfg = cfg.get("gem", {})
     if not gem_cfg.get("enabled", True):
@@ -1129,14 +1139,28 @@ def fetch_gem(progress, cfg):
         "value chain", "logistics", "standards", "quality infrastructure",
     ])
     pages_per_kw = int(gem_cfg.get("pages_per_keyword", 2))
+    attempts = max(1, int(gem_cfg.get("search_attempts", 2 if SERVERLESS else 3)))
+    waits = GEM_RETRY_WAITS
     out, seen = [], set()
     searches_ok, failed = 0, []  # failed: (search, (outcome, reason, message))
+
+    def listing_page():
+        """GeM's all-bids page (it carries the search token), tried `attempts` times when the connection drops."""
+        for attempt in range(attempts):
+            if attempt:
+                time.sleep(waits[min(attempt, len(waits) - 1)])
+            try:
+                return s.get(f"{GEM}/all-bids", timeout=30)
+            except (requests.ConnectionError, requests.Timeout):
+                if attempt == attempts - 1:
+                    raise
 
     try:
         progress("GeM: connecting", 0)
         s = requests.Session()
         s.headers["User-Agent"] = "Mozilla/5.0 (tender-dashboard; bid alerts)"
-        listing = s.get(f"{GEM}/all-bids", timeout=30)
+        s.headers["Connection"] = "close"  # a reused connection is often already closed by GeM (see above)
+        listing = listing_page()
         token = _gem_token(listing.text)
         if not token:
             hit = http_failure(listing)
@@ -1155,10 +1179,15 @@ def fetch_gem(progress, cfg):
                                "byEndDate": {"from": "", "to": ""}, "sort": "Bid-Start-Date-Latest"},
                 }
                 docs, fail = None, None
-                for attempt in range(2):
+                for attempt in range(attempts):
+                    if attempt:
+                        time.sleep(waits[min(attempt, len(waits) - 1)])
                     if not token:
                         try:
                             token = _gem_token(s.get(f"{GEM}/all-bids", timeout=30).text)
+                        except (requests.ConnectionError, requests.Timeout) as e:
+                            fail = failure_of(e)
+                            continue  # dropped too: the next try asks again after its pause
                         except Exception as e:
                             fail = failure_of(e)
                             break
@@ -1178,7 +1207,8 @@ def fetch_gem(progress, cfg):
                         break
                     except Exception as e:
                         fail, docs = failure_of(e), None
-                        token = ""  # token expired; re-fetch on next attempt
+                        if not isinstance(e, (requests.ConnectionError, requests.Timeout)):
+                            token = ""  # an error answer: the token may have expired, so the next try gets a new one
                 if docs is None:
                     failed.append((f"{kw} p{page}", fail or ("INTEGRATION_ERROR", "", "the GeM search failed")))
                     continue
@@ -1512,6 +1542,44 @@ def cppp_form(page_html):
     return {**{k: fields[k] for k in need}, "form_id": form_id, "image": image}
 
 
+CPPP_HOME = "https://eprocure.gov.in/cppp/"
+
+
+def cppp_maintenance(session, resp, probed):
+    """("ACCESS_RESTRICTED", "maintenance", message) when CPPP is down for maintenance, else None.
+
+    The page that came instead of the search form is checked first. When that page is an HTTP error (on 2026-12-05
+    the search page answered a bare 404 while every other address forwarded to eprocure.gov.in/Announcement.html,
+    "Due to an emergency situation, the portal is currently under maintenance"), CPPP's home page is loaded once per
+    run (`probed` keeps the answer) to tell maintenance from a moved page."""
+    def notice(text):
+        """The sentence of the page that mentions maintenance, from the text element that holds it."""
+        body = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", text or "")
+        for node in re.split(r"<[^>]+>", body):
+            node = re.sub(r"\s+", " ", html.unescape(node)).strip()
+            m = re.search(r"[^.!?]*\bmaintenance\b[^.!?]*[.!?]?", node, re.I)
+            if m:
+                return m.group(0).strip()[:160]
+        return ""
+
+    if outcomes.is_maintenance(resp.text):
+        return ("ACCESS_RESTRICTED", "maintenance",
+                f'CPPP is under maintenance (the page says "{notice(resp.text)}"){outcomes.response_note(resp)}')
+    if int(getattr(resp, "status_code", 0) or 0) < 400:
+        return None
+    if "home" not in probed:
+        try:
+            probed["home"] = session.get(CPPP_HOME, headers=UA, timeout=15)
+        except Exception:
+            probed["home"] = None
+    home = probed["home"]
+    if home is None or not outcomes.is_maintenance(getattr(home, "text", "")):
+        return None
+    code = int(getattr(resp, "status_code", 0) or 0)
+    return ("ACCESS_RESTRICTED", "maintenance",
+            f'CPPP is under maintenance: its search page answers HTTP {code}, and its home page says "{notice(home.text)}"')
+
+
 NO_RECORDS = re.compile(r"(?i)no\s+(?:records?|tenders?|data|results?)\s+(?:found|available)")
 
 
@@ -1691,6 +1759,9 @@ def fetch_cppp(progress, cfg, solver_url="http://127.0.0.1:8000", deadline_ts=No
     # times. On 2026-11-30 every connection was reset and the 15 keywords took 21 minutes of the PC's run.
     unreachable_after = max(1, int(c.get("unreachable_after", 3)))
     net_fails, unreachable = 0, False
+    # CPPP showing its maintenance notice (from 2026-12-05 every address forwards to it, and the search page answers
+    # 404): the remaining keywords are recorded as not searched, and the next run tries again
+    maintenance, probed = False, {}
     for kw_idx, kw in enumerate(keywords):
         if deadline_ts and time.time() > deadline_ts:
             progress("CPPP: time budget reached", kw_idx / max(len(keywords), 1))
@@ -1711,9 +1782,11 @@ def fetch_cppp(progress, cfg, solver_url="http://127.0.0.1:8000", deadline_ts=No
                 net_fails = 0  # the portal answered
                 form = cppp_form(r.text)
                 if not form:
-                    fail = http_failure(r) or ("INTEGRATION_ERROR", "no_search_form",
-                                               "the CPPP search form was not found (site changed or a check page)"
-                                               + _save_diagnostic("cppp_last_unexpected.html", r.text))
+                    fail = (cppp_maintenance(session, r, probed) or http_failure(r)
+                            or ("INTEGRATION_ERROR", "no_search_form",
+                                "the CPPP search form was not found (site changed or a check page)"
+                                + _save_diagnostic("cppp_last_unexpected.html", r.text)))
+                    maintenance = fail[1] == "maintenance"
                     break
 
                 img_r = session.get(form["image"], headers=UA, timeout=10)
@@ -1848,6 +1921,9 @@ def fetch_cppp(progress, cfg, solver_url="http://127.0.0.1:8000", deadline_ts=No
         if unreachable:  # the same for a portal that cannot be reached: the next run tries again
             failed += [(k, (fail[0], fail[1], f"not searched: CPPP could not be reached ({fail[2][:160]})"))
                        for k in keywords[kw_idx + 1:]]
+            break
+        if maintenance:  # and for a portal under maintenance
+            failed += [(k, (fail[0], fail[1], f"not searched: {fail[2][:300]}")) for k in keywords[kw_idx + 1:]]
             break
     if deadline_ts and isinstance(cursor, dict) and keywords:
         cursor.update(start=start, next=(start + max(reached, 1)) % len(keywords))
