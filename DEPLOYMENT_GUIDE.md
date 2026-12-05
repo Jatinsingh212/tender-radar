@@ -146,10 +146,13 @@ through a crafted link. To invalidate every session:
 - **GitHub** (since 2026-12-05): `main` is pushed to the private repository `Jatinsingh212/tender-radar`, a
   copy of the code only; Vercel and Cloudflare are still deployed from this PC. The GitHub CLI here has several
   accounts, so this repository's git config uses the GitHub CLI as its credential helper with the user name
-  Jatinsingh212, and a plain `git push` fails instead of pushing as another account. Push with that
-  account's token for the one command:
-  `$env:GH_TOKEN = gh auth token --user Jatinsingh212; git push; Remove-Item Env:GH_TOKEN`
-  (or `gh auth switch --user Jatinsingh212` first). The pre-commit secret scan keeps credentials out of commits.
+  Jatinsingh212, and a plain `git push` fails instead of pushing as another account.
+  **Every commit is pushed** (owner, 2026-12-05: "push every commit to github from now on"): the post-commit
+  hook from `tools/install_hooks.py` pushes the branch as Jatinsingh212 and prints "GitHub: pushed main". It
+  never forces. If a push fails (offline, an amended commit), the commit stays, and the next commit's push
+  carries it. To push by hand:
+  `$env:GH_TOKEN = gh auth token --user Jatinsingh212; git push; Remove-Item Env:GH_TOKEN`.
+  The pre-commit secret scan keeps credentials out of commits, and so out of GitHub.
 - **The PC worker** (`RUN_TENDER_RADAR.cmd`) pushes rows to production after each refresh, using the push key. It
   is resolved from `TENDER_PUSH_KEY`, then `config.local.toml`, then `config.toml`.
 - **Credentials are never rotated or moved** without the manager (plan section 9.3).

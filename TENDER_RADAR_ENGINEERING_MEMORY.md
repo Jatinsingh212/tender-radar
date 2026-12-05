@@ -348,7 +348,8 @@ Recorded as they are made. Plan section 5 lists D1-D18 with their defaults.
 | Migrate a copy of a database | `python -B -c "import sys,sqlite3; sys.path.insert(0,'tender_dashboard'); import migrations as M; print(M.ensure(sqlite3.connect(sys.argv[1])))" <copy.db>` (only ever on a copy) |
 | Deploy, smoke test, roll back | `DEPLOYMENT_GUIDE.md` sections 3-5 (these do contact Vercel and Cloudflare) |
 
-- The pre-commit hook lives in `.git/hooks`, which is not versioned. Run `python -B -I tools/install_hooks.py` after
-  every fresh clone or worktree.
+- The hooks live in `.git/hooks`, which is not versioned. Run `python -B -I tools/install_hooks.py` after every
+  fresh clone or worktree. It installs two hooks: pre-commit runs the secret scan, and post-commit pushes every
+  commit to GitHub as Jatinsingh212 (owner, 2026-12-05). Check for "GitHub: pushed" after each commit.
 - The repository uses `core.autocrlf=false`, and `.gitattributes` stores text as LF. Working files that are CRLF stay
   CRLF and still show as clean.

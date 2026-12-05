@@ -182,7 +182,7 @@ a versioned migration runner. Only `FIELDS` sync between the PC and the cloud; u
 
 | Tool | Purpose |
 |---|---|
-| `secret_scan.py` | Pre-commit hook; install it with `install_hooks.py` |
+| `secret_scan.py` | Pre-commit hook; install it with `install_hooks.py`, which also installs the post-commit push to GitHub |
 | `redact_secrets.py` | Value-blind redaction |
 | `backup_local.py` | DB copy verified by integrity check and SHA-256, plus a dated config copy |
 | `asset_manifest.py` | Build and check the asset manifest |

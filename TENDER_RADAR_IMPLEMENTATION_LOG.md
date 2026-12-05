@@ -22,6 +22,13 @@ it back.
 **Not changed.** Deploys still go from this PC to Vercel and Cloudflare through their CLIs. GitHub is not connected
 to either.
 
+**Every commit pushed** (owner: "push every commit to github from now on").
+- `tools/install_hooks.py` now also installs a post-commit hook. It pushes the current branch to `origin` as
+  Jatinsingh212, using `gh auth token --user` for that command only, with a 120 s limit.
+- It never forces, and it skips a detached HEAD (rebase). A failed push is reported and the commit is kept;
+  the next push carries it.
+- The commit that recorded this was the first one pushed by the hook.
+
 ---
 
 ## 2026-12-05 (afternoon): CPPP's maintenance named; GeM's dropped connections retried
