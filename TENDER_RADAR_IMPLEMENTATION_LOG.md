@@ -5,6 +5,25 @@ it back.
 
 ---
 
+## 2026-12-05 (afternoon): The code pushed to a private GitHub repository
+
+**Owner's instruction.** "is it deployed on github", then "push here" (the Jatinsingh212 GitHub account).
+
+**Done.**
+- Before the push, every file version in the history (618 blobs, all 53 commits) was scanned against the known
+  credential values (`VERCEL_OIDC_TOKEN`, `CRON_SECRET`, `push_key`) and token patterns. Nothing was found. Six lines
+  that looked like key assignments were read: all code references or test placeholders.
+- `config.toml`, the `.env` files, `.vercel_deploy_token`, `gem_session.json` and the databases are all ignored.
+- Private repository `Jatinsingh212/tender-radar` created; `main` pushed (`e8be74e`) and set to track `origin/main`.
+- This repository's git config: the GitHub CLI as credential helper, user name Jatinsingh212 (the CLI's active
+  account is another one, left as it was). How to push: DEPLOYMENT_GUIDE.md section 9.
+- Decision D2 ("local git, no remote") is marked changed in the engineering memory; PROJECT_ARCHITECTURE.md updated.
+
+**Not changed.** Deploys still go from this PC to Vercel and Cloudflare through their CLIs. GitHub is not connected
+to either.
+
+---
+
 ## 2026-12-05 (afternoon): CPPP's maintenance named; GeM's dropped connections retried
 
 **Owner's instruction.** "fix the CPPP 404 and GeM connection failures". The owner approved a capped live check:

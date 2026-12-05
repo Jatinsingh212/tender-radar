@@ -165,7 +165,7 @@ a versioned migration runner. Only `FIELDS` sync between the PC and the cloud; u
 
 ## 10. Repository and engineering tooling (Phase 0)
 
-**Git.** A local repository with no remote. History so far:
+**Git.** Since 2026-12-05 `main` is also pushed to the private GitHub repository `Jatinsingh212/tender-radar` (decision D2 changed by the owner); deploys do not come from GitHub. History so far:
 - the baseline commit (the project as found, including the unreviewed 11-28 edits byte for byte);
 - the planning documents;
 - line-ending normalisation (index only);

@@ -314,7 +314,7 @@ Recorded as they are made. Plan section 5 lists D1-D18 with their defaults.
 | # | Decision | Answer | Date |
 |---|---|---|---|
 | D1 | Unreviewed 11-28 edits | Keep and fix forward. **Author still unknown.** | 2026-11-29 |
-| D2 | Local git, no remote | Yes. `config.toml` stays out of git while it holds `push_key`. | 2026-11-29 |
+| D2 | Local git, no remote | Yes. `config.toml` stays out of git while it holds `push_key`. Changed 2026-12-05 (owner: "push here"): `main` is pushed to the private GitHub repository `Jatinsingh212/tender-radar` after a scan of every file version in the history found no credential value or token. Credential files and databases stay ignored. Deploys still go from this PC through the CLIs; GitHub is a copy, not a deploy source. | 2026-11-29, 2026-12-05 |
 | D3 | Redact the audit's secret values | Done, value-blind; the original is in `backups/` | 2026-11-29 |
 | D4 | `/api/doc` host policy | Config allowlist of observed hosts **plus** a public-IP check on every hop | 2026-11-29 |
 | D6 | First-deploy scope | Phase 1 plus the seed guard, daily Blob backups and failed-upload detection | 2026-11-29 |

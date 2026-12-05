@@ -143,6 +143,13 @@ through a crafted link. To invalidate every session:
 - **Preview deployments:** check whether `BLOB_READ_WRITE_TOKEN` is enabled for the *Preview* environment before
   anyone runs `vercel` without `--prod`. If it is, a preview reads and writes the production database.
 - **Never run `vercel env pull`.** It rewrites `tender_dashboard/.env.local`, a credential file.
+- **GitHub** (since 2026-12-05): `main` is pushed to the private repository `Jatinsingh212/tender-radar`, a
+  copy of the code only; Vercel and Cloudflare are still deployed from this PC. The GitHub CLI here has several
+  accounts, so this repository's git config uses the GitHub CLI as its credential helper with the user name
+  Jatinsingh212, and a plain `git push` fails instead of pushing as another account. Push with that
+  account's token for the one command:
+  `$env:GH_TOKEN = gh auth token --user Jatinsingh212; git push; Remove-Item Env:GH_TOKEN`
+  (or `gh auth switch --user Jatinsingh212` first). The pre-commit secret scan keeps credentials out of commits.
 - **The PC worker** (`RUN_TENDER_RADAR.cmd`) pushes rows to production after each refresh, using the push key. It
   is resolved from `TENDER_PUSH_KEY`, then `config.local.toml`, then `config.toml`.
 - **Credentials are never rotated or moved** without the manager (plan section 9.3).
