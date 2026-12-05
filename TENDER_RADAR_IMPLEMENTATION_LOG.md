@@ -52,6 +52,21 @@ throwaway database. Used: CPPP 3 loads, GeM 1 run.
 - Nothing from this session stopped it.
 - The PC sources (CPPP, GeP, and GeM's longer run) need the app running, now with this fix.
 
+**PC app started again, and its first run on the fix.**
+- The owner said "Yes, start it". The database was backed up first (`backups/local/tenders-…-restart2`, with its
+  WAL; quick_check ok, 5,618 rows). The app was then started at 14:05 through the one-off scheduled task.
+- The app's own retry would have waited until 14:37, because the 13:37 run was interrupted. The owner said "start the
+  refresh now", so it was started at 14:10 through `/api/refresh`. A run started by hand sends no new-bid alerts.
+- The run finished at 14:28:49, in 1,074 s:
+  - 379 new tenders and 20 updated. 22 of the new ones score 25 or more: 16 GeM consultancy bids, plus EXIM Bank,
+    NTPC, AIIB and ITC.
+  - Pushed to the live site at 14:28:35: 577 rows sent, no error.
+- **GeM:** 35 of 38 searches worked, against 18 to 19 failing before. It read 272 bids, 207 of them new. The 3
+  failures were still dropped connections after 3 tries.
+- **CPPP:** ACCESS_RESTRICTED / maintenance, with the notice quoted. All 15 keywords are marked not searched.
+- **Other failures:** GeP 7 of 7 (6 NIC maintenance, Goa blank CAPTCHA); static portals rec (timeout) and npc
+  (http_404).
+
 **Rollback.** `git revert 63c56a2`, then redeploy Vercel, or promote `tender-radar-8rbykiy4v`.
 
 ---
