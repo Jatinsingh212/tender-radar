@@ -94,6 +94,10 @@ Line numbers refer to the code as of 2026-11-28 17:57.
   - Every fetch path is relative, so one page serves both origins.
   - `sw.js` caches `/api/data` by its exact URL: bump `CACHE_NAME` whenever caching changes.
   - Deploy Vercel and Cloudflare `dist/` together.
+  - The feed lists the latest tenders first unless the person picks another order (`userSort()`, stored as `sort`).
+    "Latest" means the posting day: the portal's date, never later than the day the radar first saw the tender.
+  - Saved preferences are moved to new defaults once per device through `prefs_v` (now `2`). Bump it only to force a
+    default on every device again.
 - **CAPTCHA.**
   - `CHARSET` is digits plus lowercase, 37 classes, input 1x64x192 in the range 0..1. The two `config.py` copies must
     stay identical.
@@ -212,9 +216,11 @@ Line numbers refer to the code as of 2026-11-28 17:57.
 - **`status` in API rows is the effective status.** An open tender past its deadline in India reads as closed;
   `stored_status` keeps the stored value. Open counts leave out `kind` sale/intel and overseas notices.
 - **Data migrations log every old value in `migration_log`** with a reverse script (`tools/reverse_migration_3.py`).
-- **Who is alerted changes only after the preview and the manager's sign-off** (plan Phase 6 item 7). Use
-  `select_deadline_due()` and `select_new_bids()` for any new alert path, and check
-  `/api/notify/preview?compare=<policy>` before changing `[notify] policy`, `deliver_all` or `reminders_first`.
+- **Alerts follow P5 by default since 2026-12-05** (owner: "unnecessary bids ... shouldn't be the case"; P1 sent every
+  open tender, goods and works included). `[notify] policy = "P1"` brings P1 back; the `include_all` switches in
+  `config.toml` only matter with an explicit P1. Use `select_deadline_due()` and `select_new_bids()` for any new
+  alert path, and check `/api/notify/preview?compare=<policy>` before changing `[notify] policy`, `deliver_all` or
+  `reminders_first`.
 - **The service worker can serve an old page while a local server starts.** Reload once before checking the page.
 - **Document downloads go through `docfetch.fetch`**, never a bare `requests.get`. It applies the host allowlist,
   the public-address check on every redirect hop, the size cap and the magic bytes. A test fails if enrichment calls
@@ -234,7 +240,9 @@ Line numbers refer to the code as of 2026-11-28 17:57.
   sticky events. Write events through `identity.record_event` (`opp_change` is append-only).
 - **A one-line function in `dashboard.html` cannot take a trailing `//` comment.** It swallows the rest of the line
   and blanks the page. `tests/test_phase8.py::test_page_scripts_parse` runs `node --check` on every inline script.
-- **`relevance` is v1 until `[relevance] scorer = "v2"` is set after the manager's sign-off.**
+- **`relevance` is v2 by default since 2026-12-05** (owner's instruction; v1 passed furniture, tents and medical
+  goods as relevant because words like "study table" and "data export" hit its themes). `[relevance] scorer = "v1"`
+  brings v1 back at the next refresh. v1 stays in `score_detail["v1"]`; read it from there, never from `relevance`.
   - v2 lives in `relevance_v2.py`, a port of the frozen prototype; keep it identical (`tests/test_phase9.py` checks
     it).
   - Change its word lists only with a new blind holdout. The labelled fixture is AI-labelled until D12.
@@ -308,6 +316,7 @@ Recorded as they are made. Plan section 5 lists D1-D18 with their defaults.
 | D11 | No-deadline rows unseen for 21+ days | **Approved as planned**: status `stale`, only on fully read listings (`lifecycle.LISTING_CAPS`), reversible | 2026-11-29 |
 | D17 | Non-India multilateral notices | **Approved as planned**: Overseas tag and filter (AIIB, UNIDO, ITC, ADB without an Indian location), out of alerts unless `[notify] include_overseas` | 2026-11-29 |
 | D9 | Manager's alert policy | Not switched: P1 stays in force; P5 runs in shadow (`meta` `notify_shadow`); the switch needs the manager's sign-off after a week | 2026-11-29 |
+| D9, Phase 9 switch | Alerts and relevance | **Switched by the owner**: P5 and relevance v2 are the defaults ("unnecessary bids ... shouldn't be the case, my initial project purpose was not this"). The page lists the latest tenders first and applies "Relevant only" to the strips, inbox and bell, once per device (`prefs_v` 2) | 2026-12-05 |
 | D23 | Conditional cloud writes | Deferred: manual edits ship on today's sync (owner, 2026-11-29); the owner checks Blob's conditional PUT on a separate store first | 2026-11-29 |
 | D5, D8 | Portal contact (TLS probe, diagnostics) | **Not approved.** Each needs an explicit per-session yes. | 2026-11-29 |
 | Deploys | How changes ship | Commit on `main`, no branches or worktrees; deploy each phase directly after the tests pass, then report the deploy and smoke test (owner: "don't make any new branch and all, direct deployements") | 2026-11-29 |

@@ -166,7 +166,7 @@ How to read the table:
 
 | ID | Severity | Title | Category | Effort | Check | Note | Status |
 |---|---|---|---|---|---|---|---|
-| REL-1 | P1 | Notifications bypass relevance entirely | notifications | S | re-checked: confirmed |  | in progress: alert policies P1-P5 exist and are previewed on real data, with a shadow log per run (3887874, live 2026-11-29); the rule in force stays P1 until the manager signs off (decision D9) |
+| REL-1 | P1 | Notifications bypass relevance entirely | notifications | S | re-checked: confirmed |  | fixed (e964c97, live 2026-12-05): P5 is the default on the owner's instruction; [notify] policy = "P1" brings P1 back |
 | CHG-1 | P1→P2 | Digest cap marks hidden reminders as sent; inbox shows ~4% of lines | notifications | S | re-checked: confirmed |  | in progress: [notify] deliver_all delivers every line within the push limit and marks only delivered tenders as reminded; the inbox keeps 8,000 characters (3887874, live 2026-11-29); the switch is off until the manager signs off, because it changes what is sent |
 | CHG-10 | P2 | notify_preview() (post-audit) crashes and overstates reminders | notifications | S | inspector |  | fixed (3887874, live 2026-11-29): the preview uses the same selectors as the real alerts, honours what was already reminded and reports per policy and bucket; tests/test_phase6.py |
 | CHG-11 | P2 | Reminders depend on a full refresh finishing | scheduling | S | inspector |  | in progress: [notify] reminders_first sends reminders before the portals are read (3887874, live 2026-11-29); off until the manager signs off |
@@ -211,12 +211,12 @@ How to read the table:
 
 | ID | Severity | Title | Category | Effort | Check | Note | Status |
 |---|---|---|---|---|---|---|---|
-| REL-5 | P1 | UNDP/multilateral consulting RFPs and REOIs score below 25 | relevance | M | not re-checked |  | in progress (548f3ed, live 2026-11-30): v2 lifts UNDP RFPs and multilateral (R)EOIs (open 25+: UNDP 1 -> 8); in shadow until the switch |
+| REL-5 | P1 | UNDP/multilateral consulting RFPs and REOIs score below 25 | relevance | M | not re-checked |  | fixed (548f3ed, in force with e964c97, live 2026-12-05): v2 lifts UNDP RFPs and multilateral (R)EOIs (open 25+: UNDP 1 -> 8) |
 | FE-10 | P2 | Score shown without a breakdown | relevance | M | audit-confirmed |  | fixed (548f3ed, live 2026-11-30): the drawer explains the score ("Explain the score": the score in use, v2 and the words behind it) |
 | REL-13 | P2 | GeM keyword list is noisy and its yield cannot be measured | relevance | S | inspector |  | in progress (548f3ed, live 2026-11-30): GeM rows store the first keyword that found them (matched_kw) and the shadow view reports yield per keyword; pruning the list waits for a week of data |
-| REL-2 | P1→P2 | Buyer/authority name is scored as relevance evidence | relevance | S | re-checked: confirmed |  | in progress (548f3ed, live 2026-11-30): the v2 rules score title and scope only, and run in shadow (score_v2); relevance follows them after the manager's sign-off ([relevance] scorer = "v2") |
-| REL-3 | P1→P2 | GeM goods categories score as consulting via theme words | relevance | S | re-checked: partially confirmed |  | in progress (548f3ed, live 2026-11-30): v2 caps GeM goods categories without a service marker; in shadow until the switch |
-| REL-4 | P1→P2 | Generic procurement words plus the doc boost reach exactly 25 | relevance | S | re-checked: partially confirmed |  | in progress (548f3ed, live 2026-11-30): v2 drops the generic verbs and gives the document boost only at 25+; in shadow until the switch |
+| REL-2 | P1→P2 | Buyer/authority name is scored as relevance evidence | relevance | S | re-checked: confirmed |  | fixed (548f3ed, in force with e964c97, live 2026-12-05): the v2 rules score title and scope only; [relevance] scorer = "v1" brings v1 back |
+| REL-3 | P1→P2 | GeM goods categories score as consulting via theme words | relevance | S | re-checked: partially confirmed |  | fixed (548f3ed, in force with e964c97, live 2026-12-05): v2 caps GeM goods categories without a service marker |
+| REL-4 | P1→P2 | Generic procurement words plus the doc boost reach exactly 25 | relevance | S | re-checked: partially confirmed |  | fixed (548f3ed, in force with e964c97, live 2026-12-05): v2 drops the generic verbs and gives the document boost only at 25+ |
 | REL-6 | P2 | Ambiguous tokens: pmu/pmc double-count; strong words override manpower and vehicle negatives | relevance | S | inspector |  | in progress (548f3ed, live 2026-11-30): v2 removes pmu/pmc from the strong words and caps hard negatives (manpower, vehicle with driver); in shadow until the switch |
 | REL-7 | P2 | CPPP search keyword injected into the scored scope | relevance | S | inspector |  | fixed (7350849, live 2026-11-29): with CPPP-3 |
 | REL-8 | P2 | No goods/works/services classifier; procurement type ignored except WB CS | relevance | M | inspector |  | in progress (548f3ed, live 2026-11-30): a derived ptype (goods, works, non-consulting service, consulting, notice) is stored next to kind and shown; scoring uses it after the switch |
@@ -257,7 +257,7 @@ How to read the table:
 | ID | Severity | Title | Category | Effort | Check | Note | Status |
 |---|---|---|---|---|---|---|---|
 | FE-3 | P2 | Offline copy has no indicator, no 5xx fallback and a stale 'today' | ux | S | inspector |  | fixed (958317f, live 2026-11-30): the saved copy carries its time and also answers on server errors; the page says "Offline copy from <time>"; the date for effective status comes from the copy's 'today' only while offline |
-| FE-7 | P2 | Top-of-page strips, inbox and stats ignore relevance | relevance | S | inspector |  | fixed (958317f, live 2026-11-30): Settings "Also for the top strips, inbox and bell" applies "Relevant only" there too; off by default, so the view does not change unasked |
+| FE-7 | P2 | Top-of-page strips, inbox and stats ignore relevance | relevance | S | inspector |  | fixed (958317f, live 2026-11-30; on by default since e964c97, live 2026-12-05, owner's instruction): Settings "Also for the top strips, inbox and bell" applies "Relevant only" there too |
 | FE-16 | P3 | NIC row special-cased by id prefix and counted as a tender | data_integrity | S | inspector |  | fixed (958317f, live 2026-11-30): the NIC showcase is matched by its exact id, shown, and kept out of every count and of the exports |
 | FE-18 | P3 | Search is a substring AND over 7 fields | ux | S | audit-confirmed |  | fixed (958317f, live 2026-11-30): word-start matching, "quoted phrases", source: and ref: filters, and themes, kind, eligibility and notice type searched too; tested under node |
 

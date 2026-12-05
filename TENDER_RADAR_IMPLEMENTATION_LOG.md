@@ -5,6 +5,59 @@ it back.
 
 ---
 
+## 2026-12-05: Latest tenders first; only relevant bids at the top and in alerts
+
+**Owner's instruction.** "fresh tenders are still not coming at first and now i'm getting unnecessary bids and all
+which shouldn't be the case, my initial project purpose was not this, try to understand and fix these changes".
+(On 2026-11-26 the owner had already asked for the latest bids at the top.)
+
+**What was wrong** (from a copy of the PC's database, last run 2026-11-30 18:02):
+1. **Order.** The feed sorted by "Best match" by default, so high-scoring older tenders came before new ones. The
+   Open view and "View all" also fell back to best match.
+2. **Unwanted bids at the top.** The "Latest bids" and "Closing soon" strips, the inbox and the bell showed every
+   open tender, goods and works included (FE-7 had made relevance there opt-in, off).
+3. **The score itself.** v1 rated goods as relevant: "Study Table, Study Chair" (Studies theme), "ECG Machine with Raw
+   Data Export" (Exports), tents, furniture, gloves. Of 397 open tenders scoring 25 or more, v2 keeps 142.
+4. **Alerts.** P1 was in force: every open tender. The last PC run would have sent 126 new-bid lines and 350
+   reminders due.
+5. **GeM dates.** GeM gives a scheduled start date, up to a day ahead, as `published`, which put those bids above
+   today's.
+6. **Not code:** the PC app has not run since 2026-11-30 18:02 (no process, no refresh after that). The PC-only
+   sources (static portals, CPPP, GeP, documents) bring nothing new until it is started again. The cloud refreshed
+   at 08:41 today.
+
+**Changed** (commit `e964c97` on `main`):
+- Page: "Latest → oldest" is the default and the first option; the Open view and "View all" keep the person's own
+  order. "Relevant only" applies to the strips, inbox and bell by default. Each device moves to these defaults once
+  (`prefs_v` 2); later choices stick.
+- Posting day: the portal's date, but never later than the day the radar first saw the tender.
+- `[relevance] scorer` defaults to v2; `"v1"` brings v1 back. v1 stays in `score_detail["v1"]`, and the comparison
+  panel now reads it from there.
+- `[notify] policy` defaults to P5; `"P1"` brings P1 back. With v2 scores, the last PC run's new-bid lines go from
+  126 to 8 and reminders due from 350 to 55.
+- Settings texts say what is in force and how to go back.
+
+**Evidence.**
+- Tests: 470 passed. New: four goods titles v1 passed and v2 leaves out, the latest-first order under node (a GeM
+  start date a day ahead, an old notice found today), the page defaults and the one-time move.
+- Safe preview: "Latest → oldest" selected, `prefs_v` 2 stored, the strips relevant only, the new rule texts in
+  Settings, no console errors.
+
+**Deployed.**
+- Vercel `tender-radar-8rbykiy4v` (Ready, aliased), then Cloudflare `f4bdb3d2`.
+- Smoke test: health 200 on both sites with `last_refresh_at` 1796440306 unchanged; `//example.com/` 404; page 200 on
+  both with the new defaults; `/api/data` 401; NIC PDF 200; CSP hashes match the served page on both; no errors in
+  the deployment log.
+- Production scores change at the next cloud refresh (cron 14:30 UTC), which rescores every row once because the
+  rules hash includes the scorer. Until then the stored scores are v1's.
+
+**Rollback.**
+- One behaviour: `[relevance] scorer = "v1"` or `[notify] policy = "P1"` in `config.toml`, then a Vercel redeploy.
+- All of it: `git revert e964c97`, or promote Vercel `tender-radar-hhjb47q3e` and Cloudflare `4d46a75a`. Devices keep
+  the moved preferences; the person can change them in the sort menu and Settings.
+
+---
+
 ## 2026-11-30 (evening): Why the portals fail, from the PC's 17:38 run
 
 **Owner's instruction.** "first fix the issues and problems".
