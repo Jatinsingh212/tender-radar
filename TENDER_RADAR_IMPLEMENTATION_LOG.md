@@ -76,7 +76,17 @@ Pull-to-refresh is left to the browser. No server code, data, credential or scor
 - Not seen: a real phone. The install prompt, the iPhone steps and the icon badge were exercised with simulated
   events and a user-agent override in the desktop preview, not on an Android or iOS device.
 
-**Roll back.** `git revert` this commit and redeploy both sites; phones then take the old page on their next load.
+**Deployed.** Commit 089c53b, 2026-12-24 about 10:58 UTC: Vercel (`tender-radar-dwyvfl7hp-adinos.vercel.app`, target
+production, Ready), then Cloudflare (`f38e76aa`; 3 files uploaded, 7 already there). The first Vercel attempt was
+held by the session's permission check and ran once the owner allowed it. Smoke tests without cookies on both sites
+at 11:00 UTC: `/api/health` ok with the same `last_refresh_at` as before the deploy (1798082005); `/api/data` and
+`/api/notify/preview` 401; `/api/me` `"user": ""`; the page's hash equals `dashboard.html` (`1b73649a3707`) and the
+page holds the install panel, the filter sheet and the phone rules; `sw.js` says `tender-radar-v11`;
+`/manifest.json` answers 200 as `application/manifest+json` with `id` `/`, "Tender Radar", `#1d2027` twice and the
+four shortcuts; the four icons answer 200 as `image/png`; `X-Frame-Options: DENY`. Not seen: the signed-in page in
+production, and the app on a real phone.
+
+**Roll back.** `git revert` 089c53b and redeploy both sites; phones then take the old page on their next load.
 
 ---
 
