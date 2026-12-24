@@ -39,6 +39,17 @@ lists need (engineering notes, section 4), relayed by the owner; the list he app
 **Still to watch.** The list was made without production data and without a new blind set, and state-portal
 tenders are new to the app. After a few days of state runs, compare on a backup copy (command in the proposal).
 
+**Deployed.** Commit bd40ea5, 2026-12-24 10:08 UTC: Vercel only (`tender-radar-cah1gny46-adinos.vercel.app`, target
+production, Ready); neither the page nor the worker changed, so Cloudflare was not redeployed. Smoke tests without
+cookies: `/api/health` ok on both sites with the same `last_refresh_at` as before the deploy (1798082005);
+`/api/data` and `/api/notify/preview` 401; `/api/me` `"user": ""`; the page's hash equals `dashboard.html`
+(`60e592f88a78`) on both sites; the NIC PDF 200; `X-Frame-Options: DENY`. **Not yet seen in production:** the
+re-score happens at the next refresh (the 14:30 UTC cron, also the first cloud run of the CPPP and state readers);
+nothing without a sign-in shows a score, so the rule's effect on the stored tenders was not observed.
+
+**Roll back.** `git revert bd40ea5` and redeploy Vercel; the next refresh scores everything back (no data change
+beyond the scores).
+
 ---
 
 ## 2026-12-24 (evening): REL-16 drafted for sign-off (scorer unchanged, nothing deployed)
