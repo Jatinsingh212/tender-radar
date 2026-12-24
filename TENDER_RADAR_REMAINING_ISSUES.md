@@ -21,7 +21,7 @@ How to read the table:
 |---|---|---|---|
 | CPPP-1, CPPP-2 | P1 | CPPP returns nothing | **fixed by replacement**: the portal was rebuilt and the old search page is gone (404). `fetch_cppp2.py` reads the new public lists without a CAPTCHA (`tests/test_cppp_public.py`; live run 2026-12-24: 19 matching tenders). `tenders.fetch_cppp` is retired code. |
 | CPPP-5 | P2 | The new CPPP list holds few tenders (313 central, 12 state on 2026-12-24) and its rows have no page of their own: a row without its detail links to the list page | open (by design of the portal; the detail gives the publishing portal's link) |
-| STATEGEP-5 | P1 | The NIC state portals are being rebuilt (seen: Maharashtra, central eprocure). `fetch_stategep.py` reads pages that no longer exist there. On the new portal every list and the tender detail are behind a server-checked CAPTCHA; only the home page's 10 latest tenders are public | **open**: needs a new fetcher for the new portal's CAPTCHA page (owner's decision D7 keeps automation on) and a count of which of the 31 portals have moved |
+| STATEGEP-14 | P1 | The NIC state portals are being rebuilt (seen: Maharashtra, central eprocure). `fetch_stategep.py` reads pages that no longer exist there. On the new portal every list and the tender detail are behind a server-checked CAPTCHA; only the home page's 10 latest tenders are public | **partly fixed 2026-12-24**: `fetch_gep_public.py` reads that public list without a CAPTCHA, before the CAPTCHA route (`tests/test_gep_public.py`; built from one portal's saved answer, not yet seen working in a live run). **Still open:** the list has no organisation, published date, value or tender page, and is 10 rows a visit; the full list and the detail need the CAPTCHA route, which does not know the rebuilt portal; how many of the 31 portals have moved is not known (was listed as STATEGEP-5, an id already in use) |
 | SYNC-20 | P1 | A PC that was off pushed its old values over newer cloud values, and every mirrored row looked freshly seen | fixed (`tests/test_fixes_20261224.py`) |
 | CHG-20 | P1 | A later deadline set by hand did not keep a tender open; a scrape without a date flipped expired rows open and closed | fixed (same tests) |
 | CHG-21 | P1 | New-bid alerts were lost when a run stopped after storing its rows; tenders pushed by the PC never reached the phones | fixed (`meta.alert_pending`; same tests) |
@@ -40,7 +40,7 @@ is from 2026-10-05 (19 solves, none `stategep`); `feedback/` holds zero verified
 only portal-verified one (`jkp3zp` -> `kpbzp`, stopped by the 6-character check). Labels reach the local solver's
 `/feedback` only when the solver and client API keys are configured (none here); the cloud GeP path records no
 labels. Live probing/solving and training/calibration wait on per-session approval naming portals/caps/purpose and on
-independently labelled real CAPTCHAs (plus a reader for the rebuilt state portals, STATEGEP-5).
+independently labelled real CAPTCHAs (plus a reader for the rebuilt state portals' CAPTCHA pages, STATEGEP-14).
 
 ## Phase 0: Safety net (4)
 

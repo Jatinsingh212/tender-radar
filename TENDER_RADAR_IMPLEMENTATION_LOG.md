@@ -5,6 +5,43 @@ it back.
 
 ---
 
+## 2026-12-24 (afternoon): State portals from the rebuilt portal's public list (no CAPTCHA)
+
+**Instruction.** The owner pasted the CAPTCHA solver audit (b9a0355: the solver is built, but no portal reaches it,
+and no verified label exists) without further words. Its open point that needs no CAPTCHA work is a reader for the
+rebuilt state portals. No live portal request was made in this step: the 40 approved requests were used in the
+morning, and the reader is built from the Maharashtra answer saved then.
+
+**Done.**
+- `tender_dashboard/fetch_gep_public.py` (new): for a state portal, `GET /nggepnic_home_service/home/getToken`; if
+  the answer is "Server is up" the host is a rebuilt portal and `POST .../home/get-home-page-active-tenders` (no
+  body) gives its 10 latest tenders. Nothing is typed or submitted, no CAPTCHA is requested or answered, the
+  certificate is checked, there is no impersonation. A host that answers anything else is left to the older route.
+- `fetch_stategep._pass`: every portal of the slice is asked for that list first; the CAPTCHA route then runs for
+  the portals that have none (cloud: at most `serverless_per_run`, default 2, as before). The cloud slice is
+  `[stategep] public_per_run` portals (default 10, was 2). The next run starts with the first portal that did not
+  get its turn. `[stategep] public = false` switches the public list off.
+- Records: a portal read this way is `SUCCESS_WITH_RESULTS` or `SUCCESS_EMPTY` with reason `latest_only`, and
+  Settings shows "OK: latest 10 only" with the note. A rebuilt portal whose list fails is a failure of its own and
+  is not sent to the CAPTCHA route.
+- Rows: id `<slug>gep:pub-<sha1 of reference|title, 16 hex>` (the list has no NIC tender id; its own `id` is an
+  opaque token of unknown stability and is not stored), title, reference, deadline with time, link to the portal's
+  home page. **No organisation, published date, value, documents or tender page**: those are behind the CAPTCHA.
+- The register's entry for the rebuilt portals is now STATEGEP-14 (STATEGEP-5 was already a Phase 2 finding).
+
+**Evidence.** `python -B -m pytest`: 556 passed, 1 skipped. New `tests/test_gep_public.py` (19 tests; fixture
+`tests/fixtures/gep_public/2026-12-24/mh_home_active.json`). Page text checked in the safe preview.
+
+**What this does not do.** It is a thin feed: 10 rows a visit, mostly works and goods that the relevance filter
+drops, and only on portals that have moved to the new app (unknown how many of the 31). The same tender read later
+through the CAPTCHA route or CPPP would be a second row (different id). The CAPTCHA solver, its labels and its
+thresholds are untouched; the audit's items 1, 3 and 5 (live solving, labelled CAPTCHAs, solver keys) are the
+owner's to arrange.
+
+**Roll back.** `[stategep] public = false` in `config.toml` and redeploy Vercel, or `git revert` this commit.
+
+---
+
 ## 2026-12-24 (latest): CAPTCHA solver audit (offline): built, not in use, portals block before CAPTCHAs
 
 **Instruction.** Owner: "is our captcha solver working and coming usage? if not why? do audit of our captcha solver
@@ -56,7 +93,7 @@ portal request, production read/write, push or deploy was made.
 **Not done.** Any live probe/solve/label collection needs a per-session written approval naming the portals, request
 cap and purpose, and covering CAPTCHA solving on live pages. Training/calibration needs independently labelled real
 CAPTCHAs: only 1 portal-verified real GeP label exists, and the 210 old `feedback/` files are `unverified_self_label`
-and must not be used. A reader for the rebuilt state portals (STATEGEP-5; new `/nggepnic_home_service/...` app) has
+and must not be used. A reader for the rebuilt state portals (STATEGEP-14; new `/nggepnic_home_service/...` app) has
 to exist before any CAPTCHA can reach the solver, because today the tried pages answer maintenance/403/blank. The
 latest cloud-side source health (live Blob DB) was not read from development; the owner can read Settings -> Sources
 & refresh for the cloud `State portals (GeP)` / `GeP: ...` rows. Owner actions: (1) check those cloud rows; (2) if a
@@ -138,7 +175,7 @@ need the owner's approval.
 **Not done.** The audit's "no alert when a source stays broken" is deferred: Source health stays display-only
 (`sourcehealth.py:14`), no send path was added, because changing notifications needs
 `/api/notify/preview?compare=<policy>` and the pending manager sign-offs (CHG-1/2/11, CHG-4/7, SRC-16). The state
-portals (STATEGEP-5), SYNC-1 (D23), the sign-in password change and the other open register items are unchanged.
+portals (STATEGEP-14), SYNC-1 (D23), the sign-in password change and the other open register items are unchanged.
 
 **Roll back.** `git revert` this commit; migration 8 only added the `enrich_attempt` table, which older code ignores
 (no data migration to undo). Existing rows keep their ids either way.
@@ -163,7 +200,7 @@ mahatenders.gov.in); the pages are kept outside the repository, the decoded list
   a new single-page app with the service `nggepnic_home_service`). The pages `fetch_stategep.py` reads
   (`?page=FrontEndLatestActiveTenders`) answer "session expired". On the new portal the Active Tenders list, Tenders
   by Organisation and the tender detail are each behind a server-checked CAPTCHA; only the home page's 10 latest
-  tenders (title, reference, closing date, no organisation) are public. **Not fixed**: see STATEGEP-5 in the register.
+  tenders (title, reference, closing date, no organisation) are public. **Not fixed**: see STATEGEP-14 in the register.
 - The last commit (4d28c3d, the logo) had not been deployed to either site.
 
 **Done.**

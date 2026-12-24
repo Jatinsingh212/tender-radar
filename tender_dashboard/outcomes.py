@@ -40,6 +40,7 @@ REASONS = {
     "no_http_observed": "empty, and the request recorder saw no request: browser or curl_cffi fetcher (SUCCESS_EMPTY)",
     "partial": "results were kept, but part of the source failed: pages, keywords or portals (see Partial)",
     "unfiltered": "results were kept, but none contains its search keyword: the keyword may not be applied (CPPP-2)",
+    "latest_only": "a rebuilt NIC portal's public list: its 10 latest tenders only, the full list needs a CAPTCHA (success)",
     "budget": "a time budget or page cap left part of the source out, or the source never started (TIMEOUT if nothing ran)",
     "captcha_blank": "the portal served no usable CAPTCHA image (CAPTCHA_UNAVAILABLE)",
     "maintenance": "the portal shows a maintenance page instead of its content (ACCESS_RESTRICTED)",

@@ -194,6 +194,15 @@ def _offline_guards(request):
         pytest.fail(f"test tried to send Web Push: {new_pushes}")
 
 
+@pytest.fixture(autouse=True)
+def _gep_not_rebuilt(request, monkeypatch):
+    """The state portals in the tests are the older NIC portals: a rebuilt portal's public list (fetch_gep_public) is
+    read only in tests marked gep_public."""
+    if "gep_public" not in request.keywords:
+        import fetch_gep_public
+        monkeypatch.setattr(fetch_gep_public, "read", lambda portal, **kw: None)
+
+
 @pytest.fixture
 def tmp_db(tmp_path, monkeypatch):
     """A fresh SQLite file per test. tenders.db() resolves TENDER_DB on every call, so this is enough."""

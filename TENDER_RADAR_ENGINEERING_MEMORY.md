@@ -16,7 +16,7 @@ Line numbers refer to the code as of 2026-11-28 17:57.
   tests are the retired fetcher; the "CPPP" step no longer needs the solver and is not CAPTCHA-gated.
 - **NIC state portals are moving to a new app too** (`/nggepnic_home_service/...`, seen on mahatenders.gov.in and
   eprocure.gov.in/eprocure/app). There the lists and the tender detail need a CAPTCHA; `fetch_stategep.py` does not
-  know this portal yet (register: STATEGEP-5).
+  know this portal's CAPTCHA pages; its public list is read by `fetch_gep_public.py` (register: STATEGEP-14).
 - **CAPTCHA reality (audit 2026-12-24).** Only the GeP fetcher can call the solver now (CPPP's public lists need no
   CAPTCHA; `fetch_cppp` is retired). The PC worker talks to the separate FastAPI solver (`server.py`, port 8000,
   never deployed) and falls back to `models_quant/rescrnn_gep_int8_noconv.onnx`; the cloud serverless GeP step solves
@@ -27,7 +27,12 @@ Line numbers refer to the code as of 2026-11-28 17:57.
   are set (none here); `fetch_portal_serverless` has no label call. On real NIC fixtures the GeP model gets 3/6
   visual labels right and reads the sole portal-verified sample (`jkp3zp`) as `kpbzp` (5 chars, stopped by the
   length check). Training/threshold calibration waits on approved live collection of real labelled CAPTCHAs and on
-  a reader for the rebuilt portals (STATEGEP-5); synthetic GeP training is already done and leaves the real gap.
+  a reader for the rebuilt portals' CAPTCHA pages (STATEGEP-14); synthetic GeP training is already done and leaves the real gap.
+- **State portals, public list (2026-12-24):** `fetch_gep_public.read(portal)` returns None for a host that is not a
+  rebuilt portal, so `fetch_stategep._pass` falls through to the CAPTCHA route; never make it call anything but the
+  two home-page requests (every other list on the rebuilt portal is CAPTCHA-gated). In tests every portal is "not
+  rebuilt" unless the test is marked `gep_public` (autouse fixture in `tests/conftest.py`). Reason `latest_only`
+  marks its records.
 - The system Python has a broken `cryptography`; `.venv` has a working one (the PC app runs from `.venv`). One test
   is skipped under the system Python for that reason.
 - New contracts: `meta.alert_pending` holds new ids until their alert is sent; pushed rows carry `_seen`/`_changed`

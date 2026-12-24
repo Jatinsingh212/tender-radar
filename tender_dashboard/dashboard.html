@@ -1921,7 +1921,7 @@ const REASON_TEXT = { tls: 'certificate problem', connection: 'connection failed
   captcha_blank: 'no CAPTCHA image', maintenance: 'portal under maintenance', unfiltered: 'keyword not applied', captcha_rejected: 'answers rejected', low_confidence: 'answers too unsure', solver_unavailable: 'solver unavailable',
   switched_off: 'automation switched off', disabled: 'switched off', missing_dependency: 'not installed here', no_search_form: 'search form missing',
   no_token: 'no search token', not_json: 'unexpected answer', unexpected_answer: 'unexpected answer', no_http_observed: 'not verified',
-  human_required: 'needs a person', human_timeout: 'nobody answered' };
+  human_required: 'needs a person', human_timeout: 'nobody answered', latest_only: 'latest 10 only' };
 const LEVEL_BADGE = { ok: ['b-good', 'OK'], warn: ['b-warn', 'Check'], empty: ['b-info', 'No results'], off: ['b-warn', 'Not run'], fail: ['b-bad', 'Failed'] };
 function reasonText(r) { if (!r) return ''; const m = /^http_(\d{3})$/.exec(r); return m ? `HTTP ${m[1]}` : (REASON_TEXT[r] || r.replace(/_/g, ' ')); }
 function stepStatusHTML(s) {
@@ -1931,6 +1931,7 @@ function stepStatusHTML(s) {
   if (!s.ok) return `<span style="color:var(--bad-text)">${esc(OUTCOME_TEXT[s.outcome] || 'Failed')}${why ? ' (' + esc(why) + ')' : ''}</span>${err}`;
   if (s.reason === 'partial') return `<span class="warn-text">Partly failed</span>${err}`;
   if (s.reason === 'unfiltered') return `<span class="warn-text">Results not filtered by keyword</span>${err}`;
+  if (s.reason === 'latest_only') return `<span class="${s.count ? 'ok-text' : 'dim'}">${s.count ? 'OK' : 'No results'}: latest 10 only</span>${err}`;
   if (s.outcome === 'SUCCESS_EMPTY' || (!s.outcome && !s.count)) return `<span class="dim">No results${s.role === 'maintenance' ? ' to update' : ''}</span>`;
   return `<span class="ok-text">OK</span>${s.reason === 'budget' ? '<div class="small muted">Part of the list this run; the next run continues</div>' : ''}`;
 }

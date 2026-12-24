@@ -26,7 +26,9 @@ Portals and options are configured in config.toml:
     captcha_attempts = 8     # PC: CAPTCHA attempts per portal
     budget_secs = 900        # PC: time for the whole GeP pass (STATEGEP-10)
     max_docs = 25            # PC: detail pages read per portal for documents
-    serverless_per_run = 2   # cloud: portals per run
+    serverless_per_run = 2   # cloud: portals per run that get the CAPTCHA route
+    public = true            # read a rebuilt portal's public latest-tenders list first (fetch_gep_public, no CAPTCHA)
+    public_per_run = 10      # cloud: portals per run that are asked for that list
     serverless_budget = 45   # cloud: time for the whole GeP pass, inside the cron's 300 s
     captcha_length = 6       # answers of another length are not submitted (Phase 4)
     min_confidence = 0.0     # off until a threshold is calibrated on real labelled CAPTCHAs (Phase 4)
@@ -43,6 +45,7 @@ import requests
 
 import captcha_image
 import dates
+import fetch_gep_public
 import lifecycle
 import outcomes
 import rotation
@@ -59,6 +62,7 @@ _UNREACHABLE = {"NETWORK_FAILURE", "TIMEOUT"}
 DEFAULT_BUDGET_SECS = 900.0      # PC pass: about 15 minutes (plan Phase 3 item 7)
 SERVERLESS_BUDGET_SECS = 45.0    # cloud pass: a share of the cron's 300 s
 DEFAULT_MAX_DOCS = 25
+DEFAULT_PUBLIC_PER_RUN = 10      # cloud: portals per run asked for a rebuilt portal's public list (two requests each)
 ANSWER_LENGTH = captcha_image.ANSWER_LENGTH  # NIC-GeP CAPTCHAs have six characters
 ACTIVE_PATH = "/nicgep/app?page=FrontEndLatestActiveTenders&service=page"
 # portal name -> {"outcome", "reason", "ran", "count", "error", "secs", "ids"} for the portals of the last
@@ -73,6 +77,7 @@ class _Visit:
     def __init__(self):
         self.fails = []    # (outcome, reason, message), in order
         self.listed = None  # rows on the accepted results page; None while no search was accepted
+        self.public = False  # the rows came from a rebuilt portal's public list (fetch_gep_public)
 
     def fail(self, outcome, reason, message):
         self.fails.append((outcome, reason, str(message)[:200]))
@@ -99,6 +104,8 @@ class _Visit:
                 error = f"{len(self.fails)} attempts failed; {error}"
         else:
             outcome, reason, error = "INTEGRATION_ERROR", "", "no search was attempted"
+        if self.public and outcome in outcomes.SUCCESS_OUTCOMES:
+            reason, error = "latest_only", fetch_gep_public.NOTE
         return {"outcome": outcome, "reason": reason, "ran": outcomes.ran_for(reason), "count": len(items),
                 "error": error[:300], "secs": round(secs, 1),
                 "ids": [it["id"] for it in items if isinstance(it, dict) and it.get("id")]}
@@ -644,33 +651,73 @@ def _not_reached(portal, budget):
         "error": f"not searched: the {budget:.0f}-second GeP budget was used up; the next run starts here"}
 
 
-def _pass(portals, pool_size, fetch, progress, budget, cursor, label="", **kw):
+def _run_public(portal, deadline):
+    """The rebuilt portal's public list for one portal: its items (and its LAST_RUN record), or None when the host
+    is not a rebuilt portal, which leaves the portal to the CAPTCHA route. Never raises."""
+    visit, t0 = _Visit(), time.time()
+    try:
+        items = fetch_gep_public.read(portal, visit=visit, deadline=deadline)
+    except Exception as e:  # the rebuilt portal answered, but its list could not be read
+        visit.error(e)
+        items = []
+    if items is None:
+        return None
+    LAST_RUN[portal["name"]] = visit.record(items, time.time() - t0)
+    return items
+
+
+def _pass(portals, pool_size, fetch, progress, budget, cursor, label="", public=False, captcha_limit=None, **kw):
     """Visit portals in order until the time budget is used up; portals not reached are recorded as not run, and
-    the next run starts with the first of them (cursor["next"])."""
-    t0, items, reached = time.time(), [], 0
+    the next run starts with the first of them (cursor["next"]).
+
+    With public, each portal is first asked for a rebuilt portal's public list (two plain requests, no CAPTCHA); a
+    portal that has one is done. The others go to fetch (the CAPTCHA route) afterwards, at most captcha_limit of
+    them when a limit is given; the next run starts with the first portal that did not get its turn."""
+    t0, items, waiting, unfinished = time.time(), [], [], []
     for i, portal in enumerate(portals):
         if time.time() - t0 > budget:
             _not_reached(portal, budget)
+            unfinished.append(i)
             continue
         progress(f"State portals: {portal['name']}{label}", i / max(len(portals), 1))
-        items += _run_portal(fetch, portal, progress, deadline=t0 + budget, **kw)
-        reached += 1
-    if isinstance(cursor, dict) and reached < len(portals) and pool_size:
-        cursor["next"] = (int(cursor.get("start") or 0) + reached) % pool_size
+        got = _run_public(portal, t0 + budget) if public else None
+        if got is None:
+            waiting.append((i, portal))
+        else:
+            items += got
+    for n, (i, portal) in enumerate(waiting):
+        if captcha_limit is not None and n >= captcha_limit:
+            unfinished.append(i)  # no record: like a portal outside this run's slice, it waits for its turn
+        elif time.time() - t0 > budget:
+            _not_reached(portal, budget)
+            unfinished.append(i)
+        else:
+            if public:
+                progress(f"State portals: {portal['name']}{label} (CAPTCHA route)", n / max(len(waiting), 1))
+            items += _run_portal(fetch, portal, progress, deadline=t0 + budget, **kw)
+    if isinstance(cursor, dict) and unfinished and pool_size:
+        cursor["next"] = (int(cursor.get("start") or 0) + min(unfinished)) % pool_size
     return items
 
 
 def fetch_stategep_serverless_all(progress=lambda m, f: None, cfg=None, per_run=None, cursor=None, deadline=None):
     """A small slice of GeP portals per serverless run: from cursor["start"] when refresh() gives a cursor dict (the
     next run continues after this slice, plan Phase 2 item 6), else from the day of the year. The pass stops at
-    [stategep] serverless_budget seconds (default 45), so the cron keeps time to save its work."""
+    [stategep] serverless_budget seconds (default 45), so the cron keeps time to save its work.
+
+    With [stategep] public (default on) the slice is public_per_run portals (default 10): each is asked for a rebuilt
+    portal's public list, and the CAPTCHA route is tried for at most serverless_per_run of the others (default 2)."""
     cfg = cfg or {}
     sg = cfg.get("stategep", {}) or {}
     LAST_RUN.clear()
     pool = enabled_portals(cfg)
-    portals = rotation.rotate_slice(pool, int(per_run or sg.get("serverless_per_run", 2)), cursor)
+    public = bool(sg.get("public", True))
+    limit = int(per_run or sg.get("serverless_per_run", 2))
+    size = max(limit, int(sg.get("public_per_run", DEFAULT_PUBLIC_PER_RUN))) if public else limit
+    portals = rotation.rotate_slice(pool, size, cursor)
     return _pass(portals, len(pool), fetch_portal_serverless, progress,
                  _within(float(sg.get("serverless_budget", SERVERLESS_BUDGET_SECS)), deadline), cursor, " (serverless)",
+                 public=public, captcha_limit=limit if public else None,
                  stop_after=int(sg.get("stop_after", DEFAULT_STOP_AFTER)),
                  answer_len=int(sg.get("captcha_length", ANSWER_LENGTH)),
                  min_confidence=float(sg.get("min_confidence", 0.0)))
@@ -710,6 +757,7 @@ def fetch_stategep_all(progress=lambda m, f: None, cfg=None, cursor=None):
     per_run = int(sg.get("per_run", 0) or len(pool))
     portals = rotation.rotate_slice(pool, per_run, cursor)
     return _pass(portals, len(pool), fetch_portal, progress, float(sg.get("budget_secs", DEFAULT_BUDGET_SECS)), cursor,
+                 public=bool(sg.get("public", True)),
                  solver_url=sg.get("solver_url") or DEFAULT_SOLVER_URL,
                  attempts=int(sg.get("captcha_attempts", DEFAULT_ATTEMPTS)),
                  stop_after=int(sg.get("stop_after", DEFAULT_STOP_AFTER)),
