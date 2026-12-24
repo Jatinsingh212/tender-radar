@@ -12,8 +12,10 @@ _NAMES = ["january", "february", "march", "april", "may", "june", "july", "augus
           "november", "december"]
 # a month is its full name, its three-letter abbreviation, or "sept": "Decision" or "marks" are not months
 _MONTHS = {**{n: i for i, n in enumerate(_NAMES, 1)}, **{n[:3]: i for i, n in enumerate(_NAMES, 1)}, "sept": 9}
-_NUMERIC = re.compile(r"\b(\d{1,4})[-/.](\d{1,2})[-/.](\d{2,4})\b")
-_DAY_MONTH = re.compile(r"\b(\d{1,2})(?:st|nd|rd|th)?[\s\-/.,]*([A-Za-z]{3,9})\.?[\s\-/.,]*(\d{2,4})\b")
+# ISO datetimes ("2026-12-15T10:00:00Z") carry no word boundary between the day and the "T" (SRC-23)
+_NUMERIC = re.compile(r"\b(\d{1,4})[-/.](\d{1,2})[-/.](\d{2,4})(?=\b|[Tt]\d)")
+# a time after a missing year ("15 Dec 17:00") is not a two-digit year (SRC-23)
+_DAY_MONTH = re.compile(r"\b(\d{1,2})(?:st|nd|rd|th)?[\s\-/.,]*([A-Za-z]{3,9})\.?[\s\-/.,]*(\d{2,4})(?![\d:])\b")
 _MONTH_DAY = re.compile(r"\b([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\b")
 DEADLINE_WORDS = re.compile(
     r"(?i)(bid\s+submission\s+(?:end|closing)\s+date|last\s+date(?:\s+(?:and\s+time\s+)?(?:of|for)\s+"

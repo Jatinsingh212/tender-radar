@@ -456,6 +456,13 @@ def scored_text(title, scope, authority):
 
 def upsert(con, item, now=None):
     now = now or time.time()
+    # Optional keys a fetcher sets when its id formula changed (SRC-23); never stored on the row. legacy_id is an old
+    # id (or a list of them) to look for when item["id"] is not found; legacy_ref is a portal reference to match
+    # when the old formula cannot be rebuilt. A matched row is updated in place and keeps its existing id.
+    legacy_ids = item.get("legacy_id") or ()
+    if isinstance(legacy_ids, str):
+        legacy_ids = (legacy_ids,)
+    legacy_ref = item.get("legacy_ref") or ""
     item = {k: (item.get(k) or "") for k in FIELDS} | {"id": item["id"]}
     if item["link"] and not re.match(r"(?i)https?://", item["link"]):
         item["link"] = ""  # only web links (no javascript: etc.)
@@ -478,7 +485,19 @@ def upsert(con, item, now=None):
     item["kind"] = lifecycle.notice_kind(item["title"], item["reference"], item["kind"])  # sales and notices (5.8)
     old_docs = ""
     old = con.execute("SELECT * FROM opp WHERE id=?", (item["id"],)).fetchone()
+    if old is None:
+        for lid in legacy_ids:
+            if lid and lid != item["id"]:
+                old = con.execute("SELECT * FROM opp WHERE id=?", (lid,)).fetchone()
+                if old is not None:
+                    break
+    if old is None and legacy_ref:
+        hits = con.execute("SELECT * FROM opp WHERE source=? AND reference=?",
+                           (item["source"], legacy_ref)).fetchall()
+        if len(hits) == 1:
+            old = hits[0]
     if old is not None:
+        item["id"] = old["id"]  # ids never change: the row keeps the id it was stored under
         old_docs = old["docs"] or ""
         if item["docs"]:  # a slot the scrape leaves empty keeps its stored document (DOC-2)
             item["docs"] = docversions.merge(old_docs, item["docs"])
@@ -893,8 +912,8 @@ def fetch_worldbank(progress, days=60, max_pages=20):
 
 
 
-def _slugkey(s):
-    return re.sub(r"\W+", "", s or "")[:24]
+def _slugkey(s, limit=24):
+    return re.sub(r"\W+", "", s or "")[:limit]
 def fetch_undp(progress, cfg=None):
     """UNDP procurement notices for India (procurement-notices.undp.org).
 
@@ -952,15 +971,22 @@ def fetch_undp(progress, cfg=None):
                 pass
         if deadline and deadline < today:
             continue
-        key = ref or rel.split("=")[-1]
+        # Reference is the key; without one, the page it came from (a notice id and a negotiation id can share their
+        # number). The key is no longer cut at 24 characters, which made long references collide (SRC-23); existing
+        # rows keep their id through legacy_id.
+        key = ref or ("notice_" if "view_notice" in rel else "nego_") + rel.split("=")[-1]
+        slug, legacy = _slugkey(key, 64), _slugkey(ref or rel.split("=")[-1], 24)
         progress(f"UNDP: {len(out) + 1} India notices", min(i / max(len(marks), 1), 0.99))
-        out.append({
-            "id": "undp:" + _slugkey(key), "source": "UNDP",
+        item = {
+            "id": "undp:" + slug, "source": "UNDP",
             "title": title, "authority": "UNDP India", "reference": ref,
             "scope": f"{proc} | {title}"[:600] if proc else title[:600],
             "location": "India", "published": published, "deadline": deadline,
             "kind": proc, "link": f"{UNDP}/{rel}", "status": "open",
-        })
+        }
+        if legacy != slug:
+            item["legacy_id"] = "undp:" + legacy
+        out.append(item)
         if len(out) >= 120:
             break
     if not out and india and unreadable == india:
@@ -971,106 +997,148 @@ def fetch_undp(progress, cfg=None):
 def fetch_adb(progress, cfg=None):
     """ADB procurement notices: institutional-notices table via Safari TLS fingerprint.
 
-    ADB's Cloudflare challenges Chrome fingerprints (403) but passes Safari.
-    Falls back to the public RSS on any failure; never fails the refresh.
+    ADB's Cloudflare challenges Chrome fingerprints (403) but passes Safari. Falls back to the public feeds on any
+    failure. Partial results are kept (Partial); when every source failed, OutcomeError states the failure (SRC-23:
+    until 2026-12-24 every failure was recorded as an empty success). Rows carry no country label unless the title
+    names one: this is ADB's headquarters institutional procurement list, not an India list (SRC-15).
     """
     out = []
+    failed = []  # (source name, (outcome, reason, message))
+    ok = 0
+    progress("ADB: institutional procurement notices", 0.2)
+    page = "https://www.adb.org/business/institutional-procurement/notices"
+    t = ""
     try:
-        progress("ADB: institutional procurement notices", 0.2)
+        from curl_cffi import requests as cr
+    except ImportError as e:
+        failed.append(("notices page", ("INTEGRATION_ERROR", "missing_dependency", f"curl_cffi is not installed: {e}")))
+    else:
         try:
-            from curl_cffi import requests as cr
-            s = cr.Session(impersonate="safari15_5", verify=True)
+            s = cr.Session(impersonate="safari15_5", verify=True)  # fingerprint stays as approved (D19 / REV-1)
             s.headers.update({"Accept": "text/html,application/xhtml+xml",
                               "Accept-Language": "en-US,en;q=0.9"})
-            t = s.get("https://www.adb.org/business/institutional-procurement/notices",
-                      timeout=35).text
-        except Exception:
+            resp = s.get(page, timeout=35)
+            status = getattr(resp, "status_code", 200)
+            if isinstance(status, int) and status >= 400:
+                outcome, reason = http_outcome(status)
+                raise OutcomeError(outcome, reason, f"the ADB notices page answered HTTP {status}")
+            t = resp.text or ""
+        except Exception as e:
+            failed.append(("notices page", failure_of(e)))
             t = ""
-        if t and "<tr" in t:
-            import hashlib as _hl, json as _json
-            for row in re.findall(r"<tr[^>]*>(.*?)</tr>", t, re.S | re.I):
-                cells = [re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", c)).strip()
-                         for c in re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>", row, re.S | re.I)]
-                if len(cells) < 3 or len(cells[0]) < 15:
-                    continue
-                title = cells[0]
-                pub = dl = ""
-                for c in cells[1:3]:
-                    m = re.match(r"^(\d{1,2}\s+[A-Z][a-z]+\s+\d{4})", c.strip())
-                    if m:
-                        try:
-                            v = time.strftime("%Y-%m-%d", time.strptime(m.group(1), "%d %B %Y"))
-                        except ValueError:
-                            try:
-                                v = time.strftime("%Y-%m-%d", time.strptime(m.group(1), "%d %b %Y"))
-                            except ValueError:
-                                continue
-                        if not pub:
-                            pub = v
-                        else:
-                            dl = v
-                href = ""
-                m = re.search(r'href="([^"]+?\.(?:pdf|zip|docx?|xlsx?)[^"]*)"', row, re.I)
-                if m:
-                    href = m.group(1)
-                    if href.startswith("/"):
-                        href = "https://www.adb.org" + href
-                if not href:
-                    m = re.search(r'href="([^"]+)"', row)
-                    href = m.group(1) if m else ""
-                    if href.startswith("/"):
-                        href = "https://www.adb.org" + href
-                key = _hl.md5((title + pub).encode()).hexdigest()[:12]
-                docs = {"bid": href, "rfp": ""} if href else {"bid": "", "rfp": ""}
-                out.append({"id": f"adb:{key}", "source": "ADB",
-                            "title": title[:220], "authority": "Asian Development Bank",
-                            "reference": "", "scope": title[:400],
-                            "location": "India", "published": pub, "deadline": dl,
-                            "link": href or "https://www.adb.org/business/institutional-procurement/notices",
-                            "docs": _json.dumps(docs), "status": "open"})
-                if len(out) >= 25:
-                    break
-            if out:
-                return out
-        progress("ADB: trying public feed", 0.4)
-        import xml.etree.ElementTree as ET
-        feeds = [
-            "https://www.adb.org/rss.xml",
-            "https://www.adb.org/projects/tenders",
-        ]
-        for url in feeds:
-            try:
-                r = requests.get(url, headers=UA, timeout=20)
-                if r.status_code != 200 or not r.text:
-                    continue
-                if "<rss" in r.text[:2000] or "<feed" in r.text[:2000]:
-                    root = ET.fromstring(r.text)
-                    for item in list(root.iter("item"))[:40] + list(root.iter("{http://www.w3.org/2005/Atom}entry"))[:40]:
-                        title = (item.findtext("title") or "").strip()
-                        link = (item.findtext("link") or "").strip()
-                        if not title:
-                            continue
-                        blob = f"{title} {link}".lower()
-                        if not any(k in blob for k in ("consult", "tender", "procurement", "eoi", "rfp", "csrn", "recruit")):
-                            continue
-                        if "india" not in blob and "south asia" not in blob:
-                            continue
-                        ref = re.sub(r"\W+", "", title)[:12] or str(abs(hash(title)) % 10**8)
-                        out.append({
-                            "id": f"adb:{ref}", "source": "ADB",
-                            "title": title[:220], "authority": "Asian Development Bank",
-                            "reference": "", "scope": title[:400],
-                            "location": detect_region(title, "", "") or "India",
-                            "published": "", "deadline": "",
-                            "link": link or "https://www.adb.org/projects/tenders",
-                            "status": "open",
-                        })
-                    if out:
-                        break
-            except Exception:
+    if t and "<tr" in t:
+        ok += 1
+        import hashlib as _hl, json as _json
+        for row in re.findall(r"<tr[^>]*>(.*?)</tr>", t, re.S | re.I):
+            cells = [re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", c)).strip()
+                     for c in re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>", row, re.S | re.I)]
+            if len(cells) < 3 or len(cells[0]) < 15:
                 continue
-    except Exception:
-        return []
+            title = cells[0]
+            pub = dl = ""
+            for c in cells[1:3]:
+                m = re.match(r"^(\d{1,2}\s+[A-Z][a-z]+\s+\d{4})", c.strip())
+                if m:
+                    try:
+                        v = time.strftime("%Y-%m-%d", time.strptime(m.group(1), "%d %B %Y"))
+                    except ValueError:
+                        try:
+                            v = time.strftime("%Y-%m-%d", time.strptime(m.group(1), "%d %b %Y"))
+                        except ValueError:
+                            continue
+                    if not pub:
+                        pub = v
+                    else:
+                        dl = v
+            href = ""
+            m = re.search(r'href="([^"]+?\.(?:pdf|zip|docx?|xlsx?)[^"]*)"', row, re.I)
+            if m:
+                href = m.group(1)
+                if href.startswith("/"):
+                    href = "https://www.adb.org" + href
+            if not href:
+                m = re.search(r'href="([^"]+)"', row)
+                href = m.group(1) if m else ""
+                if href.startswith("/"):
+                    href = "https://www.adb.org" + href
+            key = _hl.md5((title + pub).encode()).hexdigest()[:12]
+            docs = {"bid": href, "rfp": ""} if href else {"bid": "", "rfp": ""}
+            out.append({"id": f"adb:{key}", "source": "ADB",
+                        "title": title[:220], "authority": "Asian Development Bank",
+                        "reference": "", "scope": title[:400],
+                        "location": detect_region(title, "", ""), "published": pub, "deadline": dl,
+                        "link": href or page,
+                        "docs": _json.dumps(docs), "status": "open"})
+            if len(out) >= 25:
+                break
+        if out:
+            return out
+    elif t:
+        failed.append(("notices page", ("INTEGRATION_ERROR", "unexpected_answer",
+                                         "the ADB notices page shows no notices table")))
+    elif not failed:
+        failed.append(("notices page", ("INTEGRATION_ERROR", "unexpected_answer",
+                                         "the ADB notices page came back empty")))
+    progress("ADB: trying public feed", 0.4)
+    import hashlib as _hl
+    import xml.etree.ElementTree as ET
+    feeds = [
+        ("rss.xml", "https://www.adb.org/rss.xml"),
+        ("projects/tenders", "https://www.adb.org/projects/tenders"),
+    ]
+    for fname, url in feeds:
+        try:
+            r = requests.get(url, headers=UA, timeout=20)
+            if r.status_code != 200:
+                outcome, reason = http_outcome(r.status_code)
+                raise OutcomeError(outcome, reason, f"{url} answered HTTP {r.status_code}")
+            if not r.text:
+                raise OutcomeError("INTEGRATION_ERROR", "unexpected_answer", f"{url} came back empty")
+            if not ("<rss" in r.text[:2000] or "<feed" in r.text[:2000]):
+                raise OutcomeError("INTEGRATION_ERROR", "unexpected_answer", f"{url} is not a feed")
+            root = ET.fromstring(r.text)
+        except Exception as e:
+            failed.append((fname, failure_of(e)))
+            continue
+        ok += 1
+        for item in list(root.iter("item"))[:40] + list(root.iter("{http://www.w3.org/2005/Atom}entry"))[:40]:
+            title = (item.findtext("title") or "").strip()
+            link = (item.findtext("link") or "").strip()
+            if not title:
+                continue
+            blob = f"{title} {link}".lower()
+            if not any(k in blob for k in ("consult", "tender", "procurement", "eoi", "rfp", "csrn", "recruit")):
+                continue
+            if "india" not in blob and "south asia" not in blob:
+                continue
+            # stable id: the link, else the title (a salted hash() was the fallback before, so the id changed every
+            # run). Existing rows keep their old adb:<title prefix> id through legacy_id.
+            key = _hl.md5((link or title).encode()).hexdigest()[:12]
+            legacy = re.sub(r"\W+", "", title)[:12]
+            row = {
+                "id": f"adb:{key}", "source": "ADB",
+                "title": title[:220], "authority": "Asian Development Bank",
+                "reference": "", "scope": title[:400],
+                "location": detect_region(title, "", ""),
+                "published": "", "deadline": "",
+                "link": link or "https://www.adb.org/projects/tenders",
+                "status": "open",
+            }
+            if legacy and legacy != key:
+                row["legacy_id"] = f"adb:{legacy}"
+            out.append(row)
+        if out:
+            break
+    if out:
+        if failed:
+            return Partial(out, f"ADB: {len(failed)} of {len(failed) + ok} source(s) failed, notices kept: "
+                                f"{failed[-1][1][2]}"[:300])
+        return out
+    if failed and not ok:
+        outcome, reason, message = outcomes.dominant_failure([f for _, f in failed])
+        raise OutcomeError(outcome, reason, f"ADB: every source failed: {message}"[:300])
+    if failed:
+        return Partial([], f"ADB: {len(failed)} of {len(failed) + ok} source(s) failed: {failed[-1][1][2]}"[:300])
     return out
 
 
@@ -2382,12 +2450,40 @@ def decide_candidate(con, opp_id, value, accept, actor="pc"):
                 ("confirmed" if accept else "rejected", opp_id, value))
 
 
+ENRICH_BASE_DAYS = 7  # a document is read again after a week (DOC-8)
+ENRICH_MAX_DAYS = 56  # then the wait doubles while nothing new comes of it: 14, 28, 56 days (SRC-23)
+
+
+def _enrich_due(con, opp_id, url, now):
+    """True when the document may be read (again): its attempt's next_due has passed. A document read before
+    migration 8 has no attempt row yet and keeps the DOC-8 week through docversions.recently_checked()."""
+    row = con.execute("SELECT next_due FROM enrich_attempt WHERE opp_id=? AND url=?", (opp_id, url)).fetchone()
+    if row is not None:
+        return float(row[0] or 0) <= now
+    return not docversions.recently_checked(con, opp_id, url, now=now)
+
+
+def _enrich_note(con, opp_id, url, result, now=None, reset=False):
+    """Record one enrichment attempt (success or failure) and when to try next: ENRICH_BASE_DAYS after the first
+    try, doubling up to ENRICH_MAX_DAYS while the document gives nothing new. reset=True (a new version was captured,
+    or fields were filled) starts the wait at a week again."""
+    now = time.time() if now is None else now
+    row = con.execute("SELECT attempts FROM enrich_attempt WHERE opp_id=? AND url=?", (opp_id, url)).fetchone()
+    n = 1 if reset or row is None else int(row[0] or 0) + 1
+    days = min(ENRICH_BASE_DAYS * 2 ** min(max(n - 1, 0), 4), ENRICH_MAX_DAYS)
+    con.execute("INSERT OR REPLACE INTO enrich_attempt (opp_id, url, attempts, last_at, next_due, last_result) "
+                "VALUES (?,?,?,?,?,?)", (opp_id, url, n, now, now + days * 86400, str(result)[:60]))
+    con.commit()
+
+
 def enrich_from_docs(progress=lambda m, f: None, cfg=None):
     """Fill empty eligibility/JV/scope from the captured RFP/bid PDFs.
 
     Downloads each document (<=8MB, text layer only), extracts the qualifying-
     requirements / scope-of-work sections and stores concise excerpts. Rows
     already filled are skipped, so each run covers new ground. Caps per run.
+    A document is tried again after a week (DOC-8); attempts, failures included, are recorded in enrich_attempt and
+    the wait doubles (up to 8 weeks) while nothing new comes of the file (SRC-23).
     """
     cfg = cfg or {}
     serverless = bool(os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME"))
@@ -2399,38 +2495,43 @@ def enrich_from_docs(progress=lambda m, f: None, cfg=None):
     import io as _io
     import docfetch
     con = db()
+    now = time.time()
     rows = con.execute(
         "SELECT id, title, scope, eligibility, jv, docs, deadline FROM opp WHERE status='open' "
         "AND docs<>'' AND docs<>'{}' AND (eligibility='' OR jv='' OR deadline='') "
         "ORDER BY relevance DESC").fetchall()
     picked = []
-    for r in rows:  # documents read in the last week are not read again (DOC-8)
+    for r in rows:
         docs = docversions.parse(r["docs"])
         role = "rfp" if docs.get("rfp") else "bid"
         url = docs.get(role) or ""
-        if url and not docversions.recently_checked(con, r["id"], url):
+        if url and _enrich_due(con, r["id"], url, now):
             picked.append((r, role, url))
         if len(picked) >= cap:
             break
     done = []
     for n, (r, role, url) in enumerate(picked):
         progress(f"Enriching {r['id']}", n / max(len(picked), 1))
+        fresh = False  # a new document version was captured on this try
         try:
             # through docfetch: allowlisted hosts and a public address on every redirect, like /api/doc (SEC)
             got = docfetch.fetch(url, cfg, serverless=SERVERLESS, verify=__import__("tls").verify_for)
             if got[0] != "file":
+                _enrich_note(con, r["id"], url, "too large for this run")
                 continue
             body = got[1]
             did = docversions.doc_id(con, r["id"], role, url)
-            docversions.add_version(con, did, hashlib.sha256(body).hexdigest(), len(body), got[2],
-                                    final_url=got[4], validation="ok")
+            _ver, fresh = docversions.add_version(con, did, hashlib.sha256(body).hexdigest(), len(body), got[2],
+                                                  final_url=got[4], validation="ok")
             con.commit()
             if len(body) < 5000 or len(body) > 8 * 1024 * 1024 or body[:5] != b"%PDF-":
+                _enrich_note(con, r["id"], url, "not a readable PDF", reset=fresh)
                 continue
             rd = PdfReader(_io.BytesIO(body))
             pages = [(p.extract_text() or "") for p in rd.pages[:15]]
             text = "\n".join(pages)
             if len(text.strip()) < 500:
+                _enrich_note(con, r["id"], url, "no text layer", reset=fresh)
                 continue
             if not (r["deadline"] or "").strip():
                 _deadline_candidate(con, r["id"], pages, url, hashlib.sha256(body).hexdigest())
@@ -2469,7 +2570,14 @@ def enrich_from_docs(progress=lambda m, f: None, cfg=None):
                 con.execute(f"UPDATE opp SET {', '.join(upd)} WHERE id=?", vals)
                 con.commit()
                 done.append(r["id"])
-        except Exception:
+                _enrich_note(con, r["id"], url, "updated", reset=True)
+            else:
+                _enrich_note(con, r["id"], url, "nothing new", reset=fresh)
+        except Exception as e:
+            try:
+                _enrich_note(con, r["id"], url, f"error: {type(e).__name__}", reset=fresh)
+            except Exception:
+                pass
             continue
         time.sleep(1)
     con.close()

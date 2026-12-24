@@ -5,6 +5,82 @@ it back.
 
 ---
 
+## 2026-12-24 (later): SRC-23: honest static sources, stable ids, enrichment back-off
+
+**Instruction.** The same day's audit instruction ("understand this project from scratch and do full audit of it ...
+do testing and find solutions and update it"): close the remaining safe, code-only findings of the static-source
+group SRC-23 offline, with no live portal requests and no deploy. Hosting stays on Vercel with the Cloudflare mirror
+(owner: "vercel is fine").
+
+**Found.**
+- Most static fetchers returned `[]` on a failed request or a changed page, and the page's records were signalled by
+  only five of them, so a block page, an error page or a layout change read as an empty success. DPIIT and ADB
+  swallowed every error; SAIL, EEPC, AIIB and the Playwright pages looked the same as an empty portal. Error pages
+  ("503 Service Unavailable") could be stored as tender titles.
+- Several ids came from fields that move or are cut short: EEPC hashed the deadline (a moved date made a new row),
+  REC cut titles at 220 characters (two long tenders collided), Coffee Board hashed the posting date, DGFT hashed a
+  missing PDF or reused its key, NIFTEM and UNIDO hashed the posting date or type when no link or number was
+  present, UNDP cut references at 24 characters, ADB used a salted `hash()` for feed items and labelled every row
+  "India".
+- `dates.py` read "15 Dec 17:00" as the year 2017 and did not read ISO datetimes ("2026-12-15T10:00:00Z").
+- `enrich_from_docs()` read the same top-ranked documents again every week forever; a failed download left no record
+  anywhere, so the per-run cap was spent on the same rows.
+
+**Done.**
+- `tender_dashboard/fetch_static.py`:
+  - DPIIT, EEPC, SAIL, AIIB and the Playwright fetchers (SIDBI, IIFT, UNIDO, ITC) now raise `OutcomeError` or return
+    `Partial` with the HTTP status, JSON/shape error or network cause; DPIIT's media lookups are capped by
+    `max_details`, stop before the run deadline and note failed lookups; Playwright browsers close in `finally`;
+    `_detail_title` refuses non-2xx pages and error headings (`ERROR_TITLES`).
+  - Structural record signals (`_signal_records`, `_rows_with_cells`, `_pdf_anchors`) count what a page shows before
+    it is parsed (never before a keyword, date or other business filter), so records none of which parse become
+    `PARSE_FAILURE`. `RecordingSession` carries the run deadline (`fetch_static_all` sets it) and records statuses
+    and errors from the curl_cffi and Playwright paths too; the recording helpers skip errors already noted by the
+    session.
+  - New id formulas keep the old ids reachable: REC `md5(title[:600])` (legacy `md5(full title)`), Coffee Board
+    `md5(title[:600])` (legacy `md5(published+title)`), NIFTEM `md5(href)` else `md5(title|published)` (legacy
+    `md5(href)`/`md5(title)`), DGFT `ref or pdf or title|published` (legacy `md5(pdf)`), UNIDO native event number
+    else `md5(title|type)` (legacy `md5(title+when)` when no number), EEPC `md5(ref or title[:600])` with
+    `legacy_id` for the old ref+title+deadline formula and `legacy_ref` = reference, UNDP the whole reference
+    (64-character key) and typed `notice_`/`nego_` page keys (legacy 24-character slug). `_sail_dt` uses
+    `dates.parse_date` only (numeric dates day first).
+- `tender_dashboard/tenders.py`:
+  - `upsert()` matches an incoming item to an existing row by `legacy_id` (string or list) and by
+    `(source, reference)` when `legacy_ref` names exactly one stored row, then updates that row in place under its
+    existing `id`. Both keys are stripped before storing; no row is re-keyed or merged.
+  - UNDP keeps the whole reference in its key. ADB: notices keep `md5(title+published)`, feed items use
+    `md5(link or title)` with `adb:<title prefix>` as `legacy_id`; the notices page and two feeds are checked for
+    status, emptiness and shape; one working source returns `Partial` (the error names the failure), all failing
+    raises `OutcomeError`; locations come from `detect_region`, not a fixed "India".
+  - `enrich_from_docs()`: every try is recorded in `enrich_attempt` (updated, nothing new, errors included); the
+    wait is 7 days, doubling to 56 while nothing new comes of the document, back to 7 on a new version or filled
+    fields; rows read before migration 8 fall back to the DOC-8 week, and the `now` given to `_enrich_due` is used
+    by that fallback.
+- `tender_dashboard/dates.py`: ISO datetimes parse ("2026-12-15T10:00:00Z"); a time after a missing year
+  ("15 Dec 17:00") is no longer read as a year.
+- `tender_dashboard/migrations.py`: migration 8 adds the empty `enrich_attempt` table (additive only); `LATEST = 8`.
+
+**Evidence.** `python -B -m pytest`: 537 passed, 1 skipped in 187.26s (the skip is `tests/test_cppp_public.py:40`,
+which needs `cryptography`, missing under the system Python). New `tests/test_src23_fixes.py` (30 tests, offline:
+fake HTTP/curl_cffi/Playwright sessions and temp databases) covers dates and error pages, recording helpers, AIIB
+shape/signal, DPIIT fingerprint/media cap/deadline/errors, EEPC ids/errors, SAIL partial/all-fail/signal,
+REC/Coffee/NIFTEM/DGFT ids, UNIDO/ITC, missing Playwright, the deadline hand-off, `upsert` legacy matching,
+UNDP/ADB ids and failures, enrichment back-off and migration 8 fresh/upgrade. No live portal request, push,
+publish or deploy was made.
+
+**Deployed.** Nothing: commit on `main` only (pushed to the private GitHub copy by the post-commit hook); deploys
+need the owner's approval.
+
+**Not done.** The audit's "no alert when a source stays broken" is deferred: Source health stays display-only
+(`sourcehealth.py:14`), no send path was added, because changing notifications needs
+`/api/notify/preview?compare=<policy>` and the pending manager sign-offs (CHG-1/2/11, CHG-4/7, SRC-16). The state
+portals (STATEGEP-5), SYNC-1 (D23), the sign-in password change and the other open register items are unchanged.
+
+**Roll back.** `git revert` this commit; migration 8 only added the `enrich_attempt` table, which older code ignores
+(no data migration to undo). Existing rows keep their ids either way.
+
+---
+
 ## 2026-12-24: Full audit, CPPP rebuilt-portal fetcher, data and sign-in fixes
 
 **Instruction.** Owner: "understand this project from scratch and do full audit of it", then "i want you to fix this,

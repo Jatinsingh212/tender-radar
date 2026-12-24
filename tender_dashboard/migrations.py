@@ -281,6 +281,24 @@ def _m7_indexes(con):
     con.execute("CREATE INDEX IF NOT EXISTS opp_order ON opp ((deadline=''), deadline)")
 
 
+# ---------------------------------------------------------------- migration 8: document enrichment attempts (SRC-23)
+# One row per (tender, document URL): how many times enrichment tried to read the document, when, and when it may
+# next be tried. A failed download left no row anywhere, so the same top-ranked tenders were tried every run and
+# spent the cap; the DOC-8 week is the first wait, then the wait doubles up to 8 weeks while nothing new comes of
+# the file. Additive: a new table only, no existing row changes.
+M8_TABLES = (
+    """CREATE TABLE IF NOT EXISTS enrich_attempt (
+        opp_id TEXT, url TEXT, attempts INTEGER DEFAULT 0, last_at REAL DEFAULT 0, next_due REAL DEFAULT 0,
+        last_result TEXT DEFAULT '', PRIMARY KEY (opp_id, url)
+    )""",
+)
+
+
+def _m8_enrich(con):
+    for ddl in M8_TABLES:
+        con.execute(ddl)
+
+
 MIGRATIONS = (
     (1, "baseline: the tables db() created up to Phase 2", _m1_baseline),
     (2, "source_health.reason and source_health.ran, backfilled from the Phase 1 error prefix", _m2_health_reason),
@@ -289,6 +307,7 @@ MIGRATIONS = (
     (5, "notices and tender identity: notice type, strong identifiers, links, events", _m5_identity),
     (6, "relevance v2 in shadow: score_v2, score_detail, ptype, matched GeM keyword", _m6_relevance),
     (7, "indexes: (status, deadline) and the page order", _m7_indexes),
+    (8, "document enrichment attempts and their back-off", _m8_enrich),
 )
 LATEST = MIGRATIONS[-1][0]
 _WARNED = set()

@@ -94,17 +94,28 @@ def _list_anchors(html, base, keep):
     return uniq
 
 
+ERROR_TITLES = re.compile(
+    r"(?i)^\s*(?:[45]\d\d\s+)?(?:service\s+(?:temporarily\s+)?unavailable|temporarily\s+unavailable|"
+    r"forbidden|access\s+denied|not\s+found|bad\s+gateway|internal\s+server\s+error|under\s+maintenance|"
+    r"error\s+\d{3})\b")
+
+
 def _detail_title(url, session, timeout=25):
-    """Best-effort <h1>/<title> of a per-tender page (listing labels are often bare IDs)."""
+    """Best-effort <h1>/<title> of a per-tender page (listing labels are often bare IDs). A non-2xx answer or an
+    error-page heading is never a title (SRC-23)."""
     try:
-        t = session.get(url, headers=UA, timeout=timeout).text
+        r = session.get(url, headers=UA, timeout=timeout)
+        status = getattr(r, "status_code", None)
+        if status is not None and not (200 <= status < 300):
+            return ""
+        t = r.text
         for pat in (r"<h1[^>]*>(.*?)</h1>",
                     r'<meta[^>]+property="og:title"[^>]+content="([^"]+)"',
                     r"<title>(.*?)</title>"):
             m = re.search(pat, t, re.S | re.I)
             if m:
                 title = _clean(m.group(1))[:220]
-                if len(title) >= 12:
+                if len(title) >= 12 and not ERROR_TITLES.search(title):
                     return title
     except Exception:
         pass
@@ -175,6 +186,7 @@ def fetch_qci(session, cfg):
         t = session.get("https://qcin.org/tender/", headers=UA, timeout=30).text
     except Exception:
         return out
+    _signal_records(session, _pdf_anchors(t), "PDF links")
     for href, label in _list_anchors(t, base, ["qciwebsitedata", ".pdf"]):
         if not href.lower().endswith(".pdf"):
             continue
@@ -200,6 +212,7 @@ def fetch_investindia(session, cfg):
         t = session.get("https://www.investindia.gov.in/request-for-proposal", headers=UA, timeout=30).text
     except Exception:
         return out
+    _signal_records(session, _pdf_anchors(t), "PDF links")
     for href, label in _list_anchors(t, base, ["static.investindia.gov.in", ".pdf"]):
         title = label or _slug_filename(href)
         if not title or len(title) < 12 or title.lower() in ("tenders", "latest tenders", "archives"):
@@ -220,7 +233,9 @@ def _two_level(session, name, prefix, base, listing, keep, max_details=12):
         t = session.get(listing, headers=UA, timeout=30).text
     except Exception:
         return out
-    pages = [(h, l) for h, l in _list_anchors(t, base, keep)
+    links = _list_anchors(t, base, keep)
+    _signal_records(session, len(links), "tender links")
+    pages = [(h, l) for h, l in links
              if not re.search(r"(?i)archive|corrigendum$|all-tenders|all-corrigendum|view-all|discontinuation", h)
              and not SKIP_TITLES.search(l)]
     for href, label in pages[:max_details]:
@@ -254,7 +269,7 @@ def fetch_ntpc(session, cfg):
     except Exception:
         return out
     rows = re.findall(r"<tr[^>]*>(.*?)</tr>", t, re.S | re.I)
-    _signal_records(session, sum(1 for row in rows if re.search(r'href="/NITDetails/NITs/\d+"', row)), "NIT rows")
+    _signal_records(session, sum(1 for row in rows if len(re.findall(r"<td[^>]*>", row, re.I)) >= 2), "NIT rows")
     for row in rows:
         m = re.search(r'href="(/NITDetails/NITs/\d+)"', row)
         if not m:
@@ -270,8 +285,10 @@ def fetch_ntpc(session, cfg):
         pub = ""
         dm = re.search(r"(\d{1,2}/\d{1,2}/\d{4})", date)
         if dm:
-            d, mo, y = dm.group(1).split("/")
-            pub = f"{y}-{mo}-{d}"
+            try:
+                pub = _dflex(dm.group(1))
+            except ValueError:
+                pass
         docs = _detail_docs(link, base, session)
         key = hashlib.md5(link.encode()).hexdigest()[:12]
         out.append({"id": f"ntpc:{key}", "source": "NTPC", "title": title[:220],
@@ -294,7 +311,7 @@ def fetch_bpcl(session, cfg):
     except Exception:
         return out
     rows = re.findall(r"<tr[^>]*>(.*?)</tr>", t, re.S | re.I)
-    _signal_records(session, sum(1 for row in rows if re.search(r"view-tenders-details\.aspx\?id=\d+", row, re.I)),
+    _signal_records(session, sum(1 for row in rows if len(re.findall(r"<td[^>]*>", row, re.I)) >= 2),
                     "tender rows")
     for row in rows:
         m = re.search(r'href="([^"]*view-tenders-details\.aspx\?id=\d+[^"]*)"', row, re.I)
@@ -359,59 +376,74 @@ def fetch_sidbi(session, cfg):
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
+        _browser_failed(session, ImportError("Playwright is not installed here: run playwright install"))
         return out
     max_details = int(cfg.get("static", {}).get("max_details", 12))
     try:
         with sync_playwright() as pw:
             b = pw.chromium.launch(headless=True)
-            pg = b.new_page(user_agent=UA["User-Agent"], ignore_https_errors=tls.ignore_https_errors(base))
-            pg.goto(base + "/en/tenders", timeout=60000)
-            pg.wait_for_timeout(9000)
-            html = pg.content()
-            links = []
-            for m in re.finditer(r'href="([^"]*tenderdetails/[^"]+)"[^>]*>(.*?)</a>', html, re.S | re.I):
-                href = m.group(1)
-                full = href if href.startswith("http") else base + "/" + href.lstrip("/")
-                links.append((full, _clean(m.group(2))[:220]))
-            seen = set()
-            for href, label in links:
-                if href in seen:
-                    continue
-                seen.add(href)
-                try:
-                    pg.goto(href, timeout=45000)
-                    pg.wait_for_timeout(5000)
-                    d = pg.content()
-                except Exception:
-                    continue
-                title = ""
-                m = re.search(r"<h1[^>]*>(.*?)</h1>", d, re.S | re.I)
-                if m:
-                    title = _clean(m.group(1))[:220]
-                if len(title) < 12:
-                    title = label
-                if len(title) < 12:
-                    continue
-                text = _clean(re.sub(r"(?is)<(script|style).*?</\1>", " ", d))
-                deadline = ""
-                for dm in re.finditer(r"(?i)(?:last date|bid due|submission|closing|due date)[^0-9]{0,40}"
-                                      r"(\d{1,2}[-/]\d{1,2}[-/]\d{2,4}|\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{4})", text):
+            try:
+                pg = b.new_page(user_agent=UA["User-Agent"], ignore_https_errors=tls.ignore_https_errors(base))
+                resp = pg.goto(base + "/en/tenders", timeout=60000)
+                _raise_for_status(resp, base + "/en/tenders")
+                pg.wait_for_timeout(9000)
+                html = pg.content()
+                links, seen = [], set()
+                for m in re.finditer(r'href="([^"]*tenderdetails/[^"]+)"[^>]*>(.*?)</a>', html, re.S | re.I):
+                    href = m.group(1)
+                    full = href if href.startswith("http") else base + "/" + href.lstrip("/")
+                    if full not in seen:
+                        seen.add(full)
+                        links.append((full, _clean(m.group(2))[:220]))
+                _signal_records(session, len(links), "tender links")
+                attempts = failures = 0
+                for href, label in links:
+                    if attempts >= max_details:
+                        break
+                    attempts += 1  # failed detail pages count too: a hanging portal cannot spend max_details x 45 s
                     try:
-                        deadline = max(deadline, _dflex(dm.group(1)))
-                    except Exception:
-                        pass
-                docs = _detail_docs_html(d, href, base)
-                docs = _title_reclassify(title, docs)
-                key = hashlib.md5(href.encode()).hexdigest()[:12]
-                out.append({"id": f"sidbi:{key}", "source": "SIDBI", "title": title,
-                            "authority": "SIDBI", "reference": "", "scope": title[:600],
-                            "deadline": deadline, "link": href,
-                            "docs": json.dumps(docs) if (docs["bid"] or docs["rfp"]) else "",
-                            "status": "open"})
-                if len(out) >= max_details:
-                    break
-                time.sleep(1)
-            b.close()
+                        resp = pg.goto(href, timeout=45000)
+                        _raise_for_status(resp, href)
+                        pg.wait_for_timeout(5000)
+                        d = pg.content()
+                    except Exception as e:
+                        _note_detail_error(session, e)
+                        failures += 1
+                        if failures >= 3:
+                            break
+                        continue
+                    failures = 0
+                    title = ""
+                    m = re.search(r"<h1[^>]*>(.*?)</h1>", d, re.S | re.I)
+                    if m:
+                        title = _clean(m.group(1))[:220]
+                    if len(title) < 12 or ERROR_TITLES.search(title):
+                        title = label
+                    if len(title) < 12:
+                        continue
+                    text = _clean(re.sub(r"(?is)<(script|style).*?</\1>", " ", d))
+                    deadline = ""
+                    for dm in re.finditer(r"(?i)(?:last date|bid due|submission|closing|due date)[^0-9]{0,40}"
+                                          r"(\d{1,2}[-/]\d{1,2}[-/]\d{2,4}|\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{4})", text):
+                        try:
+                            deadline = max(deadline, _dflex(dm.group(1)))
+                        except Exception:
+                            pass
+                    docs = _detail_docs_html(d, href, base)
+                    docs = _title_reclassify(title, docs)
+                    key = hashlib.md5(href.encode()).hexdigest()[:12]
+                    out.append({"id": f"sidbi:{key}", "source": "SIDBI", "title": title,
+                                "authority": "SIDBI", "reference": "", "scope": title[:600],
+                                "deadline": deadline, "link": href,
+                                "docs": json.dumps(docs) if (docs["bid"] or docs["rfp"]) else "",
+                                "status": "open"})
+                    if len(out) >= max_details:
+                        break
+                    time.sleep(1)
+            finally:
+                b.close()
+    except outcomes.OutcomeError:
+        raise
     except Exception as e:
         _browser_failed(session, e)
     return out
@@ -425,6 +457,7 @@ def fetch_dgft(session, cfg):
         t = session.get(base + "/CP/?opt=tenders", headers=UA, timeout=30).text
     except Exception:
         return out
+    _signal_records(session, _rows_with_cells(t, 4), "tender rows")
     for row in re.findall(r"<tr[^>]*>(.*?)</tr>", t, re.S | re.I):
         cells = [_clean(c) for c in re.findall(r"<td[^>]*>(.*?)</td>", row, re.S | re.I)]
         if len(cells) < 4:
@@ -454,13 +487,22 @@ def fetch_dgft(session, cfg):
                 except ValueError:
                     pass
         docs = {"bid": "", "rfp": ""}
-        docs[_classify(pdf, title)] = pdf
-        docs = _title_reclassify(title, docs)
-        key = hashlib.md5(pdf.encode()).hexdigest()[:12]
-        out.append({"id": f"dgft:{key}", "source": "DGFT", "title": title[:220],
-                    "authority": "DGFT", "reference": ref[:80], "scope": title[:600],
-                    "published": pub, "link": pdf,
-                    "docs": json.dumps(docs), "status": "open"})
+        if pdf:
+            docs[_classify(pdf, title)] = pdf
+            docs = _title_reclassify(title, docs)
+        # Stable new-row id from the portal's reference number (SRC-23); a row without a PDF used to collide on
+        # md5("") and overwrite the other such rows. Legacy ids (md5(pdf)) still match existing rows in upsert().
+        basis = ref or pdf or f"{title}|{pub}"
+        key = hashlib.md5(basis.encode()).hexdigest()[:12]
+        item = {"id": f"dgft:{key}", "source": "DGFT", "title": title[:220],
+                "authority": "DGFT", "reference": ref[:80], "scope": title[:600],
+                "published": pub, "link": pdf or base + "/CP/?opt=tenders",
+                "docs": json.dumps(docs) if (docs["bid"] or docs["rfp"]) else "", "status": "open"}
+        if pdf:
+            legacy = hashlib.md5(pdf.encode()).hexdigest()[:12]
+            if legacy != key:
+                item["legacy_id"] = f"dgft:{legacy}"
+        out.append(item)
     return out
 
 
@@ -472,6 +514,7 @@ def fetch_dea(session, cfg):
         t = session.get(base + "/offerings-tenders", headers=UA, timeout=30).text
     except Exception:
         return out
+    _signal_records(session, len(re.findall(r'href="\s*/files/tenders_documents/[^"]+"', t)), "tender links")
     seen = set()
     for m in re.finditer(r'href="\s*(/files/tenders_documents/[^"]+)"', t):
         href = base + m.group(1).strip()
@@ -530,6 +573,7 @@ def fetch_nabard(session, cfg):
         t = session.get(base + "/Tenders.aspx?cid=501&id=24", headers=UA, timeout=30).text
     except Exception:
         return out
+    _signal_records(session, _pdf_anchors(t), "PDF links")
     seen = set()
     for m in re.finditer(r'href="(/auth/writereaddata/tender/[^"]+?\.pdf)"', t, re.I):
         href = base + m.group(1)
@@ -576,6 +620,7 @@ def fetch_mpeda(session, cfg):
         t = session.get(base + "/?page_id=1162", headers=UA, timeout=30).text
     except Exception:
         return out
+    _signal_records(session, _pdf_anchors(t), "PDF links")
     seen = set()
     for m in re.finditer(r'href="([^"]+?\.pdf)"[^>]*>(.*?)</a>', t, re.S | re.I):
         href = _abs(base, m.group(1))
@@ -609,6 +654,7 @@ def fetch_nid(session, cfg):
         t = session.get(base + "/tender.html", headers=UA, timeout=30).text
     except Exception:
         return out
+    _signal_records(session, _pdf_anchors(t), "PDF links")
     seen = set()
     for m in re.finditer(r'href="((?:https?://nid\.edu/)?public/documents/[^"]+?\.pdf)"[^>]*>(.*?)</a>', t, re.S | re.I):
         href = m.group(1)
@@ -655,18 +701,25 @@ def fetch_iift(session, cfg):
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
+        _browser_failed(session, ImportError("Playwright is not installed here: run playwright install"))
         return out
     try:
         with sync_playwright() as pw:
             b = pw.chromium.launch(headless=True)
-            pg = b.new_page(user_agent=UA["User-Agent"], ignore_https_errors=tls.ignore_https_errors(base))
-            pg.goto(base + "/tenders", timeout=60000)
-            pg.wait_for_timeout(10000)
-            html = pg.content()
-            b.close()
+            try:
+                pg = b.new_page(user_agent=UA["User-Agent"], ignore_https_errors=tls.ignore_https_errors(base))
+                resp = pg.goto(base + "/tenders", timeout=60000)
+                _raise_for_status(resp, base + "/tenders")
+                pg.wait_for_timeout(10000)
+                html = pg.content()
+            finally:
+                b.close()
+    except outcomes.OutcomeError:
+        raise
     except Exception as e:
         _browser_failed(session, e)
         return out
+    _signal_records(session, _pdf_anchors(html), "PDF links")
     seen = {}
     for m in re.finditer(r'href="([^"]+?\.pdf)"[^>]*>(.*?)</a>', html, re.S | re.I):
         href = m.group(1)
@@ -704,6 +757,8 @@ def fetch_exim(session, cfg):
         t = session.get(base + "/tender", headers=UA, timeout=30).text
     except Exception:
         return out
+    _signal_records(session, len(re.findall(
+        r'href="(?:/node/\d+|/sites/default/files/[^"]+?\.(?:pdf|docx?|xlsx?))"', t, re.I)), "tender links")
     seen = set()
     for m in re.finditer(r'href="((?:/node/\d+|/sites/default/files/[^"]+?\.(?:pdf|docx?|xlsx?)))"[^>]*>(.*?)</a>', t, re.S | re.I):
         href = _abs(base, m.group(1))
@@ -744,6 +799,7 @@ def fetch_ecgc(session, cfg):
         t = session.get(base + "/tenders-called-for/", headers=UA, timeout=30).text
     except Exception:
         return out
+    _signal_records(session, len(re.findall(r'href="[^"]+?\.(?:pdf|docx?|xlsx?)"', t, re.I)), "document links")
     seen = set()
     for m in re.finditer(r'href="([^"]+?\.(?:pdf|docx?|xlsx?))"[^>]*>(.*?)</a>', t, re.S | re.I):
         href = _abs(base, m.group(1))
@@ -773,6 +829,7 @@ def fetch_nsic(session, cfg):
         t = session.get(base + "/Tenders/Index", headers=UA, timeout=30).text
     except Exception:
         return out
+    _signal_records(session, len(re.findall(r'href="/Tenders/Details/\d+"', t, re.I)), "tender links")
     seen = set()
     for m in re.finditer(r'href="(/Tenders/Details/\d+)"[^>]*>(.*?)</a>', t, re.S | re.I):
         href = base + m.group(1)
@@ -805,6 +862,7 @@ def fetch_oilindia(session, cfg):
             t = session.get(f"{base}/tender-list/{list_id}", headers=UA, timeout=30).text
         except Exception:
             continue
+        _signal_records(session, _rows_with_cells(t, 3), "tender rows")
         for row in re.findall(r"<tr[^>]*>(.*?)</tr>", t, re.S | re.I):
             m = re.search(r'href="([^"]*tender-details/[^"]+)"', row)
             if not m:
@@ -891,6 +949,7 @@ def fetch_apeda(session, cfg):
         t = session.get(base + "/tenders", headers=UA, timeout=30).text
     except Exception:
         return out
+    _signal_records(session, _pdf_anchors(t), "PDF links")
     seen = set()
     for m in re.finditer(r'href="([^"]+?\.pdf)"[^>]*>(.*?)</a>', t, re.S | re.I):
         href = _abs(base, m.group(1))
@@ -927,6 +986,7 @@ def fetch_gjepc(session, cfg):
         t = session.get(base + "/tenders.php", headers=UA, timeout=30).text
     except Exception:
         return out
+    _signal_records(session, len(re.findall(r'tenderid="\d+"', t)), "tender records")
     seen = set()
     for m in re.finditer(r'tenderid="(\d+)"[^>]*>\s*<div class="circular_text">(.*?)</div>', t, re.S | re.I):
         tid, title = m.group(1), _clean(m.group(2))[:220]
@@ -949,6 +1009,7 @@ def fetch_nirdpr(session, cfg):
         t = session.get(base + "/tenders.aspx", headers=UA, timeout=30).text
     except Exception:
         return out
+    _signal_records(session, _pdf_anchors(t), "PDF links")
     seen = set()
     for m in re.finditer(r'href="([^"]*NIRD_Docs/tenders/[^"]+?\.pdf)"[^>]*>(.*?)</a>', t, re.S | re.I):
         href = _abs(base, m.group(1))
@@ -979,6 +1040,7 @@ def fetch_giz(session, cfg):
         t = session.get(base + "/en/regions/asia/india/tenders", headers=UA, timeout=30).text
     except Exception:
         return out
+    _signal_records(session, len(re.findall(r'class="[^"]*\bdownload__title\b', t)), "tender blocks")
     seen = set()
     for m in re.finditer(r'download__title">\s*<span title="([^"]+)"', t):
         title = _clean(m.group(1))[:220]
@@ -1009,6 +1071,7 @@ def fetch_kvic(session, cfg):
         t = session.get(base + "/tender.php", headers=UA, timeout=30).text
     except Exception:
         return out
+    _signal_records(session, _pdf_anchors(t), "PDF links")
     seen = set()
     for m in re.finditer(r'href="([^"]+?\.pdf)"', t, re.I):
         href = _abs(base + "/", m.group(1))
@@ -1052,6 +1115,8 @@ def fetch_plexconcil(session, cfg):
         t = session.get(base + "/tenders", headers=UA, timeout=30).text
     except Exception:
         return out
+    _signal_records(session, len(re.findall(r'href="https://plexconcil\.org/public/custom/files/tenders/[^"]+"', t)),
+                    "tender documents")
     seen = set()
     for m in re.finditer(r'href="(https://plexconcil\.org/public/custom/files/tenders/[^"]+)"', t):
         href = m.group(1)
@@ -1107,6 +1172,7 @@ def fetch_pgcil(session, cfg):
         t = session.get(base + "/view-published-tender.aspx?dt=sevendays", headers=UA, timeout=60).text
     except Exception:
         return out
+    _signal_records(session, _rows_with_cells(t, 4), "tender rows")
 
     def _dd(s):
         m = re.search(r"(\w{3}), (\d{1,2})-(\w{3})-(\d{4})", s or "")
@@ -1156,6 +1222,7 @@ def fetch_dfccil(session, cfg):
             t = session.get(f"{base}/Home/DynemicPages?MenuId={list_id}", headers=UA, timeout=30).text
         except Exception:
             continue
+        _signal_records(session, _rows_with_cells(t, 2), "tender rows")
         for row in re.findall(r"<tr[^>]*>(.*?)</tr>", t, re.S | re.I):
             links = re.findall(r'href="([^"]+?\.pdf)"', row, re.I)
             if not links:
@@ -1192,6 +1259,13 @@ def fetch_dfccil(session, cfg):
     return out
 
 
+def _rec_basis(title):
+    """Hash basis for a REC row: its full cleaned title (scope holds up to 600 chars). Rows whose titles share their
+    first 220 characters used to collide on the shortened display title; the old id was made from the full title too,
+    so existing rows keep matching (SRC-23)."""
+    return title[:600]
+
+
 def fetch_rec(session, cfg):
     """REC tender list: titles + deadlines are server-rendered; documents open
     through JS (captured as discovery items, docs empty - popup links to page)."""
@@ -1202,8 +1276,8 @@ def fetch_rec(session, cfg):
     except Exception:
         return out
     seen = set()
+    _signal_records(session, _rows_with_cells(t, 2), "tender rows")
     rows = re.findall(r'<tr id="c1row\d+"[^>]*>(.*?)</tr>', t, re.S | re.I)
-    _signal_records(session, len(rows), "tender rows")
     for row in rows:
         cells = [_clean(c) for c in re.findall(r"<td[^>]*>(.*?)</td>", row, re.S | re.I)]
         title = max(cells, key=len, default="")
@@ -1219,11 +1293,15 @@ def fetch_rec(session, cfg):
                 deadline = _dflex(dm.group(1))
             except ValueError:
                 pass
-        key = hashlib.md5(title.encode()).hexdigest()[:12]
-        out.append({"id": f"rec:{key}", "source": "REC", "title": title[:220],
-                    "authority": "REC Limited", "reference": "", "scope": title[:600],
-                    "deadline": deadline, "link": base + "/tender_list.php",
-                    "docs": "", "status": "open"})
+        key = hashlib.md5(_rec_basis(title).encode()).hexdigest()[:12]
+        item = {"id": f"rec:{key}", "source": "REC", "title": title[:220],
+                "authority": "REC Limited", "reference": "", "scope": title[:600],
+                "deadline": deadline, "link": base + "/tender_list.php",
+                "docs": "", "status": "open"}
+        legacy = hashlib.md5(title.encode()).hexdigest()[:12]
+        if legacy != key:
+            item["legacy_id"] = f"rec:{legacy}"  # existing rows keep their id (SRC-23)
+        out.append(item)
         if len(out) >= 20:
             break
     return out
@@ -1237,6 +1315,7 @@ def fetch_bis(session, cfg):
         t = session.get(base + "/index.php/tender-details/", headers=UA, timeout=60).text
     except Exception:
         return out
+    _signal_records(session, _rows_with_cells(t, 2), "tender rows")
     seen = set()
     for row in re.findall(r"<tr[^>]*>(.*?)</tr>", t, re.S | re.I):
         m = re.search(r'href="([^"]+?\.pdf)"', row, re.I)
@@ -1283,6 +1362,7 @@ def fetch_npc(session, cfg):
         t = session.get(base + "/Notification_Tender", headers=UA, timeout=30).text
     except Exception:
         return out
+    _signal_records(session, _pdf_anchors(t), "PDF links")
     seen = set()
     for m in re.finditer(r'href="([^"]+?\.pdf)"[^>]*>(.*?)</a>', t, re.S | re.I):
         href = _abs(base + "/", m.group(1))
@@ -1316,6 +1396,7 @@ def fetch_cochin(session, cfg):
         t = session.get(base + "/Tender", headers=UA, timeout=40).text
     except Exception:
         return out
+    _signal_records(session, _rows_with_cells(t, 2), "tender rows")
     seen = set()
     for row in re.findall(r"<tr[^>]*>(.*?)</tr>", t, re.S | re.I):
         m = re.search(r'href="([^"]*?/uploads/TENDOR/[^"]+?\.pdf)"', row, re.I)
@@ -1363,6 +1444,8 @@ def fetch_pharmexcil(session, cfg):
         t = session.get(base + "/bidding/tenders_list", headers=UA, timeout=30).text
     except Exception:
         return out
+    _signal_records(session, len(re.findall(r'href="(?:https://pharmexcil\.com)?/uploads/tenders/[^"]+"', t)),
+                    "tender links")
     seen = set()
     for m in re.finditer(r'href="((?:https://pharmexcil\.com)?/uploads/tenders/[^"]+)"[^>]*>(.*?)</a>', t, re.S | re.I):
         href = m.group(1)
@@ -1393,6 +1476,7 @@ def fetch_hpcl(session, cfg):
         t = session.get(url, headers=UA, timeout=40).text
     except Exception:
         return out
+    _signal_records(session, _pdf_anchors(t), "PDF links")
     seen = set()
     parts = re.split(r"(?=<p><strong>)", t)
     for part in parts:
@@ -1434,6 +1518,7 @@ def fetch_srtepc(session, cfg):
         t = session.get(base + "/Tenders", headers=UA, timeout=35).text
     except Exception:
         return out
+    _signal_records(session, _pdf_anchors(t), "PDF links")
     seen = set()
     for m in re.finditer(r'<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>', t, re.S | re.I):
         href, label = m.group(1), _clean(m.group(2))[:220]
@@ -1473,9 +1558,15 @@ def fetch_aiib(session, cfg):
         t = session.get(url, headers=UA, timeout=45).text
     except Exception:
         return out
-    if "var ppoData" not in t or "[" not in t:
-        return out
-    arr = t[t.index("[") + 1:t.rindex("]")]
+    if "var ppoData" not in t or "[" not in t or "]" not in t:
+        raise outcomes.OutcomeError("INTEGRATION_ERROR", "unexpected_answer",
+                                    "the AIIB data file no longer carries a ppoData array")
+    try:
+        arr = t[t.index("[") + 1:t.rindex("]")]
+    except ValueError:
+        raise outcomes.OutcomeError("INTEGRATION_ERROR", "unexpected_answer",
+                                    "the AIIB ppoData array is not closed")
+    _signal_records(session, len(re.findall(r"\{id:", arr)), "tender records")
     fields = ("id", "mb", "pj", "ds", "cr", "sd", "pc", "st", "ct", "tp", "dc")
     records = []
     for rec in re.split(r"\{(?=id:)", arr):
@@ -1489,7 +1580,8 @@ def fetch_aiib(session, cfg):
         if d.get("id") and d.get("dc") and d.get("ct") in ("Notices", "Procurement Plan"):
             records.append(d)
     if not records:
-        return out
+        raise outcomes.OutcomeError("INTEGRATION_ERROR", "unexpected_answer",
+                                    "the AIIB data file has no Notices or Procurement Plan records")
 
     def mkey(d):
         try:
@@ -1537,6 +1629,7 @@ def fetch_dcmsme(session, cfg):
         t = session.get(url, headers=UA, timeout=40).text
     except Exception:
         return out
+    _signal_records(session, _rows_with_cells(t, 2), "tender rows")
     seen = set()
     for row in re.findall(r"<tr[^>]*>(.*?)</tr>", t, re.S | re.I):
         cells = [_clean(c) for c in re.findall(r"<td[^>]*>(.*?)</td>", row, re.S | re.I)]
@@ -1613,8 +1706,7 @@ def _sail_dt(s):
     s = s.strip()
     s = re.sub(r"(\d):(\d\d):(\d\d):(\d+)(AM|PM)", r"\1:\2:\3 \5", s, flags=re.I)
     s = re.sub(r":000(?=[AP]M)", "", s, flags=re.I)
-    for fmt in ("%b %d %Y %I:%M:%S %p", "%b %d %Y %I:%M %p", "%d %b %Y %H:%M:%S",
-                "%d %b %Y %I:%M:%S %p", "%m/%d/%Y %I:%M:%S %p", "%b %d %Y"):
+    for fmt in ("%b %d %Y %I:%M:%S %p", "%b %d %Y %I:%M %p", "%d %b %Y %H:%M:%S", "%d %b %Y %I:%M:%S %p"):
         try:
             return time.strftime("%Y-%m-%d", time.strptime(s, fmt))
         except ValueError:
@@ -1642,13 +1734,29 @@ def fetch_sail(session, cfg):
     hdrs["Referer"] = base + "/"
     out = []
     seen = set()
+    failed = []
+    ok = 0
     for ep in ("/Home/TenderlistIssuedToday", "/Home/TenderlistCloasingInThreeDays"):
+        url = base + ep
         try:
-            payload = session.get(base + ep, headers=hdrs, timeout=30).text
-            data = json.loads(payload)
-        except Exception:
+            resp = session.get(url, headers=hdrs, timeout=30)
+            code = getattr(resp, "status_code", 200)
+            if isinstance(code, int) and code >= 400:
+                raise _http_error(code, url)
+            try:
+                data = resp.json()
+            except ValueError as e:
+                raise outcomes.OutcomeError("INTEGRATION_ERROR", "not_json",
+                                            f"{url} did not answer JSON: {e}"[:200])
+            if not isinstance(data, list) or (data and not isinstance(data[0], list)):
+                raise outcomes.OutcomeError("INTEGRATION_ERROR", "unexpected_answer",
+                                            f"{url} answered JSON in an unexpected shape")
+        except Exception as e:
+            _note_error(session, e)
+            failed.append((ep.rsplit("/", 1)[-1], outcomes.failure_of(e)))
             continue
-        records = data[0] if isinstance(data, list) and data and isinstance(data[0], list) else []
+        ok += 1
+        records = data[0] if data else []
         _signal_records(session, sum(1 for rec in records if isinstance(rec, dict)), "tender records")
         for rec in records:
             if not isinstance(rec, dict):
@@ -1672,20 +1780,37 @@ def fetch_sail(session, cfg):
                 break
         if len(out) >= 40:
             break
+    if failed and not out:
+        outcome, reason, message = outcomes.dominant_failure([f for _, f in failed])
+        raise outcomes.OutcomeError(outcome, reason,
+                                    f"{len(failed)} of {len(failed) + ok} SAIL tender lists failed: {message}")
+    if failed:
+        return outcomes.Partial(out, f"{len(failed)} of {len(failed) + ok} SAIL tender lists failed: "
+                                     + "; ".join(f"{n}: {f[2]}" for n, f in failed))
     return out
 
 
 def fetch_eepc(session, cfg):
     """EEPC India international tenders: public JSON (1.4k cross-border opportunities)."""
     out = []
+    url = "https://info.eepcindia.org/api/tender"
     try:
-        payload = session.get("https://info.eepcindia.org/api/tender",
-                              headers={"Accept": "application/json"}, timeout=45).json()
-    except Exception:
+        resp = session.get(url, headers={"Accept": "application/json"}, timeout=45)
+    except Exception as e:
+        _note_error(session, e)
         return out
-    rows = payload.get("data") if isinstance(payload, dict) else None
+    code = getattr(resp, "status_code", 200)
+    if isinstance(code, int) and code >= 400:
+        raise _http_error(code, url)
+    try:
+        payload = resp.json()
+    except ValueError as e:
+        raise outcomes.OutcomeError("INTEGRATION_ERROR", "not_json", f"EEPC answered non-JSON: {e}"[:200])
+    if not isinstance(payload, dict):
+        raise outcomes.OutcomeError("INTEGRATION_ERROR", "unexpected_answer", "EEPC answered JSON that is not an object")
+    rows = payload.get("data")
     if not isinstance(rows, list):
-        return out
+        raise outcomes.OutcomeError("INTEGRATION_ERROR", "unexpected_answer", "EEPC JSON has no data list")
     _signal_records(session, sum(1 for r in rows if isinstance(r, dict)), "tender records")
     recs = []
     for r in rows:
@@ -1712,13 +1837,21 @@ def fetch_eepc(session, cfg):
             href = m.group(1)
         docs = {"bid": "", "rfp": ""}
         docs = _title_reclassify(title, docs)
-        key = hashlib.md5((ref + title + deadline).encode()).hexdigest()[:12]
-        out.append({"id": f"eepc:{key}", "source": "EEPC India",
-                    "title": title[:220],
-                    "authority": (issued or country or "EEPC India")[:120],
-                    "reference": ref, "scope": scope[:600],
-                    "deadline": deadline if deadline != "0000-00-00" else "",
-                    "link": href or link, "docs": json.dumps(docs), "status": "open"})
+        # Portal reference number is the stable key (SRC-23): the old id hashed ref+title+deadline, so a deadline
+        # extension made a new row and a new alert. Existing rows keep their id through legacy_id / legacy_ref.
+        key = hashlib.md5((ref or title[:600]).encode()).hexdigest()[:12]
+        legacy = hashlib.md5((ref + title + deadline).encode()).hexdigest()[:12]
+        item = {"id": f"eepc:{key}", "source": "EEPC India",
+                "title": title[:220],
+                "authority": (issued or country or "EEPC India")[:120],
+                "reference": ref, "scope": scope[:600],
+                "deadline": deadline if deadline != "0000-00-00" else "",
+                "link": href or link, "docs": json.dumps(docs), "status": "open"}
+        if legacy != key:
+            item["legacy_id"] = f"eepc:{legacy}"
+        if ref:
+            item["legacy_ref"] = ref  # upsert matches an existing row by source+reference when the old id differs
+        out.append(item)
         if len(out) >= 40:
             break
     return out
@@ -1732,6 +1865,7 @@ def fetch_niti(session, cfg):
         t = session.get(base + "/archive-tender", headers=UA, timeout=35).text
     except Exception:
         return out
+    _signal_records(session, _pdf_anchors(t), "PDF links")
     seen = set()
     for row in re.findall(r"<tr[^>]*>(.*?)</tr>", t, re.S | re.I):
         cells = [_clean(c) for c in re.findall(r"<td[^>]*>(.*?)</td>", row, re.S | re.I)]
@@ -1780,6 +1914,7 @@ def fetch_coffee(session, cfg):
         t = session.get(url, headers=UA, timeout=40).text
     except Exception:
         return out
+    _signal_records(session, _rows_with_cells(t, 2), "tender rows")
     seen = set()
     for row in re.findall(r"<tr[^>]*>(.*?)</tr>", t, re.S | re.I):
         cells = [_clean(c) for c in re.findall(r"<td[^>]*>(.*?)</td>", row, re.S | re.I)]
@@ -1790,7 +1925,9 @@ def fetch_coffee(session, cfg):
         if not dm or len(title) < 15:
             continue
         published = f"{dm.group(3)}-{int(dm.group(2)):02d}-{int(dm.group(1)):02d}"
-        key = hashlib.md5((published + title).encode()).hexdigest()[:12]
+        # Title is the id basis (SRC-23): the publication date used to be part of it, so a corrected date made a new
+        # row. Existing rows keep their ids through legacy_id.
+        key = hashlib.md5(title[:600].encode()).hexdigest()[:12]
         if key in seen:
             continue
         seen.add(key)
@@ -1802,10 +1939,14 @@ def fetch_coffee(session, cfg):
         if href:
             docs = {"bid": href, "rfp": ""}
             docs = _title_reclassify(title, docs)
-        out.append({"id": f"coffee:{key}", "source": "Coffee Board", "title": title[:220],
-                    "authority": "Coffee Board", "reference": "",
-                    "scope": title[:600], "published": published, "deadline": "",
-                    "link": href or url, "docs": json.dumps(docs), "status": "open"})
+        legacy = hashlib.md5((published + title).encode()).hexdigest()[:12]
+        item = {"id": f"coffee:{key}", "source": "Coffee Board", "title": title[:220],
+                "authority": "Coffee Board", "reference": "",
+                "scope": title[:600], "published": published, "deadline": "",
+                "link": href or url, "docs": json.dumps(docs), "status": "open"}
+        if legacy != key:
+            item["legacy_id"] = f"coffee:{legacy}"
+        out.append(item)
         if len(out) >= 25:
             break
     return out
@@ -1820,6 +1961,7 @@ def fetch_niftem(session, cfg):
         t = session.get(url, headers=UA, timeout=50).text
     except Exception:
         return out
+    _signal_records(session, _rows_with_cells(t, 4), "tender rows")
     seen = set()
     for row in re.findall(r"<tr[^>]*>(.*?)</tr>", t, re.S | re.I):
         cells = [_clean(c) for c in re.findall(r"<td[^>]*>(.*?)</td>", row, re.S | re.I)]
@@ -1832,10 +1974,6 @@ def fetch_niftem(session, cfg):
         m = re.search(r'href="([^"]*?/storage/tenders/[^"]+?\.(?:pdf|docx?|xlsx?)[^"]*)"', row, re.I)
         if m:
             href = _norm_url(urllib.parse.urljoin(base, m.group(1)))
-        if href in seen:
-            continue
-        if href:
-            seen.add(href)
         published = deadline = ""
         for c in cells:
             pm = re.match(r"^([A-Z][a-z]{2}\s+\d{1,2},\s+\d{4})$", c.strip())
@@ -1850,15 +1988,31 @@ def fetch_niftem(session, cfg):
                     deadline = time.strftime("%Y-%m-%d", time.strptime(dm.group(1), "%b %d, %Y"))
                 except ValueError:
                     pass
-        key = hashlib.md5((href or title).encode()).hexdigest()[:12]
+        # The document URL is the stable key; a row without one is keyed on title+published (not the deadline, which
+        # can be extended, and not bare title, which collides). Existing rows keep their ids through legacy_id.
+        if href:
+            key = hashlib.md5(href.encode()).hexdigest()[:12]
+        else:
+            key = hashlib.md5(f"{title[:600]}|{published}".encode()).hexdigest()[:12]
+        if key in seen:
+            continue
+        seen.add(key)
         docs = {"bid": "", "rfp": ""}
         if href:
             docs = {"bid": href, "rfp": ""}
             docs = _title_reclassify(title, docs)
-        out.append({"id": f"niftem:{key}", "source": "NIFTEM", "title": title[:220],
-                    "authority": "NIFTEM", "reference": "",
-                    "scope": title[:600], "published": published, "deadline": deadline,
-                    "link": href or url, "docs": json.dumps(docs), "status": "open"})
+        item = {"id": f"niftem:{key}", "source": "NIFTEM", "title": title[:220],
+                "authority": "NIFTEM", "reference": "",
+                "scope": title[:600], "published": published, "deadline": deadline,
+                "link": href or url, "docs": json.dumps(docs), "status": "open"}
+        legacy_ids = []
+        for lid in (hashlib.md5(href.encode()).hexdigest()[:12] if href else "",
+                    hashlib.md5(title.encode()).hexdigest()[:12]):
+            if lid and lid != key and lid not in legacy_ids:
+                legacy_ids.append(f"niftem:{lid}")
+        if legacy_ids:
+            item["legacy_id"] = legacy_ids
+        out.append(item)
         if len(out) >= 30:
             break
     return out
@@ -1872,18 +2026,26 @@ def fetch_unido(session, cfg):
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
+        _browser_failed(session, ImportError("Playwright is not installed here: run playwright install"))
         return out
     try:
         with sync_playwright() as pw:
             b = pw.chromium.launch(headless=True)
-            pg = b.new_page(user_agent=UA["User-Agent"], ignore_https_errors=tls.ignore_https_errors(url))
-            pg.goto(url, timeout=70000)
-            pg.wait_for_timeout(11000)
-            html = pg.content()
-            b.close()
+            try:
+                pg = b.new_page(user_agent=UA["User-Agent"], ignore_https_errors=tls.ignore_https_errors(url))
+                resp = pg.goto(url, timeout=70000)
+                _raise_for_status(resp, url)
+                _note_status(session, getattr(resp, "status", None))
+                pg.wait_for_timeout(11000)
+                html = pg.content()
+            finally:
+                b.close()
+    except outcomes.OutcomeError:
+        raise
     except Exception as e:
         _browser_failed(session, e)
         return out
+    _signal_records(session, _rows_with_cells(html, 5), "tender rows")
     seen = set()
     for row in re.findall(r"<tr[^>]*>(.*?)</tr>", html, re.S | re.I):
         cells = [_clean(c) for c in re.findall(r"<td[^>]*>(.*?)</td>", row, re.S | re.I)]
@@ -1899,18 +2061,23 @@ def fetch_unido(session, cfg):
             dl = f"{dm.group(3)}-{int(dm.group(2)):02d}-{int(dm.group(1)):02d}"
         m = re.search(r'href="(https?://[^"]+)"', row, re.I)
         href = m.group(1) if m else url
-        key = ref or hashlib.md5((title + when).encode()).hexdigest()[:12]
+        # Event number is the portal's own key; without it, title+type is stable across deadline changes (SRC-23).
+        key = ref or hashlib.md5(f"{title[:600]}|{typ}".encode()).hexdigest()[:12]
         if key in seen:
             continue
         seen.add(key)
         is_tender = bool(re.search(r"(?i)bid|tender", typ))
         docs = {"bid": href if is_tender else "", "rfp": "" if is_tender else href}
         docs = _title_reclassify(title, docs)
-        out.append({"id": f"unido:{key}", "source": "UNIDO", "title": title[:220],
-                    "authority": (country or "UNIDO")[:120], "reference": (typ or ref)[:80],
-                    "scope": f"{title} — {typ} ({ref})".strip()[:600],
-                    "deadline": dl, "link": href,
-                    "docs": json.dumps(docs), "status": "open"})
+        item = {"id": f"unido:{key}", "source": "UNIDO", "title": title[:220],
+                "authority": (country or "UNIDO")[:120], "reference": (typ or ref)[:80],
+                "scope": f"{title} — {typ} ({ref})".strip()[:600],
+                "deadline": dl, "link": href,
+                "docs": json.dumps(docs), "status": "open"}
+        legacy = ref or hashlib.md5((title + when).encode()).hexdigest()[:12]
+        if legacy != key:
+            item["legacy_id"] = f"unido:{legacy}"
+        out.append(item)
         if len(out) >= 30:
             break
     return out
@@ -1924,18 +2091,27 @@ def fetch_itc(session, cfg):
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
+        _browser_failed(session, ImportError("Playwright is not installed here: run playwright install"))
         return out
     try:
         with sync_playwright() as pw:
             b = pw.chromium.launch(headless=True)
-            pg = b.new_page(user_agent=UA["User-Agent"], ignore_https_errors=tls.ignore_https_errors(url))
-            pg.goto(url, timeout=70000)
-            pg.wait_for_timeout(11000)
-            html = pg.content()
-            b.close()
+            try:
+                pg = b.new_page(user_agent=UA["User-Agent"], ignore_https_errors=tls.ignore_https_errors(url))
+                resp = pg.goto(url, timeout=70000)
+                _raise_for_status(resp, url)
+                _note_status(session, getattr(resp, "status", None))
+                pg.wait_for_timeout(11000)
+                html = pg.content()
+            finally:
+                b.close()
+    except outcomes.OutcomeError:
+        raise
     except Exception as e:
         _browser_failed(session, e)
         return out
+    _signal_records(session, len(re.findall(r'href="https://www\.ungm\.org/Public/notice/\d+"', html, re.I)),
+                    "UNGM notice links")
     seen = set()
     for row in re.findall(r"<tr[^>]*>(.*?)</tr>", html, re.S | re.I):
         m = re.search(r'href="(https://www\.ungm\.org/Public/notice/\d+)"', row, re.I)
@@ -1984,26 +2160,66 @@ def fetch_dpiit(session, cfg):
     try:
         from curl_cffi import requests as cr
     except ImportError:
-        return out
+        raise outcomes.OutcomeError("INTEGRATION_ERROR", "missing_dependency",
+                                    "curl_cffi is not installed here: DPIIT needs it to pass the site's TLS check")
     hdrs = {"apikey": "4bW5t13453pa", "Content-Type": "application/json",
             "Referer": base + "/tenders"}
+    url = api + "/wp/v2/tenders_post?per_page=20&_embed=1"
     try:
-        s = cr.Session(impersonate="chrome124", verify=True)
-        arr = s.get(api + "/wp/v2/tenders_post?per_page=20&_embed=1",
-                    headers=hdrs, timeout=40).json()
-    except Exception:
+        s = cr.Session(impersonate="chrome124", verify=True)  # fingerprint stays as approved (D19 / REV-1)
+    except Exception as e:
+        _note_error(session, e)
         return out
+    try:
+        resp = s.get(url, headers=hdrs, timeout=40)
+    except Exception as e:
+        _note_error(session, e)
+        return out
+    code = getattr(resp, "status_code", 200)
+    if isinstance(code, int) and code >= 400:
+        raise _http_error(code, url)  # e.g. Akamai's HTML 403: classify_portal reports ACCESS_RESTRICTED
+    _note_status(session, code)
+    try:
+        arr = resp.json()
+    except ValueError as e:
+        raise outcomes.OutcomeError("INTEGRATION_ERROR", "not_json", f"{url} did not answer JSON: {e}"[:200])
     if not isinstance(arr, list):
-        return out
+        raise outcomes.OutcomeError("INTEGRATION_ERROR", "unexpected_answer",
+                                    f"{url} answered JSON, but not a list of tenders")
+    _signal_records(session, sum(1 for t in arr if isinstance(t, dict)), "tender records")
     media_cache = {}
+    max_media = int(cfg.get("static", {}).get("max_details", 12))
 
     def media_url(mid):
-        if mid not in media_cache:
-            try:
-                m = s.get(f"{api}/wp/v2/media/{mid}", headers=hdrs, timeout=20).json()
-                media_cache[mid] = m.get("source_url", "") if isinstance(m, dict) else ""
-            except Exception:
-                media_cache[mid] = ""
+        """Media lookup through the same session, capped per run and stopped at the run's deadline. A failed
+        lookup is noted (so a portal with results reports partial instead of a clean success) and left empty."""
+        if mid in media_cache:
+            return media_cache[mid]
+        if len(media_cache) >= max_media:
+            return ""
+        deadline = getattr(session, "deadline", None)
+        if deadline and time.time() > deadline - STATIC_RESERVE:
+            return ""
+        murl = f"{api}/wp/v2/media/{mid}"
+        try:
+            r = s.get(murl, headers=hdrs, timeout=20)
+        except Exception as e:
+            _note_error(session, e)
+            media_cache[mid] = ""
+            return ""
+        mcode = getattr(r, "status_code", 200)
+        if isinstance(mcode, int) and mcode >= 400:
+            _note_detail_error(session, _http_error(mcode, murl))
+            media_cache[mid] = ""
+            return ""
+        _note_status(session, mcode)
+        try:
+            m = r.json()
+        except ValueError as e:
+            _note_error(session, e)
+            media_cache[mid] = ""
+            return ""
+        media_cache[mid] = m.get("source_url", "") if isinstance(m, dict) else ""
         return media_cache[mid]
 
     def ymd(v):
@@ -2032,7 +2248,9 @@ def fetch_dpiit(session, cfg):
         if pdf_url:
             docs = {"bid": pdf_url, "rfp": ""}
             docs = _title_reclassify(title, docs)
-        key = str(t.get("id") or hashlib.md5(title.encode()).hexdigest()[:12])
+        # WordPress id, else its slug, else a hash of title+date: never a bare title hash (SRC-23)
+        key = t.get("id") or t.get("slug") or hashlib.md5(
+            f"{title}|{acf.get('published_date') or t.get('date') or ''}".encode()).hexdigest()[:12]
         out.append({"id": f"dpiit:{key}", "source": "DPIIT", "title": title[:220],
                     "authority": "DPIIT, Ministry of Commerce & Industry", "reference": "",
                     "scope": (acf.get("description") or title)[:600],
@@ -2093,6 +2311,7 @@ class RecordingSession(requests.Session):
         super().__init__()
         self.portal = None
         self.events = {}
+        self.deadline = None  # the run's timestamp, set by fetch_static_all: detail loops stop before it
         # pacing, retries and a per-host circuit breaker (plan Phase 11 item 4); no retries on Vercel (time budget)
         serverless = bool(os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME"))
         self.polite = net.Polite(retries=0 if serverless else 1)
@@ -2142,6 +2361,14 @@ class RecordingSession(requests.Session):
         if n:
             self.events.setdefault(self.portal, []).append(("records", int(n), False, str(what)[:60]))
 
+    def note_status(self, status):
+        """Record the HTTP status of a request made outside this session (curl_cffi, Playwright)."""
+        try:
+            code = int(status)
+        except (TypeError, ValueError):
+            return
+        self.events.setdefault(self.portal, []).append(("status", code, False, ""))
+
 
 def _browser_failed(session, exc):
     """The Playwright fetchers swallow their errors and return what they have. Tell the shared session, so a
@@ -2149,6 +2376,63 @@ def _browser_failed(session, exc):
     note = getattr(session, "note_error", None)
     if note:
         note(exc)
+
+
+def _note_error(session, exc):
+    """note_error() when the session records errors (a RecordingSession does; a plain Session or a test fake may not).
+    A session request that failed was already noted by RecordingSession; skip the duplicate."""
+    note = getattr(session, "note_error", None)
+    if not note:
+        return
+    events = getattr(session, "events", None)
+    if isinstance(events, dict):
+        last = (events.get(getattr(session, "portal", None)) or [None])[-1]
+        if last == ("error", type(exc).__name__, tls.is_tls_error(exc), outcomes.short_error(exc)):
+            return
+    note(exc)
+
+
+def _note_status(session, status):
+    """note_status() when the session records statuses (a RecordingSession does; a test fake may not)."""
+    note = getattr(session, "note_status", None)
+    if note:
+        note(status)
+
+
+def _http_error(status, url=""):
+    """OutcomeError for a non-2xx response seen outside RecordingSession (curl_cffi, Playwright)."""
+    outcome, reason = outcomes.http_outcome(status)
+    return outcomes.OutcomeError(outcome, reason, f"{url or 'the page'} answered HTTP {status}")
+
+
+def _raise_for_status(resp, url=""):
+    """Raise _http_error() for a Playwright response (pg.goto) with an HTTP error status; None is ignored."""
+    status = getattr(resp, "status", None)
+    if isinstance(status, int) and status >= 400:
+        raise _http_error(status, url)
+
+
+def _note_detail_error(session, exc):
+    """Note a failed detail request: an HTTP status as a status event (so 403/503 classify as such), anything else as
+    an error event."""
+    if isinstance(exc, outcomes.OutcomeError):
+        m = re.match(r"http_(\d{3})$", exc.reason or "")
+        if m:
+            _note_status(session, int(m.group(1)))
+            return
+    _note_error(session, exc)
+
+
+def _pdf_anchors(t):
+    """Structural signal for PDF listings: anchors whose href names a PDF, counted before keyword filters (SRC-23)."""
+    return len(re.findall(r"""<a[^>]+href=["'][^"']+?\.pdf(?:[?#][^"']*)?["']""", t, re.I))
+
+
+def _rows_with_cells(t, min_cells=2):
+    """Structural signal for table listings: rows carrying at least min_cells <td> cells, counted before the parser
+    looks at links or titles, so a layout change is PARSE_FAILURE instead of an empty success (SRC-23)."""
+    return sum(1 for row in re.findall(r"<tr[^>]*>(.*?)</tr>", t, re.S | re.I)
+               if len(re.findall(r"<td[^>]*>", row, re.I)) >= min_cells)
 
 
 def _signal_records(session, n, what):
@@ -2264,6 +2548,7 @@ def fetch_static_all(progress=lambda m, f: None, cfg=None, cursor=None, deadline
                                                    "is not installed", "secs": 0.0, "ids": []}
             continue
         session.portal = name
+        session.deadline = deadline
         t0, got, exc = time.time(), [], None
         try:
             got = fetchers[name](session, cfg) or []

@@ -22,6 +22,26 @@ Line numbers refer to the code as of 2026-11-28 17:57.
 - New contracts: `meta.alert_pending` holds new ids until their alert is sent; pushed rows carry `_seen`/`_changed`
   and `/api/push_tenders` never lets an older copy replace a value or move `last_seen`; the session cookie's first
   field is `v2` (an old-format cookie is honoured and re-issued); `/api/me` and `/api/login` never return the id.
+- **Static-source reporting (SRC-23).** Fetchers state their failures: raise `OutcomeError` (HTTP status, not JSON,
+  unexpected shape) or return `Partial(items, error)`; a page that shows records none of which parse is
+  `PARSE_FAILURE` through `_signal_records`/`_rows_with_cells`/`_pdf_anchors`. Signal structural records before
+  readability checks only, never before a keyword, date or other business filter. `fetch_static_all` sets
+  `RecordingSession.deadline`; detail loops stop at `STATIC_RESERVE`. `_detail_title` refuses non-2xx answers and
+  `ERROR_TITLES`.
+- **Changed id formulas leave existing rows alone.** A fetcher that changes its id puts the old id(s) in
+  `legacy_id` (string or list) and, where the old formula cannot be recomputed (EEPC), `legacy_ref`; `upsert()` matches
+  those, or `(source, reference)` only when exactly one stored row has that reference, then keeps the stored
+  `opp.id` and updates in place. `legacy_id`/`legacy_ref` are stripped and never stored. Never add a general
+  title/reference fallback: UNIDO's stored reference is non-unique type text.
+- **Enrichment attempts (migration 8, `enrich_attempt`).** `enrich_from_docs()` records every try (updated, nothing
+  new, error included); next due is 7, 14, 28 then 56 days while nothing new comes of the document, and back to 7
+  days when a new version is captured or fields are filled. Documents never tried since migration 8 fall back to
+  the DOC-8 week (`docversions.recently_checked`).
+- **Source health is display-only** (`sourcehealth.py:14`): nothing is sent when a source stays broken. Adding that
+  alert is a notification-policy change: check `/api/notify/preview?compare=<policy>` and the pending manager
+  sign-offs (CHG-1/2/11, CHG-4/7, SRC-16) first.
+- **Dates.** `dates.parse_date` reads ISO datetimes (`2026-12-15T10:00:00Z`) and does not take a time for a year
+  ("15 Dec 17:00" has none). `_sail_dt` and `_dflex` use it; numeric dates are day first.
 
 ## 1. Rules of engagement (from the owner's brief, 2026-11-28)
 
