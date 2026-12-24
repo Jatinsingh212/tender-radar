@@ -29,6 +29,11 @@ consultancy. The scorer's word lists change only with a new blind holdout and th
 `tests/test_gep_public.py`; the fixture of `test_refresh_phase1.py` now forbids the CAPTCHA routes instead of the
 whole pass.
 
+**Deployed.** Commit cb5aa2c, 2026-12-24 about 09:00 UTC: Vercel only (`tender-radar-fh7hdfoj2-adinos.vercel.app`);
+the page did not change, so Cloudflare was not redeployed. Smoke tests without cookies: `/api/health` ok on both
+sites with the same `last_refresh_at` (1798082005); `/api/data` 401; `/api/me` `"user": ""`; the page's hash equals
+`dashboard.html`; the NIC PDF 200. The 14:30 UTC cron is still the first cloud run of the CPPP and state readers.
+
 **Roll back.** `git revert` this commit and redeploy Vercel (no page change, no data change).
 
 ---
