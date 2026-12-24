@@ -47,6 +47,22 @@ an allowed portal host, which the preview cannot reach, so it shows the failure 
   375 px the bottom navigation has five equal entries and nothing overflows. The PC app was not running (port
   8090), so no old server was left serving the new page.
 
+**Deployed.** Commit e222d0a, 2026-12-24 10:31 UTC: Vercel (`tender-radar-i80y945ed-adinos.vercel.app`, target
+production, Ready), then Cloudflare (`b19bd92b`; the build holds the page, `sw.js`, the manifest and seven icons).
+Smoke tests without cookies on both sites: `/api/health` ok with the same `last_refresh_at` as before the deploy
+(1798082005); `/api/data` 401; `/api/me` `"user": ""`; the page's hash equals `dashboard.html` (`43c88547208b`)
+and the page holds none of the showcase's words; `sw.js` says `tender-radar-v10`; `/NIC_2025_Final.pdf`,
+`/nic_2025_banner.png` and `/api/nic-pdf` answer 404; `/api/doc?id=nic:2025&which=bid` answers 401;
+`X-Frame-Options: DENY`; a path outside the API on the mirror 404.
+**Seen and left:** on the mirror only, `/icons/nic_2025_banner.png` answers 200 with the dashboard page (text/html),
+as does any made-up name under `/icons/`: Cloudflare Pages falls back to the page for a file it does not have and
+the worker passes that on. The image itself is gone. On Vercel the same address answers 404.
+**Not seen:** the signed-in page in production (no sign-in from here); that the stored row is hidden there rests on
+the tests and the preview.
+
+**Roll back.** `git revert e222d0a` and redeploy Vercel, then Cloudflare (`npm run deploy` in
+`tender_dashboard/cloudflare/`). The revert restores the four files from git history; no data changed.
+
 ---
 
 ## 2026-12-24 (night): REL-16 adopted: rule R10 is in the scorer
