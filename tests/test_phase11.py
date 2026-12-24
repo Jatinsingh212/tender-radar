@@ -1,7 +1,7 @@
 """Phase 11 (scheduling and performance): the compiled v1 word test gives the same answers, a refresh rescores only
 when the rules change, the serverless time budget leaves the late steps out first and says so, the scheduler backs
 off after runs that did not finish, one refresh at a time across instances (a lease that never blocks on a store
-error), /api/data answers 304 when nothing changed, and the NIC PDF preview loads on request."""
+error), and /api/data answers 304 when nothing changed."""
 import json
 import re
 import time
@@ -131,11 +131,10 @@ def test_data_answers_304_until_something_changes(client):
     assert c.get("/api/data", headers={"If-None-Match": tag}).status_code == 200
 
 
-def test_page_handles_304_and_loads_the_nic_preview_on_request():
+def test_page_handles_304():
     page = open(T.HERE + "/dashboard.html", encoding="utf-8").read()
     assert "if (r.status === 304) return null;" in page and "'If-None-Match': S.dataTag" in page
-    panel = page[page.index('id="nicPdfBox"'):page.index('id="nicPdfBox"') + 300]
-    assert 'data-action="nic-preview"' in panel and "<object" not in panel
+    assert "<object" not in page and "<iframe" not in page   # nothing is embedded since the NIC preview went
 
 
 # ------------------------------------------------------------------ polite networking (plan item 4)

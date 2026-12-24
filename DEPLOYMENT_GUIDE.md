@@ -75,7 +75,8 @@ Expected:
    the seed instead of the saved copy. Roll back at once (section 5).
 4. `200 text/html`.
 5. `401`: data needs a session.
-6. `200 application/pdf`: the bundled NIC PDF, the one document served without sign-in.
+6. `401`: documents need a session too. (Until 2026-12-24 this answered `200 application/pdf` with the bundled NIC
+   PDF; the NIC 2025 showcase was removed then, and no file is served as a document without sign-in.)
 7. The headers include `Cache-Control: private, no-store`, `X-Content-Type-Options: nosniff` and
    `Referrer-Policy: same-origin`.
 

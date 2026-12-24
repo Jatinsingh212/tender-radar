@@ -43,6 +43,13 @@ def deadline_at(date_iso, time_text=""):
     return f"{date_iso}T{h:02d}:{mi:02d}+05:30"
 
 
+# ---------------------------------------------------------------- rows that are no longer part of the app
+# "nic:2025" was the NIC 2025 showcase (a publication card stored as a tender row), removed on the owner's
+# instruction of 2026-12-24. The stored row is left alone: the database and the seed still hold it and the PC's
+# push sends it again, so it is skipped where rows are read (app.rows: page, exports, single-tender calls) and in
+# alerts (tenders.alert_worthy) instead of being deleted.
+RETIRED_IDS = frozenset({"nic:2025"})
+
 # ---------------------------------------------------------------- non-tender items (plan Phase 5 item 8)
 NON_TENDER_KINDS = frozenset({"sale", "intel"})  # not counted as open tenders, not in alerts
 _SALE = re.compile(r"\b(sale notice|e-?auction|auction notice|forward auction|sarfaesi|possession notice|"

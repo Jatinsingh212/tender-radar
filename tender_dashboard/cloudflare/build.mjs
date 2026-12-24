@@ -13,7 +13,7 @@ rmSync(dist, { recursive: true, force: true });
 mkdirSync(join(dist, 'icons'), { recursive: true });
 
 copyFileSync(join(app, 'dashboard.html'), join(dist, 'index.html'));
-for (const f of ['sw.js', 'manifest.json', 'nic_2025_banner.png', 'NIC_2025_Final.pdf']) copyFileSync(join(app, f), join(dist, f));
+for (const f of ['sw.js', 'manifest.json']) copyFileSync(join(app, f), join(dist, f));
 for (const f of readdirSync(join(app, 'icons')).filter(f => f.endsWith('.png'))) copyFileSync(join(app, 'icons', f), join(dist, 'icons', f));
 // the page's CSP (same as app.page_csp): its inline scripts by hash, written into the worker
 const page = readFileSync(join(app, 'dashboard.html'), 'utf8');

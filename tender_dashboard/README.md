@@ -85,7 +85,7 @@ rollback steps. `DEPLOY_TENDER_RADAR.cmd` uploads the working folder as it is, s
 
 ## Cloudflare copy
 Also live at **https://tender-radar-3lq.pages.dev** (Cloudflare Pages project `tender-radar`). Cloudflare serves
-the page itself (`dashboard.html`, `sw.js`, manifest, icons, NIC 2025 banner and PDF) from this folder;
+the page itself (`dashboard.html`, `sw.js`, manifest, icons) from this folder;
 `cloudflare/worker.js` forwards the API to the Vercel app, so data, sign-in and alerts are Vercel's (each site keeps
 its own sign-in cookie). The worker forwards only `/api/*` and `/favicon.ico`, always to the Vercel app; any other
 path is a static file or a 404. After changing the page, redeploy it: `npm run deploy` in `cloudflare/`.

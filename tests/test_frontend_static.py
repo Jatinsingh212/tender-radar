@@ -19,9 +19,8 @@ def test_scraped_links_go_through_safe_url():
     assert "url: o.link" not in PAGE
 
 
-def test_only_the_exact_nic_id_maps_to_the_bundled_pdf():
-    assert "startsWith('nic')" not in PAGE
-    assert 'download="NIC_2025_Final.pdf" target="_blank" data-stop' not in PAGE
+def test_no_tender_id_maps_to_a_bundled_file():
+    assert "startsWith('nic')" not in PAGE and "nic:2025" not in PAGE and "NIC_2025_Final.pdf" not in PAGE
 
 
 def test_document_buttons_are_fetched_and_failures_explained():

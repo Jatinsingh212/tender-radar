@@ -342,6 +342,11 @@ Line numbers refer to the code as of 2026-11-28 17:57.
 - **"HTTP 404" from CPPP can be maintenance.** On 2026-12-05 the search page answered 404 while every other
   eprocure.gov.in address forwarded to `Announcement.html`. `cppp_maintenance()` checks the home page once per run
   before calling a 404 a moved page.
+- **The NIC 2025 showcase is gone; its row is not** (owner, 2026-12-24: "Remove everywhere"). The card, sidebar
+  entry, tab, routes, bundled PDF and banner were removed. The row `nic:2025` is still in every database and in
+  `seed.db`, and the PC's push sends it again, so deleting it would not last: `lifecycle.RETIRED_IDS` keeps it out
+  of `app.rows()` (page, exports, single-tender calls) and of `alert_worthy`. Do not serve any file of the app
+  folder as a tender document again: `docfetch.valid_doc_value` accepts web links only.
 - **The PC app's console window is its life.** If the window is closed, the app stops, and a refresh in progress
   saves nothing. Its output is not logged to a file. When fresh PC-source tenders stop, check that port 8090
   answers first.

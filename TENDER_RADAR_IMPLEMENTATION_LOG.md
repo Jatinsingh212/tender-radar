@@ -5,6 +5,50 @@ it back.
 
 ---
 
+## 2026-12-24 (late night): The NIC 2025 showcase is removed everywhere
+
+**Instruction.** Owner, after asking why the "Contributor | NIC 2025" card was on the Opportunities page: "Remove
+everywhere. Drop the card, the sidebar entry, the tab and the bundled PDF". The showcase was in the app as found on
+2026-11-28 (first commit); it was never a tender.
+
+**Removed.**
+- `dashboard.html` (about 510 lines, 184 KB to 165 KB): the showcase's styles; the "National Publications" sidebar
+  entry and the sidebar banner; the card above the tender list; the card on the documents page; the whole tab with
+  the embedded PDF and the list of officers; the mobile-navigation entry; and the script that special-cased the row
+  (`NIC_ID`, `counted()`, the three document-button exceptions, the `nic-preview` action). An old `#nic` link opens
+  the tender list.
+- `app.py`: the routes `/NIC_2025_Final.pdf`, `/api/nic-pdf`, `/nic_2025_banner.png`, `/icons/nic_2025_banner.png`
+  and the branch of `/api/doc` that served the PDF without sign-in. No file of the app folder is a document any
+  more: `docfetch.LOCAL_FILES` is gone and `valid_doc_value` accepts web links only.
+- Cloudflare mirror: the two files left `STATIC` and the build's copy list; the worker's own `/api/nic-pdf` answer
+  is gone. `sw.js`: the banner left the pre-cache list and the cache is `tender-radar-v10`, so phones drop the old
+  cache (the banner and any offline copy that still holds the row).
+- Files deleted from the repository (they stay in git history): `NIC_2025_Final.pdf` (root and `tender_dashboard/`,
+  5.1 MB each), `tender_dashboard/nic_2025_banner.png` and `tender_dashboard/icons/nic_2025_banner.png` (0.75 MB
+  each).
+
+**The stored row is kept and hidden, not deleted.** `nic:2025` (source MoSPI, kind Publication, open until
+2030-12-31, relevance 30) is in every database and in `seed.db`, and the PC's push mirror sends every open row, so a
+deleted row would come back. `lifecycle.RETIRED_IDS` skips it in `app.rows()` (the page, the exports, single-tender
+calls) and in `tenders.alert_worthy` (alerts and reminders). No production data was written.
+
+**Also touched.** `tools/preview_safe.py`: its first sample row used the bundled PDF as a document; it now points at
+an allowed portal host, which the preview cannot reach, so it shows the failure message instead.
+`DEPLOYMENT_GUIDE.md` section 4: smoke test 6 now expects 401. Left as it is: the page's CSP still allows
+`frame-src 'self'` and `object-src 'self'`, which only the removed preview used.
+
+**Evidence.**
+- `python -B -m pytest`: 591 passed, 1 skipped. New `tests/test_showcase_removed.py` (11 tests): no trace in the
+  page, the worker, the build or `sw.js`; the four addresses answer 404; the files are gone; the seed's row is
+  stored but not listed, exported, served or alerted; a pushed copy loses its local document value. The worker's
+  Node tests: the two file addresses answer 404 without any fetch, `/api/nic-pdf` is forwarded like any API call.
+- Safe preview (`tender-preview-safe`): the page loads with five sections and five sidebar entries, no element,
+  text or request of the showcase, no console error from this load; the documents page lists its two rows; at
+  375 px the bottom navigation has five equal entries and nothing overflows. The PC app was not running (port
+  8090), so no old server was left serving the new page.
+
+---
+
 ## 2026-12-24 (night): REL-16 adopted: rule R10 is in the scorer
 
 **Instruction.** Owner: "manager approved, apply the patch and deploy". This is the manager's sign-off the word

@@ -506,327 +506,6 @@ details.more > summary::-webkit-details-marker { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
-/* ── NIC 2025 Contributor Showcase ── */
-.sidebar-nic {
-  margin: 12px 2px 4px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  overflow: hidden;
-  cursor: pointer;
-  transition: border-color .15s, transform .12s, box-shadow .15s;
-  text-align: left;
-}
-.sidebar-nic:hover {
-  border-color: var(--primary);
-  transform: translateY(-1px);
-  box-shadow: var(--shadow);
-}
-.sidebar-nic-img-wrap {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  overflow: hidden;
-  background: #0b1a1c;
-}
-.sidebar-nic-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-.sidebar-nic-tag {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  background: rgba(11,26,28,0.85);
-  backdrop-filter: blur(4px);
-  color: #fff;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: .06em;
-  padding: 2px 7px;
-  border-radius: 4px;
-  border: 1px solid rgba(255,255,255,0.15);
-}
-.sidebar-nic-body {
-  padding: 8px 10px 10px;
-}
-.sidebar-nic-title {
-  font-size: 12.5px;
-  font-weight: 700;
-  color: var(--text);
-  line-height: 1.25;
-}
-.sidebar-nic-sub {
-  font-size: 11px;
-  color: var(--muted);
-  margin-top: 2px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* Featured card in Docs tab */
-.nic-featured-card {
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  margin-bottom: 20px;
-  box-shadow: var(--shadow);
-  transition: border-color .15s;
-}
-.nic-featured-banner {
-  width: 100%;
-  max-height: 220px;
-  overflow: hidden;
-  background: #0b1a1c;
-}
-.nic-featured-banner img {
-  width: 100%;
-  height: 100%;
-  max-height: 220px;
-  object-fit: cover;
-  display: block;
-}
-.nic-featured-info {
-  padding: 16px 20px 20px;
-}
-.nic-card-title {
-  font-family: var(--serif);
-  font-size: 22px;
-  font-weight: 600;
-  letter-spacing: -.01em;
-  margin: 6px 0 4px;
-  color: var(--text);
-}
-.nic-card-desc {
-  font-size: 13.5px;
-  line-height: 1.55;
-  color: var(--muted);
-  margin: 0 0 14px;
-  max-width: 800px;
-}
-
-/* Dedicated Showcase Card in Tab NIC */
-.nic-page-container {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-.nic-card-showcase {
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: 14px;
-  overflow: hidden;
-  box-shadow: var(--shadow);
-}
-.nic-card-banner {
-  width: 100%;
-  max-height: 320px;
-  overflow: hidden;
-  background: #0b1a1c;
-}
-.nic-banner-img {
-  width: 100%;
-  height: 100%;
-  max-height: 320px;
-  object-fit: cover;
-  display: block;
-}
-.nic-card-meta {
-  padding: 20px 24px;
-}
-.nic-heading {
-  font-family: var(--serif);
-  font-size: 26px;
-  font-weight: 600;
-  letter-spacing: -.01em;
-  margin: 4px 0 6px;
-  color: var(--text);
-}
-.nic-subtext {
-  font-size: 14.5px;
-  line-height: 1.6;
-  color: var(--text);
-  margin: 0 0 16px;
-  max-width: 850px;
-}
-.nic-action-bar {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
-  align-items: center;
-}
-.nic-badge-row {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  flex-wrap: wrap;
-}
-
-/* Metrics and Highlights */
-.nic-highlight-boxes {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 10px;
-  margin-top: 14px;
-}
-@media (max-width: 640px) {
-  .nic-highlight-boxes { grid-template-columns: repeat(2, 1fr); }
-}
-.nic-box {
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 10px;
-  text-align: center;
-  display: flex;
-  flex-direction: column;
-}
-.nic-box-num {
-  font-family: var(--serif);
-  font-size: 20px;
-  font-weight: 600;
-  color: var(--primary);
-}
-.nic-box-lbl {
-  font-size: 10.5px;
-  color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: .08em;
-  margin-top: 2px;
-}
-
-/* Contributors list */
-.nic-contributors-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 10px;
-}
-.nic-contributor-item {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 8px 12px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  font-size: 12.5px;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.nic-contributor-item.highlight {
-  border-color: color-mix(in srgb, var(--primary) 35%, var(--border));
-  background: color-mix(in srgb, var(--primary) 9%, var(--surface-2));
-}
-
-/* Relevance list */
-.nic-relevance-list {
-  margin: 0;
-  padding-left: 18px;
-  font-size: 13px;
-  line-height: 1.65;
-  color: var(--muted);
-}
-.nic-relevance-list li {
-  margin-bottom: 8px;
-}
-.nic-relevance-list b {
-  color: var(--text);
-}
-
-/* PDF Embed */
-.nic-pdf-container {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  overflow: hidden;
-  background: var(--surface-2);
-  min-height: 480px;
-}
-
-
-/* NIC Opportunities Spotlight */
-.nic-opps-card {
-  margin: 6px 0 16px;
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-  overflow: hidden;
-  box-shadow: var(--shadow);
-  display: flex;
-  flex-direction: row;
-  align-items: stretch;
-}
-.nic-opps-banner {
-  position: relative;
-  width: 300px;
-  flex-shrink: 0;
-  background: #0b1a1c;
-}
-.nic-opps-banner img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-.nic-opps-badge {
-  position: absolute;
-  top: 8px;
-  left: 8px;
-  background: rgba(11,26,28,0.85);
-  backdrop-filter: blur(4px);
-  color: var(--primary);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: .08em;
-  text-transform: uppercase;
-  padding: 3px 8px;
-  border-radius: 4px;
-  border: 1px solid rgba(255,255,255,0.15);
-}
-.nic-opps-body {
-  padding: 16px 20px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  min-width: 0;
-  flex: 1;
-}
-.nic-opps-title {
-  font-family: var(--serif);
-  font-size: 20px;
-  font-weight: 600;
-  letter-spacing: -.01em;
-  margin: 6px 0 4px;
-  color: var(--text);
-}
-.nic-opps-text {
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--muted);
-  margin: 0 0 12px;
-}
-.nic-opps-actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  align-items: center;
-}
-@media (max-width: 900px) {
-  .nic-opps-card {
-    flex-direction: column;
-  }
-  .nic-opps-banner {
-    width: 100%;
-    height: 160px;
-  }
-}
-
 </style>
 </head>
 <body>
@@ -842,21 +521,9 @@ details.more > summary::-webkit-details-marker { display: none; }
     <button class="nav-item" data-action="tab" data-tab="opps"><span data-icon="list"></span>Opportunities<span class="nav-count" id="navOpps">–</span></button>
     <button class="nav-item" data-action="tab" data-tab="docs"><span data-icon="download"></span>Bid docs & RFPs<span class="nav-count" id="navDocs">–</span></button>
     <button class="nav-item" data-action="tab" data-tab="regions"><span data-icon="map"></span>States & UTs</button>
-    <div class="nav-label">National Publications</div>
-    <button class="nav-item" data-action="tab" data-tab="nic"><span data-icon="award"></span>Contributor | NIC 2025<span class="nav-count good">PDF</span></button>
     <div class="nav-label">Coverage</div>
     <button class="nav-item" data-action="tab" data-tab="coverage"><span data-icon="shield"></span>Portal checklist<span class="nav-count warn" id="navPortals" hidden></span></button>
     <button class="nav-item" data-action="tab" data-tab="automation"><span data-icon="sliders"></span>Settings<span class="nav-count bad" id="navAuto" hidden>!</span></button>
-    <div class="sidebar-nic" data-action="tab" data-tab="nic" role="button" tabindex="0" title="National Industrial Classification 2025 Contributor">
-      <div class="sidebar-nic-img-wrap">
-        <img src="/nic_2025_banner.png" alt="NIC 2025" class="sidebar-nic-img" />
-        <span class="sidebar-nic-tag">MoSPI</span>
-      </div>
-      <div class="sidebar-nic-body">
-        <div class="sidebar-nic-title">Contributor | NIC 2025</div>
-        <div class="sidebar-nic-sub">National Industrial Classification</div>
-      </div>
-    </div>
     </div>
     <div class="sidebar-foot">
       <div class="sync-box"><span class="status-dot" id="syncDot"></span><span id="syncText">Loading…</span></div>
@@ -926,27 +593,6 @@ details.more > summary::-webkit-details-marker { display: none; }
               <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><span id="stateChip"></span><button class="chip" id="rfpChip" data-action="rfp-only" aria-pressed="false" title="Show only bids with an RFP document">RFPs only<span class="n" id="rfpCount"></span></button></div>
               <button class="btn ghost sm" data-action="review-all"><span data-icon="check" data-cls="sm"></span>Mark all as seen</button>
             </div>
-            <!-- NIC 2025 Spotlight on Opportunities -->
-            <div class="nic-opps-card" id="nicOppsCard">
-              <div class="nic-opps-banner">
-                <img src="/nic_2025_banner.png" alt="National Industrial Classification 2025" />
-                <span class="nic-opps-badge">Official Contributor</span>
-              </div>
-              <div class="nic-opps-body">
-                <div class="nic-badge-row">
-                  <span class="badge b-good"><span data-icon="award" data-cls="xs"></span> National Publication</span>
-                  <span class="muted sm">Ministry of Statistics &amp; Programme Implementation (MoSPI)</span>
-                </div>
-                <h3 class="nic-opps-title">Contributor| NIC 2025</h3>
-                <p class="nic-opps-text">Contributed to the development of the National Industrial Classification (NIC) 2025 under the Ministry of Statistics &amp; Programme Implementation (MoSPI). The official benchmark for GeM classification, MSME Udyam, CPPP, and all Indian public procurement.</p>
-                <div class="nic-opps-actions">
-                  <a href="/NIC_2025_Final.pdf" target="_blank" class="btn primary sm"><span data-icon="external" data-cls="sm"></span>Open Official PDF (322 pages)</a>
-                  <a href="/api/nic-pdf?download=1" download="NIC_2025_Final.pdf" class="btn sm"><span data-icon="download" data-cls="sm"></span>Download PDF (5.1 MB)</a>
-                  <button class="btn ghost sm" data-action="tab" data-tab="nic"><span data-icon="file" data-cls="sm"></span>Publication Details &amp; Embed</button>
-                </div>
-              </div>
-            </div>
-
             <div id="bidStrips"></div>
             <div id="feed"><div class="cards"><div class="skel"></div><div class="skel"></div><div class="skel"></div><div class="skel"></div></div></div>
             <button class="btn more-btn" id="moreBtn" data-action="more" hidden></button>
@@ -959,154 +605,9 @@ details.more > summary::-webkit-details-marker { display: none; }
       <div class="panel">
         <div class="panel-head"><h3>Bid documents &amp; RFPs</h3><span class="muted" id="docsCount"></span></div>
         <p class="muted" style="margin:0 0 12px">Captured automatically — downloading here never touches the portals.</p>
-        
-        <!-- Featured Publication Card: NIC 2025 -->
-        <div class="nic-featured-card">
-          <div class="nic-featured-banner">
-            <img src="/nic_2025_banner.png" alt="National Industrial Classification 2025" />
-          </div>
-          <div class="nic-featured-info">
-            <div class="nic-badge-row">
-              <span class="badge b-good"><span data-icon="award" data-cls="xs"></span> Official Credential</span>
-              <span class="badge b-src">MoSPI &bull; Govt of India</span>
-              <span class="muted sm">322-page Official Classification Document</span>
-            </div>
-            <h2 class="nic-card-title">Contributor| NIC 2025</h2>
-            <p class="nic-card-desc">Contributed to the development of the National Industrial Classification (NIC) 2025 under the Ministry of Statistics &amp; Programme Implementation (MoSPI)</p>
-            <div class="card-actions" style="margin-top:10px;">
-              <a href="/NIC_2025_Final.pdf" target="_blank" class="btn primary sm"><span data-icon="external" data-cls="sm"></span>Open Official PDF (322 pages)</a>
-              <a href="/api/nic-pdf?download=1" download="NIC_2025_Final.pdf" class="btn sm"><span data-icon="download" data-cls="sm"></span>Download PDF (5.1 MB)</a>
-              <button class="btn sm ghost" data-action="tab" data-tab="nic"><span data-icon="file" data-cls="sm"></span>Publication Details &amp; Embed</button>
-            </div>
-          </div>
-        </div>
-
         <div id="docsFeed"></div>
       </div>
     </section>
-
-      <!-- NIC 2025 SECTION -->
-      <section id="tab-nic" hidden>
-        <h2 class="page-title mobile-title" style="display:none">NIC 2025 Contributor</h2>
-        <div class="nic-page-container">
-          <!-- The exact LinkedIn / Contributor Card as requested -->
-          <div class="nic-card-showcase">
-            <div class="nic-card-banner">
-              <img src="/nic_2025_banner.png" alt="National Industrial Classification (All Economic Activities)" class="nic-banner-img" />
-            </div>
-            <div class="nic-card-meta">
-              <div class="nic-badge-row" style="margin-bottom:8px;">
-                <span class="badge b-src">Government of India</span>
-                <span class="badge b-good"><span data-icon="award" data-cls="xs"></span> Official Contributor</span>
-                <span class="muted sm">MoSPI &bull; National Statistics Office &bull; Economic Statistics Division</span>
-              </div>
-              <h2 class="nic-heading">Contributor| NIC 2025</h2>
-              <p class="nic-subtext">Contributed to the development of the National Industrial Classification (NIC) 2025 under the Ministry of Statistics &amp; Programme Implementation (MoSPI)</p>
-              
-              <div class="nic-action-bar">
-                <a href="/NIC_2025_Final.pdf" target="_blank" class="btn primary"><span data-icon="external" data-cls="sm"></span>Open Official PDF</a>
-                <a href="/api/nic-pdf?download=1" download="NIC_2025_Final.pdf" class="btn"><span data-icon="download" data-cls="sm"></span>Download PDF (5.1 MB)</a>
-                <a href="https://mospi.gov.in" target="_blank" rel="noopener noreferrer" class="btn ghost"><span data-icon="external" data-cls="sm"></span>Official MoSPI Portal</a>
-              </div>
-            </div>
-          </div>
-
-          <!-- Publication Overview & Context Grid -->
-          <div class="auto-grid" style="margin-top:14px;">
-            <div class="auto-col">
-              <div class="panel">
-                <div class="panel-head">
-                  <h3>About NIC 2025</h3>
-                  <span class="badge b-src">5-digit Structure</span>
-                </div>
-                <p class="desc" style="line-height:1.6;font-size:13px;color:var(--text);">
-                  The <b>National Industrial Classification (NIC) 2025</b> is the official economic taxonomy developed by the Government of India under the <b>Ministry of Statistics &amp; Programme Implementation (MoSPI)</b>. Covering all economic activities across agriculture, manufacturing, energy, construction, trade, technology, and services, it serves as the foundational standard for Indian industrial surveys, national accounts, and public procurement.
-                </p>
-                <div class="nic-highlight-boxes">
-                  <div class="nic-box">
-                    <span class="nic-box-num">322</span>
-                    <span class="nic-box-lbl">Pages</span>
-                  </div>
-                  <div class="nic-box">
-                    <span class="nic-box-num">5-Digit</span>
-                    <span class="nic-box-lbl">Codes</span>
-                  </div>
-                  <div class="nic-box">
-                    <span class="nic-box-num">All</span>
-                    <span class="nic-box-lbl">Activities</span>
-                  </div>
-                  <div class="nic-box">
-                    <span class="nic-box-num">MoSPI</span>
-                    <span class="nic-box-lbl">NSO</span>
-                  </div>
-                </div>
-              </div>
-
-              <div class="panel" style="margin-top:14px;">
-                <div class="panel-head">
-                  <h3>Officers &amp; Contributors Associated with the Publication</h3>
-                  <span class="muted small">Publication Committee</span>
-                </div>
-                <p class="desc">Officers &amp; Contributors of Economic Statistics Division associated with the publication (Official Record, Page 12):</p>
-                <div class="nic-contributors-list">
-                  <div class="nic-contributor-item">
-                    <b>Dr. Dalip Singh</b>
-                    <span class="muted">Additional Director General</span>
-                  </div>
-                  <div class="nic-contributor-item">
-                    <b>Ms. Ankita Singh</b>
-                    <span class="muted">Deputy Director General</span>
-                  </div>
-                  <div class="nic-contributor-item">
-                    <b>Sh. Deepak Dhanawat</b>
-                    <span class="muted">Director</span>
-                  </div>
-                  <div class="nic-contributor-item">
-                    <b>Sh. Aparoop Bhattacharyya</b>
-                    <span class="muted">Senior Statistical Officer</span>
-                  </div>
-                  <div class="nic-contributor-item">
-                    <b>Sh. Nitin Chawla</b>
-                    <span class="muted">Senior Statistical Officer</span>
-                  </div>
-                  <div class="nic-contributor-item highlight">
-                    <div><b>Consultants &amp; Advisory Team</b><div class="muted sm" style="margin-top:2px;">Ms. Mehak Batra, Sh. Deepak Kadian, Sh. Rahul Davar, Sh. Adwithiya Pachisia</div></div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div class="auto-col">
-              <div class="panel">
-                <div class="panel-head">
-                  <h3>Significance for Tenders &amp; Procurement</h3>
-                  <span class="badge b-good">Procurement Fit</span>
-                </div>
-                <p class="desc" style="line-height:1.6;font-size:13px;color:var(--text);">
-                  NIC codes are essential across India's procurement platforms monitored by Tender Radar:
-                </p>
-                <ul class="nic-relevance-list">
-                  <li><b>GeM (Government e-Marketplace):</b> Vendor category registration and product/service listings are structured directly around NIC classifications.</li>
-                  <li><b>Udyam MSME Certificates:</b> Ministry of MSME uses 5-digit NIC activities to certify eligibility for public procurement preferences, EMD exemptions, and turnover waivers.</li>
-                  <li><b>CPPP &amp; State Portals:</b> Prequalification criteria frequently specify corresponding NIC divisions for specialized consulting, technical studies, and engineering services.</li>
-                  <li><b>Industrial Policy &amp; Schemes:</b> DPIIT, PLI incentive programs, and state industrial development corporations organize incentives according to NIC economic codes.</li>
-                </ul>
-              </div>
-
-              <!-- Interactive Document Viewer preview -->
-              <div class="panel" style="margin-top:14px;">
-                <div class="panel-head">
-                  <h3>Document Preview (322 Pages)</h3>
-                  <a href="/NIC_2025_Final.pdf" target="_blank" class="btn sm ghost"><span data-icon="external" data-cls="sm"></span>Full screen</a>
-                </div>
-                <div class="nic-pdf-container" id="nicPdfBox">
-                  <div style="padding:20px;text-align:center"><button class="btn sm" data-action="nic-preview">Show the preview here (5.1 MB)</button></div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
 
         <section id="tab-regions" hidden>
         <h2 class="page-title mobile-title" style="display:none">States & UTs</h2>
@@ -1227,7 +728,6 @@ details.more > summary::-webkit-details-marker { display: none; }
 <nav class="bottom-nav" aria-label="Sections">
   <button class="bn-item" data-action="tab" data-tab="opps"><span data-icon="list"></span>Tenders<span class="bn-badge" id="bnNew" hidden></span></button>
   <button class="bn-item" data-action="tab" data-tab="docs"><span data-icon="download"></span>Docs</button>
-  <button class="bn-item" data-action="tab" data-tab="nic"><span data-icon="award"></span>NIC 2025</button>
   <button class="bn-item" data-action="tab" data-tab="regions"><span data-icon="map"></span>States</button>
   <button class="bn-item" data-action="tab" data-tab="coverage"><span data-icon="shield"></span>Portals<span class="bn-badge warn" id="bnPortals" hidden></span></button>
   <button class="bn-item" data-action="tab" data-tab="automation"><span data-icon="sliders"></span>Settings<span class="bn-badge" id="bnAuto" hidden>!</span></button>
@@ -1341,7 +841,6 @@ function paintIcons(root = document) { root.querySelectorAll('[data-icon]').forE
 /* ── state ─────────────────────────────────────────────── */
 const TABS = { opps: ['Opportunities', 'Open tenders, RFPs and EOIs ranked by fit with your themes'],
   docs: ['Downloads', 'Bid documents and RFPs captured server-side during refresh - one tap to download'],
-  nic: ['NIC 2025 Contributor', 'National Industrial Classification 2025 — Ministry of Statistics & Programme Implementation (MoSPI)'],
   regions: ['States & Union Territories', 'Open opportunities by state, with each state e-procurement portal'],
   coverage: ['Portal checklist', 'How each portal is covered, and which ones need a manual check'],
   automation: ['Settings', 'Display, sources, schedule, notifications and export'] };
@@ -1458,8 +957,6 @@ const notExpired = o => !o.deadline || o.deadline >= todayStr();
 const isNew = o => !o.reviewed_at || o.first_seen > o.reviewed_at;
 const isUpdated = o => !isNew(o) && (o.changes || []).length > 0 && o.last_changed > o.reviewed_at;
 const relOK = o => !$('relevantOnly').checked || o.relevance >= REL_MIN || o.starred || o.manual;
-const NIC_ID = 'nic:2025';  // the NIC 2025 showcase: shown, never counted or exported (FE-16)
-const counted = o => o.id !== NIC_ID;
 const relEverywhere = o => !($('relEverywhere') && $('relEverywhere').checked) || relOK(o);  // FE-7, on by default
 const userSort = () => store.get('sort', 'newest');  // fresh tenders first unless the person picked another order
 function ago(ts) { if (!ts) return 'never'; const s = Date.now() / 1000 - ts;
@@ -1546,9 +1043,6 @@ function parseDocs(o) { try { const d = JSON.parse(o.docs || '{}'); return { bid
 const fmtShort = iso => { try { const [, m, d] = iso.split('-'); return `${+d} ${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+m - 1]}`; } catch (e) { return iso; } };
 const docUrl = (id, which) => `/api/doc?id=${encodeURIComponent(id)}&which=${which}`;
 function docBtn(id, which, label) {
-  if (id === 'nic:2025') {
-    return `<a class="btn sm" href="/NIC_2025_Final.pdf" download="NIC_2025_Final.pdf" target="_blank">${icon('download', 'sm')}${label}</a>`;
-  }
   return `<a class="btn sm" href="${docUrl(id, which)}" data-doc="1" download>${icon('download', 'sm')}${label}</a>`;
 }
 function renderDocs() {
@@ -1623,7 +1117,7 @@ async function openDoc(a, retried = false) {
 
 function render() {
   const d = S.data, opps = d.opps || [], lr = d.last_refresh;
-  const open = opps.filter(o => isOpen(o) && relOK(o) && counted(o));
+  const open = opps.filter(o => isOpen(o) && relOK(o));
   const errs = (lr && lr.errors) || [];
   const sync = lr ? `Updated ${ago(lr.at)}` : 'Not refreshed yet';
   $('syncText').textContent = sync + (d.next_run ? ` · next ${new Date(d.next_run * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : '');
@@ -1759,7 +1253,7 @@ function renderStats() {
   const el = $('statStrip');
   if (!el || !S.data) return;
   const opps = S.data.opps || [];
-  const open = opps.filter(o => isOpen(o) && counted(o) && relEverywhere(o));  // every live bid unless "also for the strips" is on
+  const open = opps.filter(o => isOpen(o) && relEverywhere(o));  // every live bid unless "also for the strips" is on
   const soon = open.filter(o => { const d = daysLeft(o); return d !== null && d >= 0 && d <= 7; }).length;
   const fresh = open.filter(o => isRecent(o)).length;
   const rfp = open.filter(o => hasRfp(o)).length;
@@ -1780,7 +1274,7 @@ function stripCard(o) {
 function renderBidStrips() {
   const el = $('bidStrips');
   if (!el || !S.data) return;
-  const open = (S.data.opps || []).filter(o => isOpen(o) && counted(o) && relEverywhere(o));  // "Relevant only" here only when asked
+  const open = (S.data.opps || []).filter(o => isOpen(o) && relEverywhere(o));  // "Relevant only" here only when asked
   const latest = open.filter(notExpired).sort(byLatest).slice(0, 8);
   const week = open.filter(o => isRecent(o)).length;
   let soonPool = open.filter(o => { const d = daysLeft(o); return d !== null && d >= 0 && d <= 7; });
@@ -1821,10 +1315,9 @@ function cardHTML(o) {
       <div class="foot-actions">
         ${o.reference ? `<button class="ref" data-action="copy" data-ref="${esc(o.reference)}" title="Copy reference">${icon('copy', 'xs')}<span>${esc(o.reference)}</span></button>` : ''}
         ${(dg => {
-          const isNic = o.id === 'nic:2025';
-          const rfpUrl = isNic ? '/NIC_2025_Final.pdf' : docUrl(o.id, 'rfp');
-          const bidUrl = isNic ? '/NIC_2025_Final.pdf' : docUrl(o.id, 'bid');
-          const dl = isNic ? 'download="NIC_2025_Final.pdf" target="_blank"' : 'download data-doc="1"';  // DOC-10: real file names
+          const rfpUrl = docUrl(o.id, 'rfp');
+          const bidUrl = docUrl(o.id, 'bid');
+          const dl = 'download data-doc="1"';  // DOC-10: real file names
           return `${dg.rfp ? `<a class="icon-btn sm" href="${rfpUrl}" ${dl} data-stop="1" title="Download RFP" aria-label="Download RFP"><span style="font-size:9px;font-weight:800;">RFP</span></a>` : ''}${dg.bid ? `<a class="icon-btn sm" href="${bidUrl}" ${dl} data-stop="1" title="Download bid document" aria-label="Download bid document">${icon('download', 'sm')}</a>` : ''}`;
         })(parseDocs(o))}
         ${safeUrl(o.link) ? `<a class="icon-btn sm" href="${esc(safeUrl(o.link))}" target="_blank" rel="noopener noreferrer" data-stop="1" title="Open official notice" aria-label="Open official notice">${icon('external', 'sm')}</a>` : ''}
@@ -1836,7 +1329,7 @@ function renderSourceMenu() {
   if (!S.data) return;
   const opps = S.data.opps || [], n = S.sources.size;
   const names = [...new Set([...SOURCE_OPTIONS, ...opps.map(o => o.source).filter(x => x && !HIDDEN_SOURCES.has(x))])];
-  const cnt = name => opps.filter(o => isOpen(o) && relOK(o) && counted(o) && inSource(o, name)).length;
+  const cnt = name => opps.filter(o => isOpen(o) && relOK(o) && inSource(o, name)).length;
   $('sourceBtn').textContent = n === 0 ? 'All sources' : n === 1 ? [...S.sources][0] : `${n} sources`;
   $('sourceBtn').setAttribute('aria-expanded', String(S.srcOpen));
   const pop = $('sourcePop');
@@ -1858,7 +1351,7 @@ function checkedHTML(ts) {
 }
 function renderStates() {
   const q = $('stateSearch').value.toLowerCase().trim(), counts = {};
-  (S.data.opps || []).forEach(o => { if (isOpen(o) && o.location && relOK(o) && counted(o)) counts[o.location] = (counts[o.location] || 0) + 1; });
+  (S.data.opps || []).forEach(o => { if (isOpen(o) && o.location && relOK(o)) counts[o.location] = (counts[o.location] || 0) + 1; });
   const tiles = (S.data.portals || []).filter(p => p.region && (!q || p.region.toLowerCase().includes(q))).sort((a, b) => (counts[b.region] || 0) - (counts[a.region] || 0) || a.region.localeCompare(b.region));
   $('statesGrid').innerHTML = tiles.map(p => `<div class="tile" role="button" tabindex="0" data-action="state" data-region="${esc(p.region)}">
       <div class="tile-name">${esc(p.region)}</div>
@@ -1974,7 +1467,7 @@ function notifRow(o, kind) {
 }
 function notifHTML() {
   const opps = (S.data && S.data.opps) || [];
-  const open = opps.filter(o => isOpen(o) && counted(o) && relEverywhere(o));
+  const open = opps.filter(o => isOpen(o) && relEverywhere(o));
   const week = open.filter(o => isRecent(o));
   const soon = open.filter(o => { const n = daysUntil(o.deadline); return n !== null && n >= 0 && n <= 7; });
   const latest = open.filter(notExpired).sort(byLatest).slice(0, 12);
@@ -1995,7 +1488,7 @@ function updateNotifBadge() {
   const el = $('notifBadge'); if (!el) return;
   const seen = parseFloat(store.get('notif_seen', '0')) || 0;
   const since = Math.max(seen, Date.now() / 1000 - 7 * 86400);
-  const n = ((S.data && S.data.opps) || []).filter(o => isOpen(o) && counted(o) && relEverywhere(o) && (o.first_seen || 0) > since).length;
+  const n = ((S.data && S.data.opps) || []).filter(o => isOpen(o) && relEverywhere(o) && (o.first_seen || 0) > since).length;
   el.hidden = !n; el.textContent = n > 99 ? '99+' : n;
 }
 function openNotif() {
@@ -2083,12 +1576,11 @@ function openDrawer(id) {
   try {
     const _dg = parseDocs(o);
     const _b = $('dBid'), _r = $('dRfp');
-    const _isNic = o.id === 'nic:2025';
     // the two footer buttons are reused for every tender: set every attribute each time, so nothing carries over (FE-2, DOC-10)
     const setDoc = (a, which, label) => {
-      a.href = _isNic ? '/NIC_2025_Final.pdf' : docUrl(o.id, which);
-      a.download = _isNic ? 'NIC_2025_Final.pdf' : '';
-      if (_isNic) { a.target = '_blank'; delete a.dataset.doc; } else { a.removeAttribute('target'); a.dataset.doc = '1'; }
+      a.href = docUrl(o.id, which);
+      a.download = '';
+      a.removeAttribute('target'); a.dataset.doc = '1';
       a.innerHTML = `${icon('download', 'sm')}${label}`; a.style.display = '';
     };
     if (_dg.bid) setDoc(_b, 'bid', 'Bid doc'); else _b.style.display = 'none';
@@ -2350,9 +1842,6 @@ const ACTIONS = {
     if (item.link && !/^https?:\/\//i.test(item.link)) return toast('The link must start with http:// or https://');
     try { await api('/api/opp', { method: 'POST', json: item }); ['addTitle', 'addAuthority', 'addDeadline', 'addLink', 'addRef', 'addNotes'].forEach(id => { $(id).value = ''; });
       toast('Tender added'); await loadData(); } catch (e) { toast('Could not add: ' + e.message); } },
-  'nic-preview': () => {  // loaded on request only: the hidden tab used to download 5.1 MB on every visit (FE-6)
-    $('nicPdfBox').innerHTML = `<object data="/NIC_2025_Final.pdf" type="application/pdf" width="100%" height="480px" class="nic-pdf-embed">
-      <iframe src="/NIC_2025_Final.pdf" width="100%" height="480px" style="border:none;"><p style="padding:20px;text-align:center;">Your browser does not support inline PDF viewing. <a href="/NIC_2025_Final.pdf" target="_blank" class="btn primary sm" style="margin-top:10px;display:inline-block;">Open PDF Directly</a></p></iframe></object>`; },
   'show-score': async () => { const o = S.sheet; if (!o) return;
     try { const r = await api(`/api/opp/${encodeURIComponent(o.id)}/score`); const d = r.detail || {};
       $('scoreBox').innerHTML = `<div class="small" style="margin-top:8px">Score in use: <b>${esc(String(r.relevance))}</b> (${r.scorer === 'v2' ? 'reviewed rules' : 'old rules'}).</div>

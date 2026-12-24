@@ -94,10 +94,18 @@ test('same-origin redirects from the app stay on this site', async () => {
   assert.equal(r.headers.get('location'), SITE + '/api/me?x=1');
 });
 
-test('the NIC PDF is served from the Pages build', async () => {
+test('the removed NIC showcase files are not served and nothing is fetched for them', async () => {
+  for (const p of ['/NIC_2025_Final.pdf', '/nic_2025_banner.png']) {
+    const r = await run(p);
+    assert.equal(r.status, 404, p);
+    assert.equal(calls.length, 0, p);
+  }
+});
+
+test('the old NIC download address is an ordinary API call now: forwarded, not answered here', async () => {
+  nextUpstream = new Response('{"detail":"Not Found"}', { status: 404, headers: { 'content-type': 'application/json' } });
   const r = await run('/api/nic-pdf?download=1');
-  assert.equal(r.status, 200);
-  assert.equal(r.headers.get('content-type'), 'application/pdf');
-  assert.match(r.headers.get('content-disposition'), /NIC_2025_Final\.pdf/);
-  assert.equal(calls.length, 0);
+  assert.equal(r.status, 404);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, ORIGIN + '/api/nic-pdf?download=1');
 });

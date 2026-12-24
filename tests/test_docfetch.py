@@ -103,8 +103,9 @@ def test_filename_and_content_disposition_are_safe():
 
 
 def test_valid_doc_values():
-    assert D.valid_doc_value("https://a.gov.in/x.pdf") and D.valid_doc_value("") and D.valid_doc_value("/NIC_2025_Final.pdf")
-    for bad in ("requirements.txt", "../README.md", "config.toml", "file:///etc/passwd", "javascript:alert(1)"):
+    assert D.valid_doc_value("https://a.gov.in/x.pdf") and D.valid_doc_value("")
+    for bad in ("requirements.txt", "../README.md", "config.toml", "file:///etc/passwd", "javascript:alert(1)",
+                "/NIC_2025_Final.pdf", "NIC_2025_Final.pdf"):   # no bundled file is a document any more
         assert not D.valid_doc_value(bad), bad
 
 
@@ -119,17 +120,20 @@ def _row_with_docs(docs_value, rid="d:1"):
 
 
 @pytest.mark.parametrize("value", ["config.toml", "config.local.toml", ".env.secrets", ".env.local", "seed.db", "tenders.db",
-                                   "gem_session.json", "app.py", "../README.md", "/config.toml"])
+                                   "gem_session.json", "app.py", "../README.md", "/config.toml", "/NIC_2025_Final.pdf",
+                                   "dashboard.html", "sw.js"])
 def test_api_doc_never_serves_app_files(client, value):
     c, A = client
     _row_with_docs(json.dumps({"bid": value, "rfp": ""}))
     assert c.get("/api/doc", params={"id": "d:1", "which": "bid"}).status_code == 404
 
 
-def test_api_doc_serves_the_bundled_nic_pdf(client):
+def test_api_doc_has_no_bundled_file_left(client):
     c, A = client
-    r = c.get("/api/doc", params={"id": "nic:2025", "which": "bid"})
-    assert r.status_code == 200 and r.headers["content-type"] == "application/pdf"
+    assert c.get("/api/doc", params={"id": "nic:2025", "which": "bid"}).status_code == 404
+    _row_with_docs(json.dumps({"bid": "/NIC_2025_Final.pdf", "rfp": "/NIC_2025_Final.pdf"}), rid="nic:2025")
+    for which in ("bid", "rfp"):
+        assert c.get("/api/doc", params={"id": "nic:2025", "which": which}).status_code == 404
 
 
 def test_api_doc_downloads_and_names_a_validated_document(client, public_dns, fake_http):

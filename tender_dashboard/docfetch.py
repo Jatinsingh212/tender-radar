@@ -26,7 +26,6 @@ OVERALL_TIMEOUT = 60  # the whole download, all hops: a portal that trickles byt
 LOCAL_MAX_BYTES = 50 * 1024 * 1024
 SERVERLESS_MAX_BYTES = 4 * 1024 * 1024   # Vercel caps function responses at about 4.5 MB
 UA = {"User-Agent": "tender-dashboard/1.0 (document download)"}
-LOCAL_FILES = {"NIC_2025_Final.pdf"}      # the only relative document value that may be served
 
 HTTP_HOSTS = frozenset({"nid.edu", "www.nid.edu"})
 DOC_HOSTS = frozenset({
@@ -228,10 +227,7 @@ def content_disposition(name):
 
 
 def valid_doc_value(v):
-    """True for the document values upsert may store: http(s) URLs, or the one bundled local file."""
+    """True for the document values upsert may store: nothing, or an http(s) URL."""
     if not v:
         return True
-    v = str(v).strip()
-    if re.match(r"(?i)^https?://", v):
-        return True
-    return v.lstrip("/") in LOCAL_FILES
+    return bool(re.match(r"(?i)^https?://", str(v).strip()))

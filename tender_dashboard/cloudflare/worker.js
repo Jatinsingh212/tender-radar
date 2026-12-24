@@ -1,10 +1,10 @@
 // Published as _worker.js on Cloudflare Pages (build.mjs copies it).
-// The page and its files (dashboard.html, sw.js, manifest, icons, NIC 2025 banner and PDF) are served by Cloudflare
+// The page and its files (dashboard.html, sw.js, manifest, icons) are served by Cloudflare
 // from this folder's build, so a Cloudflare deploy ships the current dashboard. The API (sign-in, data, exports,
 // tender documents) and /favicon.ico are forwarded to the app on Vercel (APP_ORIGIN), so data and alerts match
 // Vercel. Every other path is a 404: the worker never forwards anything else.
 const DEFAULT_APP_ORIGIN = 'https://tender-radar-tau.vercel.app';
-const STATIC = new Set(['/', '/sw.js', '/manifest.json', '/nic_2025_banner.png', '/NIC_2025_Final.pdf']);
+const STATIC = new Set(['/', '/sw.js', '/manifest.json']);
 const isStatic = path => STATIC.has(path) || /^\/icons\/[\w.-]+\.png$/.test(path);
 const isForwarded = path => path.startsWith('/api/') || path === '/favicon.ico';
 const SECURITY_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY' };
@@ -76,17 +76,6 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const read = request.method === 'GET' || request.method === 'HEAD';
-    if (read && url.pathname === '/api/nic-pdf') {
-      // The NIC 2025 PDF is public and bundled here; Vercel's build may not have it yet.
-      const res = await env.ASSETS.fetch(new Request(new URL('/NIC_2025_Final.pdf', url), request));
-      if (!res.ok) return res;
-      return withHeaders(res, {
-        'Content-Type': 'application/pdf',
-        'Cache-Control': 'public, max-age=604800',
-        ...(url.searchParams.has('download') ? { 'Content-Disposition': 'attachment; filename="NIC_2025_Final.pdf"' } : {}),
-        ...SECURITY_HEADERS,
-      });
-    }
     if (read && isStatic(url.pathname)) return serveStatic(request, env, url);
     if (isForwarded(url.pathname)) return forward(request, env, url);
     return bad(404);

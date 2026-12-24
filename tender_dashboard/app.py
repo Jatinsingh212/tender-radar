@@ -31,7 +31,7 @@ import ipaddress
 import urllib.parse
 
 from fastapi import Body, Depends, FastAPI, File, Header, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.concurrency import run_in_threadpool
 
 import cloudsync
@@ -542,6 +542,8 @@ def rows(con, where="", params=()):
     out = []
     for r in con.execute(f"SELECT * FROM opp {where} ORDER BY (deadline=''), deadline", params):
         d = dict(r)
+        if d["id"] in lifecycle.RETIRED_IDS:
+            continue  # a row kept in the database but no longer part of the app
         d["themes"], d["flags"], d["changes"] = (json.loads(d[k] or "[]") for k in ("themes", "flags", "changes"))
         # "documents" was once stored as a visible flag when docs were captured;
         # docs arriving is routine - keep it out of badges and the changed alert
@@ -628,27 +630,6 @@ def get_icon(filename: str):
 def get_favicon():
     p = find_static(os.path.join("icons", "favicon.png"))
     return Response(read_bytes(p) if os.path.exists(p) else b"", media_type="image/png")
-
-@app.get("/nic_2025_banner.png")
-@app.get("/icons/nic_2025_banner.png")
-def get_nic_banner():
-    p = find_static("nic_2025_banner.png")
-    if not os.path.exists(p):
-        p = find_static(os.path.join("icons", "nic_2025_banner.png"))
-    if not os.path.exists(p):
-        raise HTTPException(404, "Banner image not found")
-    return FileResponse(p, media_type="image/png", headers={"Cache-Control": "public, max-age=604800"})
-
-
-@app.get("/NIC_2025_Final.pdf")
-@app.get("/api/nic-pdf")
-def get_nic_pdf(download: bool = False):
-    p = find_static("NIC_2025_Final.pdf")
-    if not os.path.exists(p):
-        raise HTTPException(404, "NIC 2025 PDF not found")
-    if download:
-        return FileResponse(p, media_type="application/pdf", filename="NIC_2025_Final.pdf")
-    return FileResponse(p, media_type="application/pdf")
 
 
 @app.get("/api/cron")
@@ -824,10 +805,6 @@ def download_doc(request: Request, response: Response, id: str, which: str):
     which = which.lower()
     if which not in ("bid", "rfp"):
         raise HTTPException(400, "which must be 'bid' or 'rfp'")
-    if id == "nic:2025":  # the public NIC 2025 showcase PDF, bundled with the app
-        p = find_static("NIC_2025_Final.pdf")
-        if os.path.exists(p):
-            return FileResponse(p, media_type="application/pdf", filename="NIC_2025_Final.pdf")
     require_token(request, response)
     with closing(T.db()) as con:
         row = con.execute("SELECT docs, reference, title, link FROM opp WHERE id=?", (id,)).fetchone()
@@ -840,10 +817,7 @@ def download_doc(request: Request, response: Response, id: str, which: str):
     if not url:
         raise HTTPException(404, f"no {'RFP' if which == 'rfp' else 'bid document'} recorded for this opportunity")
     if not re.match(r"(?i)^https?://", url):
-        # relative values: only the one bundled file may be served, never other files in the app folder (SEC-5)
-        name = url.strip().lstrip("/")
-        if name in docfetch.LOCAL_FILES and os.path.exists(find_static(name)):
-            return FileResponse(find_static(name), media_type="application/pdf", filename=name)
+        # anything but a web link is refused: no file of the app folder is ever served as a document (SEC-5)
         raise HTTPException(404, "no document file recorded for this opportunity")
     try:
         result = docfetch.fetch(url, CFG, serverless=T.SERVERLESS, verify=tls.verify_for)
@@ -1245,7 +1219,7 @@ COLS = [("status", "Status"), ("relevance", "Relevance"), ("title", "Title"), ("
 
 def export_rows(min_rel, status="", starred=False):
     with closing(T.db()) as con:
-        out = [o for o in rows(con) if o["relevance"] >= min_rel and o["status"] != "awarded" and o["id"] != "nic:2025"
+        out = [o for o in rows(con) if o["relevance"] >= min_rel and o["status"] != "awarded"
                and (not status or o["status"] == status) and (not starred or o["starred"])]
     for o in out:
         o["themes"], o["flags"] = ", ".join(o["themes"]), ", ".join(o["flags"])

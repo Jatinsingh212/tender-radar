@@ -471,7 +471,7 @@ def upsert(con, item, now=None):
         if not isinstance(_dj, dict):
             item["docs"] = ""
         else:
-            # documents may only be web links or the one bundled file (SEC-5): anything else is dropped here,
+            # documents may only be web links (SEC-5): anything else is dropped here,
             # because /api/doc would otherwise be asked to serve it. Valid values keep their exact stored form.
             bid, rfp = _dj.get("bid") or "", _dj.get("rfp") or ""
             if not (valid_doc_value(bid) and valid_doc_value(rfp)):
@@ -2190,7 +2190,7 @@ def alert_worthy(cfg, row):
     """Whether a tender may appear in alerts: not a sale or a notice (plan Phase 5 item 8), and not an overseas
     multilateral notice unless [notify] include_overseas is on (decision D17)."""
     r = dict(row)
-    if (r.get("kind") or "") in lifecycle.NON_TENDER_KINDS:
+    if r.get("id") in lifecycle.RETIRED_IDS or (r.get("kind") or "") in lifecycle.NON_TENDER_KINDS:
         return False
     if r.get("notice_type") and event_switches(cfg)["exclude_notices"]:
         return False  # a corrigendum, result or pre-bid notice is not a new opportunity (Phase 8, off by default)

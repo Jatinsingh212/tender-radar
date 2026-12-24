@@ -1,13 +1,12 @@
 /* Tender Radar PWA Service Worker */
-const CACHE_NAME = 'tender-radar-v9';  // v9: the offline copy carries its time and also covers server errors (FE-3)
+const CACHE_NAME = 'tender-radar-v10';  // v10: a removed showcase's image and older offline copies are dropped with the old cache
 const STATIC_ASSETS = [
   '/',
   '/manifest.json',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/apple-touch-icon.png',
-  '/icons/favicon.png',
-  '/nic_2025_banner.png'
+  '/icons/favicon.png'
 ];
 
 // Install: pre-cache static application shell

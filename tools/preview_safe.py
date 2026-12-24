@@ -68,11 +68,11 @@ import tenders as T  # noqa: E402
 NOTICE = "https://eprocure.gov.in/eprocure/app?page=PreviewNotice&id="
 PREVIEW_ROWS = [
     {"id": "preview:ok", "source": "Preview", "authority": "Preview Ministry", "reference": "PREVIEW/2026/001",
-     "title": "Consultancy for MSME cluster development and value chain study (preview: document served locally)",
-     "scope": "Preview row. Its bid document is the bundled NIC PDF, served by this PC, so the download path can be "
-              "checked without contacting any portal.",
+     "title": "Consultancy for MSME cluster development and value chain study (preview: document cannot be reached)",
+     "scope": "Preview row. Its bid document is on an allowed portal host, but this preview refuses every outbound "
+              "connection, so the download fails and the page must say so and offer the notice page.",
      "deadline": "2026-12-28", "link": NOTICE + "1", "status": "open",
-     "docs": json.dumps({"bid": "/NIC_2025_Final.pdf", "rfp": ""})},
+     "docs": json.dumps({"bid": "https://eprocure.gov.in/eprocure/app/preview-only.pdf", "rfp": ""})},
     {"id": "preview:refused", "source": "Preview", "authority": "Preview Ministry", "reference": "PREVIEW/2026/002",
      "title": "Programme evaluation of an export promotion scheme (preview: document host not allowed)",
      "scope": "Preview row. Its RFP is on a host outside the document allowlist, so /api/doc refuses it before any "
