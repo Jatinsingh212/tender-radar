@@ -298,9 +298,13 @@ Line numbers refer to the code as of 2026-11-28 17:57.
 - **`relevance` is v2 by default since 2026-12-05** (owner's instruction; v1 passed furniture, tents and medical
   goods as relevant because words like "study table" and "data export" hit its themes). `[relevance] scorer = "v1"`
   brings v1 back at the next refresh. v1 stays in `score_detail["v1"]`; read it from there, never from `relevance`.
-  - v2 lives in `relevance_v2.py`, a port of the frozen prototype; keep it identical (`tests/test_phase9.py` checks
-    it).
-  - Change its word lists only with a new blind holdout. The labelled fixture is AI-labelled until D12.
+  - v2 lives in `relevance_v2.py`, a port of the frozen prototype plus rule R10 (REL-16, signed off by the manager on
+    2026-12-24: "supply, installation ..." as goods wording; "PMC" next to a municipal word earns nothing). Keep
+    everything else identical: `tests/test_phase9.py` checks score, themes and explanation against the frozen file
+    on the holdout and allows only R10's label; `tests/test_rel16.py` pins the rule and the word lists.
+  - Change its word lists only with the manager's sign-off on a before-and-after list
+    (`tools/relevance_compare.py --draft <file>`: which tenders stop or start alerting), ideally with a new blind
+    holdout. The labelled fixture is AI-labelled until D12.
 - **A Vercel deploy can upload and still create nothing** ("fetch failed"). Check `vercel ls` and redeploy; Cloudflare
   may already serve the new page, so retry at once.
 - **The PC sends rows to production only through `push_rows()`.**

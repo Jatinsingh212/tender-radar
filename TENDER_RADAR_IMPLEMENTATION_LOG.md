@@ -5,6 +5,42 @@ it back.
 
 ---
 
+## 2026-12-24 (night): REL-16 adopted: rule R10 is in the scorer
+
+**Instruction.** Owner: "manager approved, apply the patch and deploy". This is the manager's sign-off the word
+lists need (engineering notes, section 4), relayed by the owner; the list he approved is
+`engineering/rel16/compare_2026-12-24.md`.
+
+**Changed.**
+- `tender_dashboard/relevance_v2.py`: `engineering/rel16/relevance_v2.patch` applied as it was reviewed (21 lines
+  added, 3 comment lines replaced). Rule R10: "supply" followed by installation, delivery, erection, fixing,
+  fitting, laying, testing or commissioning is goods wording whatever joins the words (not after
+  water/power/gas/energy/electricity); "PMC" next to a municipal word earns nothing.
+- `tests/test_phase9.py::test_port_equals_the_frozen_scorer`: score, themes and explanation must still equal the
+  frozen scorer on every holdout row; the only difference allowed is R10's label among the goods words of an
+  explanation (one goods row, score 0 either way).
+- `tests/test_rel16_draft.py` became `tests/test_rel16.py`: "before" is the frozen scorer, "after" the scorer in
+  force. New: every line the patch adds is in the scorer, the word lists other than the two PMC idioms equal the
+  frozen ones, and a goods tender stored through `upsert` scores 0 and does not pass P5 while a real PMC
+  assignment does.
+- `engineering/rel16/relevance_v2_draft.py` removed (it is now the scorer itself). The proposal says "adopted".
+- `tools/relevance_compare.py`: `--before <file>` compares any two scorer files (default: the one in force).
+
+**Evidence.**
+- The scorer in force equals the reviewed draft byte for byte (line endings aside), checked before the draft was
+  removed.
+- The comparison run again with the frozen scorer as "before" and the scorer in force as "after" gives exactly the
+  signed-off list: 5,562 rows, 1 stops alerting, 0 start, 2 more scores move from 15 to 10, totals equal.
+- `python -B -m pytest`: 577 passed, 1 skipped (the crypto vector test, which needs the `.venv`).
+
+**What happens in production.** The rules changed, so the next refresh re-scores every stored tender by itself
+(`rescore_if_rules_changed`, in slices on the cloud). Tenders that fall below 25 stop alerting; none can start.
+
+**Still to watch.** The list was made without production data and without a new blind set, and state-portal
+tenders are new to the app. After a few days of state runs, compare on a backup copy (command in the proposal).
+
+---
+
 ## 2026-12-24 (evening): REL-16 drafted for sign-off (scorer unchanged, nothing deployed)
 
 **Instruction.** Owner: "Prepare the fix. Draft both word changes with a before-and-after alert list; deploy nothing".

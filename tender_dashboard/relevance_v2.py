@@ -1,8 +1,9 @@
 """Relevance scorer v2 (plan Phase 9), in shadow next to tenders.score() (v1) until the manager signs off.
 
-Ported unchanged from engineering/baseline-2026-11-28/relevance/revised_scorer_frozen_v2.py (sha256 5e675ead...),
-the version frozen before the blind holdout was drawn. The only change: compiled word patterns are cached (same
-matches, about ten times faster). tests/test_phase9.py checks the port against the frozen file on fixtures.
+Ported from engineering/baseline-2026-11-28/relevance/revised_scorer_frozen_v2.py (sha256 5e675ead...), the version
+frozen before the blind holdout was drawn; compiled word patterns are cached (same matches, about ten times faster).
+One rule was added after the freeze, R10 below (REL-16). On the labelled holdout every score and theme is unchanged
+(one goods row's explanation gains the R10 label), and tests/test_phase9.py checks that against the frozen file.
 
 Original notes:
 
@@ -23,6 +24,11 @@ multilateral consulting group (+15), goods/works negatives, captured-RFP boost (
   R8  the +10 RFP-document boost only re-ranks items that already score >= 25 (it never creates relevance)
   R9  development-agency feeds (UNDP/UNIDO/GIZ/ITC/ADB/AIIB, WB CS) count as assignment context; result/list
       notices ('List of empanelled ...', 'Result of ...') are capped at 10 (not opportunities)
+  R10 (REL-16, 2026-12) two wordings of state-portal tenders: "supply" followed by installation, delivery, erection,
+      fixing, fitting, laying, testing or commissioning is goods wording whatever joins the words (", " / "&" /
+      "and"), except after water/power/gas/energy/electricity ("water supply and ..." names a sector); and "PMC"
+      next to a municipal word ("PMC schools", "PMC limits", "Municipal Corporation (PMC)") is the corporation,
+      not project-management consultancy
 """
 import functools
 import json
@@ -128,7 +134,17 @@ NEUTRALISE = [
     r"\bresearch (station|centre|center|institute|council|laboratory|lab|organisation|organization|fellow|associate|vessel)\b",
     r"\bexport promotion (council|department)\b", r"\bindustrial development (corporation|department|authority)\b",
     r"\bfor export\b", r"\bmatched keyword: [^|;]*",
+    # R10: "PMC" as a municipal corporation (Pune, Panvel, Patna ...)
+    r"\bmunicipal\s+corporation\s*\(?\s*pmc\b\s*\)?",
+    r"\bpmc\s+(schools?|hospitals?|dispensar(y|ies)|wards?|prabhag|zones?|areas?|limits?|jurisdiction|gardens?|"
+    r"propert(y|ies)|elections?|employees|main building|premises)\b",
 ]
+# R10: goods wording the NEGATIVE phrases miss when a comma, "&" or another step sits between the words ("Supply,
+# Installation and Commissioning of ...", "Supply & fixing", "Supply and delivery")
+GOODS_IDIOM = re.compile(
+    r"(?<!water )(?<!power )(?<!gas )(?<!energy )(?<!electricity )(?<![a-z0-9])suppl(?:y|ying) ?(?:,|&|and)? ?"
+    r"(?:delivery|installation|erection|fixing|fitting|laying|testing|commissioning)(?![a-z0-9])")
+GOODS_IDIOM_LABEL = "supply + installation/delivery wording"
 MULTILATERAL = {"World Bank", "ADB", "UNDP", "AIIB", "UNIDO", "ITC", "GIZ India"}
 # result / list notices are not opportunities
 NON_OPPORTUNITY = ["list of empaneled", "list of empanelled", "shortlisted agencies", "shortlisted firms",
@@ -189,6 +205,8 @@ def score_v2(title, scope="", authority="", kind="", docs="", source=""):
     strong = _hits(t, STRONG)
     solicit = _hits(t, SOLICIT)
     neg = _hits(t, NEGATIVE)
+    if GOODS_IDIOM.search(t) and not any(k in ("supply and installation", "supply installation") for k in neg):
+        neg = neg + [GOODS_IDIOM_LABEL]
     hard = _hits(t, HARD_NEGATIVE)
     kind = (kind or "").strip()
     gem_goods = source == "GeM" and not GEM_SERVICE.search(GEM_REF.sub("", title))

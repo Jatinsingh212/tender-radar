@@ -33,10 +33,15 @@ def _args(o):
 
 # ------------------------------------------------------------------ the port and the labelled holdout
 def test_port_equals_the_frozen_scorer():
+    """Score, themes and explanation equal the frozen scorer on every holdout row. Rule R10 (REL-16), added after the
+    freeze with the manager's sign-off of 2026-12-24, may add its label to the goods words of an explanation and
+    nothing else (tests/test_rel16.py covers the rule itself)."""
     F = _frozen()
     for o in _rows():
-        assert P.score_v2(*_args(o)) == F.score_v2(*_args(o)), o["id"]
-        assert P.score_v2(*_args(o))[0] == o["frozen_v2"]
+        new, old = P.score_v2(*_args(o)), F.score_v2(*_args(o))
+        assert new[:2] == old[:2] and new[0] == o["frozen_v2"], o["id"]
+        without_r10 = {**new[2], "negative": [k for k in new[2]["negative"] if k != P.GOODS_IDIOM_LABEL]}
+        assert without_r10 == old[2], o["id"]
 
 
 def _prf(rows, score):

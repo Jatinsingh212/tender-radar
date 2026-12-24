@@ -1,9 +1,13 @@
 # REL-16: two wordings the relevance scorer misreads (draft for sign-off)
 
-**Status: draft. Not in force. Nothing was deployed.** Prepared on 2026-12-24 at the owner's request ("Draft both
-word changes with a before-and-after alert list; deploy nothing"). The scorer the app uses,
-`tender_dashboard/relevance_v2.py`, is unchanged. Its word lists change only with the manager's sign-off (engineering
-notes, section 4).
+**Status: adopted on 2026-12-24.** The owner relayed the manager's approval the same day ("manager approved, apply
+the patch and deploy"). The patch below is now part of `tender_dashboard/relevance_v2.py` as rule R10, and
+`tests/test_rel16.py` pins it. The rest of this page is the proposal as it was signed off; where it says "draft" or
+"would", read it as the state before adoption. `relevance_v2_draft.py` was removed on adoption (it was the scorer
+with the patch applied, which is now the scorer itself).
+
+Prepared on 2026-12-24 at the owner's request ("Draft both word changes with a before-and-after alert list; deploy
+nothing").
 
 ## The problem
 
@@ -70,7 +74,7 @@ the new label.
 ### How typical wordings would score
 
 These are made-up examples, not tenders from any portal. They show the edges of the two rules
-(`tests/test_rel16_draft.py` pins each one).
+(`tests/test_rel16.py` pins each one).
 
 | Wording | Before | After | |
 |---|---|---|---|
@@ -102,7 +106,7 @@ To repeat the comparison on production data: download a daily backup from the Bl
 section 6, steps 1 to 3), then
 
 ```powershell
-python -B -I tools/relevance_compare.py --draft engineering/rel16/relevance_v2_draft.py --db "path\to\copy.db=Production" --policy-draft --date 2027-01-05 --out engineering/rel16/compare_production
+python -B -I tools/relevance_compare.py --before engineering/baseline-2026-11-28/relevance/revised_scorer_frozen_v2.py --draft tender_dashboard/relevance_v2.py --db "path\to\copy.db=Production" --policy-draft --date 2027-01-05 --out engineering/rel16/compare_production
 ```
 
 The tool only reads. It refuses the app's own database and any database file that is in use.
@@ -115,6 +119,15 @@ section "Changed by the policy half alone" is empty), so it is left out of the p
 `tenders.policy_eligible`; `--policy-draft` already shows its effect.
 
 ## To adopt after sign-off
+
+Done on 2026-12-24 (see the implementation log). The comparison can be repeated at any time with the scorer frozen
+before the rule as "before":
+
+```powershell
+python -B -I tools/relevance_compare.py --before engineering/baseline-2026-11-28/relevance/revised_scorer_frozen_v2.py --draft tender_dashboard/relevance_v2.py --fixtures --labelled tests/fixtures/relevance/holdout_ai_labelled.jsonl --policy-draft --out engineering/rel16/compare_again
+```
+
+The steps as proposed:
 
 1. `git apply engineering/rel16/relevance_v2.patch`
 2. In `tests/test_phase9.py::test_port_equals_the_frozen_scorer`, compare score and themes instead of the whole

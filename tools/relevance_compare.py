@@ -1,13 +1,17 @@
 """Before-and-after list for a draft of the relevance scorer: which tenders would stop or start alerting.
 
-    python -B -I tools/relevance_compare.py --draft engineering/rel16/relevance_v2_draft.py \
+    python -B -I tools/relevance_compare.py --draft <draft scorer file> \
         --db <copy of a tenders database> --fixtures --labelled tests/fixtures/relevance/holdout_ai_labelled.jsonl \
-        --out engineering/rel16/compare
+        --out <folder>/compare
 
-Offline and read-only. It loads two scorer files side by side (the one in force, tender_dashboard/relevance_v2.py,
-and the draft), scores every row with both, applies the alert policy to both scores and writes <out>.md and
-<out>.json. Nothing in the app is imported or changed: the alert policy's word lists are read from tenders.py as
-text (ast), because tenders.py must not be imported by tools.
+Offline and read-only. It loads two scorer files side by side ("before": the one in force,
+tender_dashboard/relevance_v2.py, unless --before names another file; and the draft), scores every row with both,
+applies the alert policy to both scores and writes <out>.md and <out>.json. Nothing in the app is imported or
+changed: the alert policy's word lists are read from tenders.py as text (ast), because tenders.py must not be
+imported by tools.
+
+To see what an adopted rule did, compare the earlier scorer with the one in force, for example REL-16 (rule R10):
+    --before engineering/baseline-2026-11-28/relevance/revised_scorer_frozen_v2.py --draft tender_dashboard/relevance_v2.py
 
 A database is opened only as a copy (read-only, immutable): the tool refuses tender_dashboard/tenders.db itself and
 any file with a -wal or -shm beside it. Copy the file first, when the app is not running.
@@ -188,7 +192,7 @@ def report(records, meta):
     moved = [o for o in records if o["before"] != o["after"] and o["eligible_before"] == o["eligible_after"]]
     policy_only = [o for o in records if o["eligible_after_scorer_only"] != o["eligible_after"]]
     L = [f"# Relevance draft: before and after ({meta['date']})", "",
-         f"Scorer in force: `{meta['live']}`. Draft: `{meta['draft']}`. Alert policy: P5, score {MIN_REL} or more"
+         f"Before: `{meta['live']}`. After: `{meta['draft']}`. Alert policy: P5, score {MIN_REL} or more"
          + (", with the draft's goods wording also applied to the policy's own word check." if meta["policy_draft"]
             else "; the policy's own word lists are unchanged."), "",
          "\"Alerting\" means the tender passes the alert policy; an alert is sent only while a tender is open.", "",
@@ -220,6 +224,7 @@ def report(records, meta):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--draft", required=True, help="the draft scorer file")
+    ap.add_argument("--before", default=LIVE_SCORER, help="the scorer to compare against (default: the one in force)")
     ap.add_argument("--db", action="append", default=[], metavar="COPY[=LABEL]", help="a COPY of a tenders database")
     ap.add_argument("--fixtures", action="store_true", help="add the public lists saved as test fixtures")
     ap.add_argument("--labelled", help="a labelled JSONL file (tests/fixtures/relevance/holdout_ai_labelled.jsonl)")
@@ -227,7 +232,7 @@ def main(argv=None):
     ap.add_argument("--out", required=True, help="output path without extension (.md and .json are written)")
     ap.add_argument("--date", default="", help="date shown in the report")
     a = ap.parse_args(argv)
-    live, draft = load_scorer("relevance_live", LIVE_SCORER), load_scorer("relevance_draft", a.draft)
+    live, draft = load_scorer("relevance_live", a.before), load_scorer("relevance_draft", a.draft)
     rows = []
     for spec in a.db:
         path, _, label = spec.partition("=")
@@ -239,7 +244,7 @@ def main(argv=None):
     if not rows:
         raise SystemExit("no rows: give --db, --fixtures or --labelled")
     records = compare(rows, live, draft, policy_constants(), a.policy_draft)
-    meta = {"date": a.date, "live": os.path.relpath(LIVE_SCORER, ROOT).replace("\\", "/"),
+    meta = {"date": a.date, "live": os.path.relpath(os.path.abspath(a.before), ROOT).replace("\\", "/"),
             "draft": os.path.relpath(os.path.abspath(a.draft), ROOT).replace("\\", "/"), "policy_draft": a.policy_draft}
     changed = [o for o in records if o["before"] != o["after"] or o["eligible_before"] != o["eligible_after"]]
     with open(a.out + ".md", "w", encoding="utf-8", newline="\n") as f:
