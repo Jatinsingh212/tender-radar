@@ -5,6 +5,81 @@ it back.
 
 ---
 
+## 2026-12-24 (end of day): Phone pass: install help, a filter sheet, tenders on the first screen
+
+**Instruction.** Owner: "does this have PWA for mobile installment?, if not get it done and optimise for mobile UI/UX
+and make it user rich experience and easy to use UI".
+
+**What was there.** The app was already installable: a manifest, a service worker, 192/512/maskable/Apple icons and
+an install prompt. The gaps, measured in the safe preview at 375x812:
+- The manifest's colours (`#0b0f19`, `#1e3a8a`) and the page's `theme-color` (`#0a0e17`, `#f5f7fb`) were not the
+  page's colours (`#1d2027` dark, `#faf8f4` light), so the splash screen and the phone's status bar did not match.
+- The Install button sat in the desktop sidebar only, which a phone never shows. Once the banner was dismissed a
+  phone had no way to install. iPhone has no install prompt at all, and its only help was a two-second toast.
+- On Opportunities the first tender started 971 px down an 812 px screen: a three-line failure banner, a page
+  title, the search box, a row of selects whose "sort" was off-screen to the right, theme chips, view chips, four
+  tiles in a 2x2 block and two carousels came first.
+- The Back button left the app while a tender was open. "Sources & refresh" was a five-column table at 375 px.
+
+**Install (`manifest.json`, `dashboard.html`, `sw.js`).**
+- Manifest: `id`, the page's dark background as `background_color` and `theme_color`, `short_name` "Tender Radar",
+  language, and four shortcuts with icons (Open tenders `/#opps`, Closing this week `/#closing`, Alerts inbox
+  `/#inbox`, States & UTs `/#regions`). `#closing` is a new address the page handles: the "Closing soon" view sorted
+  by deadline.
+- `theme-color` now holds the page's real backgrounds, and `setTheme()` updates it, because the theme button
+  overrides the system setting.
+- Settings has an **Install the app** panel on every device with three states: the browser's own prompt behind an
+  Install button (Android, desktop Chrome and Edge); the three Share-menu steps on iPhone and iPad, with the note
+  that iPhone alerts need the installed app; "Installed on this device" inside the installed app or after the
+  `appinstalled` event. Other browsers get one line pointing at their menu.
+- iPhone and iPad now see the install banner too (button "How", which opens that panel). An iPad that reports
+  itself as a Mac is recognised by its touch screen.
+- Installed app: the count of new tenders is set on the app's icon (`navigator.setAppBadge`, only where it exists).
+- `sw.js`: cache `tender-radar-v11`, so the saved copy of the old manifest goes.
+
+**Phone layout (one block at the end of the style sheet, "phone pass (FE-20)"; desktop rules untouched).**
+- Up to 1023 px: the Opportunities title and the toolbar are hidden. A sticky bar holds the search box and a
+  **Filters** button with a count of active filters. The failure banner is one line with its Details button.
+  The results line shows the count and a removable pill per active theme or source filter. A "back to top" button
+  appears after 700 px of scrolling. Sheet buttons are 44 px; the reference button is 40 px.
+- Up to 640 px: the theme chips and the two carousels are hidden (themes are in the sheet; "Latest" and "Closing
+  soon" are one tap away as view chips and tiles, and the list itself is newest first). The four tiles sit in one
+  row. `Sources & refresh` and `Source health` stack each row (`table.stack-sm`, labels from `data-l`).
+- **Filter & sort** sheet (`#filterSheet`, `renderFilterSheet()`): sort (the same four orders as the desktop
+  select), theme chips with counts, state, "only with an RFP document", sources with counts, Reset, and
+  "Show N results". It drives the same state and actions as the toolbar.
+- The Back button closes an open sheet (tender, inbox, filters) instead of leaving the app: opening pushes one
+  history entry (`sheetOpened`), closing by any other route takes it back (`sheetClosed`). Deep links (`#opp=`,
+  `#inbox`) tidy the address before their sheet opens. A swipe down on the handle or header now closes the inbox
+  and the filter sheet as well as the tender.
+- Touch screens: cards no longer keep their hover lift after a tap; they press in slightly instead.
+
+**Not done, and why.** Manifest screenshots (the richer Android install dialog) need real pictures of the live app;
+none were made. `apple-mobile-web-app-status-bar-style` is unchanged: it cannot be checked without an iPhone.
+Pull-to-refresh is left to the browser. No server code, data, credential or scorer changed.
+
+**Evidence.**
+- `python -B -m pytest`: 603 passed, 1 skipped. New `tests/test_mobile_pwa.py` (12 tests): the manifest is installable and its
+  icons have the sizes they declare; its colours and the `theme-color` values equal the style sheet's `--bg`; every
+  shortcut opens an address the page handles; the install panel has its three states; the phone rules hide the
+  toolbar and keep tenders first; the sheet offers every sort the desktop select has; opening and closing every
+  sheet goes through the history entry; the cache is v11.
+- Safe preview (`tender-preview-safe`), 375x812 and 360x740: no sideways scroll; the first tender starts at 366 px
+  (was 971) and a second one shows on the first screen; in the sheet, sort, theme, source and state each changed
+  the list, the count on the button and the pills; Back closed the filter sheet, the tender and the inbox and left
+  the page in place with the history length unchanged; inbox to tender kept one entry; a swipe closed the inbox;
+  Escape closed the sheet; `#closing` and `#inbox` opened their views; a simulated install prompt showed the
+  Install button, called `prompt()` once, and `appinstalled` turned the panel to "installed"; with an iPhone user
+  agent the panel listed the three steps; the light theme set both `theme-color` values to `#faf8f4`. At 768 px
+  the tiles, chips and carousels are as before. At desktop width (1024 px) the toolbar, chips and carousels are
+  unchanged and none of the phone-only elements is displayed. No console error from these loads.
+- Not seen: a real phone. The install prompt, the iPhone steps and the icon badge were exercised with simulated
+  events and a user-agent override in the desktop preview, not on an Android or iOS device.
+
+**Roll back.** `git revert` this commit and redeploy both sites; phones then take the old page on their next load.
+
+---
+
 ## 2026-12-24 (late night): The NIC 2025 showcase is removed everywhere
 
 **Instruction.** Owner, after asking why the "Contributor | NIC 2025" card was on the Opportunities page: "Remove

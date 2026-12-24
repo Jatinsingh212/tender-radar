@@ -6,8 +6,8 @@
 <title>Tender Radar</title>
 <meta name="description" content="Tender monitoring for consulting opportunities: World Bank, GeM and alert-fed central, state, PSU and multilateral notices, with deadline reminders.">
 <link rel="manifest" href="/manifest.json">
-<meta name="theme-color" content="#0a0e17" media="(prefers-color-scheme: dark)">
-<meta name="theme-color" content="#f5f7fb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1d2027" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#faf8f4" media="(prefers-color-scheme: light)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -504,6 +504,67 @@ details.more > summary::-webkit-details-marker { display: none; }
   .tiles { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .tile-num { font-size: 20px; }
 }
+/* ── phone pass (FE-20): tenders on the first screen, one sheet for filters, install help ── */
+.m-only, .m-bar, .to-top { display: none; }
+.install-panel { margin-bottom: 16px; }
+.install-panel .panel-head { margin-bottom: 6px; }
+.install-panel .how { margin: 8px 0 0; padding: 0 0 0 20px; font-size: 13px; line-height: 1.6; }
+.install-panel .how li { margin-bottom: 4px; }
+.install-panel .ok-line { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--good-text); }
+.install-panel.flash { animation: installFlash 1.6s ease-out; }
+@keyframes installFlash { 0%, 60% { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-weak); } 100% { border-color: var(--border); box-shadow: none; } }
+.f-sec { display: flex; flex-direction: column; gap: 8px; }
+.f-sec > h4 { margin: 0; font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); }
+.f-opts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.f-opt { height: 44px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.f-opt.on { border-color: var(--primary); background: var(--primary-weak); color: var(--primary); }
+.filter-sheet .chips { flex-wrap: wrap; overflow: visible; margin: 0; padding: 0; }
+.filter-sheet .select { width: 100%; height: 44px; }
+.filter-sheet .msel-opt { padding: 11px 8px; }
+.filter-sheet .msel-opt input { width: 20px; height: 20px; }
+.f-count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: var(--primary); color: var(--on-primary); font-size: 11px; font-weight: 800; display: grid; place-items: center; }
+#mPills:empty { display: none; }
+@media (max-width: 1023px) {
+  .m-only { display: inline-flex; }
+  #tab-opps > .mobile-title, #tab-opps .toolbar { display: none !important; }
+  .m-bar { display: flex; gap: 8px; align-items: center; position: sticky; top: calc(var(--safe-top) + 57px); z-index: 40; margin: -8px -14px 6px; padding: 8px 14px;
+    background: color-mix(in srgb, var(--bg) 90%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+  .m-bar .m-search { flex: 1; min-width: 0; margin-bottom: 0; }
+  .m-bar .search input { height: 42px; padding-right: 12px; }
+  .m-filter { height: 42px; flex-shrink: 0; padding: 0 12px; }
+  #errBanner { flex-wrap: nowrap; padding: 6px 8px 6px 12px; margin-bottom: 12px; }
+  #errBanner .muted { display: none; }
+  #errBanner b { margin: 0; font-size: 12.5px; }
+  .results-bar { margin-bottom: 10px; row-gap: 6px; }
+  .res-count { font-weight: 700; color: var(--text); font-size: 13px; }
+  #rfpChip { height: 36px; padding: 0 13px; }
+  .pill-filter { height: 32px; }
+  .pill-filter button { width: 28px; height: 28px; }
+  .t-foot .ref { min-height: 40px; }
+  .drawer-foot .btn { height: 44px; }
+  .drawer-foot .icon-btn { width: 44px; height: 44px; }
+  .to-top { position: fixed; right: 14px; bottom: calc(var(--safe-bottom) + 78px); z-index: 80; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center;
+    border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); box-shadow: var(--shadow); cursor: pointer; }
+}
+@media (max-width: 640px) {
+  #tab-opps #themeChips, #tab-opps #bidStrips { display: none; }
+  #statStrip { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 0 0 10px; }
+  #statStrip .stat-card { padding: 8px 9px; }
+  #statStrip .stat-card b { font-size: 20px; }
+  #statStrip .stat-card span { font-size: 9px; letter-spacing: .05em; white-space: normal; line-height: 1.25; }
+  table.stack-sm, table.stack-sm tbody, table.stack-sm tr, table.stack-sm td { display: block; }
+  table.stack-sm th { display: none; }
+  table.stack-sm tr { padding: 10px 0; border-bottom: 1px solid var(--border); }
+  table.stack-sm tr:first-child, table.stack-sm tr:last-child { border-bottom: none; }
+  table.stack-sm tr:first-child { padding-top: 0; }
+  table.stack-sm td { padding: 1px 0; border: none; }
+  table.stack-sm td[data-l] { display: inline-block; margin-right: 14px; }
+  table.stack-sm td[data-l]::before { content: attr(data-l) " "; font-family: var(--font); font-size: 11px; color: var(--dim); }
+}
+@media (hover: none) {
+  .t-card:hover, .stat-card:hover { transform: none; }
+  .t-card:active { transform: scale(.985); }
+}
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
 </style>
@@ -550,7 +611,7 @@ details.more > summary::-webkit-details-marker { display: none; }
     <main class="content">
       <div class="banner banner-info" id="pwaBanner" hidden>
         <span data-icon="download"></span><div class="grow"><b>Install Tender Radar</b><span class="muted">Opens like an app and keeps the last list available offline.</span></div>
-        <button class="btn sm primary" data-action="install">Install</button><button class="icon-btn sm" data-action="dismiss-pwa" aria-label="Dismiss"><span data-icon="x" data-cls="sm"></span></button>
+        <button class="btn sm primary" id="pwaInstallBtn" data-action="install">Install</button><button class="icon-btn sm" data-action="dismiss-pwa" aria-label="Dismiss"><span data-icon="x" data-cls="sm"></span></button>
       </div>
       <div class="banner banner-info" id="pushBanner" hidden>
         <span data-icon="bell"></span><div class="grow"><b>Get tender alerts on this device</b><span class="muted">New matches and deadline reminders, even when the app is closed.</span></div>
@@ -568,8 +629,11 @@ details.more > summary::-webkit-details-marker { display: none; }
         <h2 class="page-title mobile-title" style="display:none">Opportunities</h2>
         <div class="opps-layout">
           <div style="min-width:0">
-            <div class="search m-search" style="display:none"><span data-icon="search" data-cls="sm"></span>
-              <input type="search" id="searchM" placeholder="Search title, authority, reference…" autocomplete="off" aria-label="Search"></div>
+            <div class="m-bar">
+              <div class="search m-search" style="display:none"><span data-icon="search" data-cls="sm"></span>
+                <input type="search" id="searchM" placeholder="Search title, authority, reference…" autocomplete="off" aria-label="Search" enterkeyhint="search"></div>
+              <button type="button" class="btn m-filter" id="filterBtn" data-action="filters" aria-haspopup="dialog"><span data-icon="sliders" data-cls="sm"></span>Filters<span class="f-count" id="filterCount" hidden></span></button>
+            </div>
             <div class="toolbar">
               <div class="search"><span data-icon="search" data-cls="sm"></span>
                 <input type="search" id="searchQ" placeholder='Search words, "a phrase", source:gem, ref:2026…' autocomplete="off" aria-label="Search">
@@ -590,7 +654,7 @@ details.more > summary::-webkit-details-marker { display: none; }
             <div class="chips" id="quickChips" role="toolbar" aria-label="Views"></div>
             <div class="stat-strip" id="statStrip" aria-live="polite"></div>
             <div class="results-bar">
-              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><span id="stateChip"></span><button class="chip" id="rfpChip" data-action="rfp-only" aria-pressed="false" title="Show only bids with an RFP document">RFPs only<span class="n" id="rfpCount"></span></button></div>
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><span class="res-count m-only" id="resCount"></span><span class="m-only" id="mPills" style="gap:6px;flex-wrap:wrap;"></span><span id="stateChip"></span><button class="chip" id="rfpChip" data-action="rfp-only" aria-pressed="false" title="Show only bids with an RFP document">RFPs only<span class="n" id="rfpCount"></span></button></div>
               <button class="btn ghost sm" data-action="review-all"><span data-icon="check" data-cls="sm"></span>Mark all as seen</button>
             </div>
             <div id="bidStrips"></div>
@@ -632,12 +696,13 @@ details.more > summary::-webkit-details-marker { display: none; }
       <section id="tab-automation" hidden>
         <h2 class="page-title mobile-title" style="display:none">Settings</h2>
         <div class="banner banner-warn" id="serverlessBanner" hidden><span data-icon="alert"></span><div class="grow"><b>Cloud version</b><span class="muted">Runs scheduled refreshes twice a day. Shortlists, notes and checks made here can reset when the server restarts; the PC version keeps them permanently.</span></div></div>
+        <div class="panel install-panel" id="installPanel"><div class="panel-head"><h3>Install the app</h3><span id="installAct"></span></div><div id="installBody"></div></div>
         <div class="auto-grid">
           <div class="auto-col">
             <div class="panel">
               <div class="panel-head"><h3>Sources & refresh</h3><button class="btn sm primary" data-action="refresh"><span data-icon="refresh" data-cls="sm"></span>Refresh now</button></div>
               <p class="desc" id="autoSummary">Loading…</p>
-              <div style="overflow-x:auto"><table class="simple" id="sourceTable"></table></div>
+              <div style="overflow-x:auto"><table class="simple stack-sm" id="sourceTable"></table></div>
             </div>
             <div class="panel">
               <div class="panel-head"><h3>Alert preview</h3><button class="btn sm" data-action="alert-preview">Preview</button></div>
@@ -652,7 +717,7 @@ details.more > summary::-webkit-details-marker { display: none; }
             <div class="panel">
               <div class="panel-head"><h3>Source health</h3><button class="btn sm" data-action="health-all" id="healthAllBtn" hidden>Show all</button></div>
               <p class="desc" id="healthSummary">Loading…</p>
-              <div style="overflow-x:auto"><table class="simple" id="healthTable"></table></div>
+              <div style="overflow-x:auto"><table class="simple stack-sm" id="healthTable"></table></div>
             </div>
             <div class="panel">
               <div class="panel-head"><h3>Schedule</h3></div>
@@ -775,6 +840,20 @@ details.more > summary::-webkit-details-marker { display: none; }
   </div>
 </aside>
 
+<!-- filter sheet (phones): sort, themes, state and sources in one place -->
+<aside class="drawer filter-sheet" id="filterSheet" role="dialog" aria-modal="true" aria-labelledby="fTitle">
+  <div class="handle"></div>
+  <div class="drawer-head" style="align-items:center;">
+    <h2 id="fTitle" style="flex:1;margin:0;">Filter &amp; sort</h2>
+    <button class="icon-btn sm" data-action="filters-close" aria-label="Close filters"><span data-icon="x" data-cls="sm"></span></button>
+  </div>
+  <div class="drawer-body" id="filterBody"></div>
+  <div class="drawer-foot">
+    <button class="btn" data-action="reset">Reset</button>
+    <button class="btn primary" style="flex:1;" data-action="filters-close" id="filterDone">Show results</button>
+  </div>
+</aside>
+<button type="button" class="to-top" id="toTop" data-action="to-top" aria-label="Back to top" hidden><span data-icon="arrow-up" data-cls="sm"></span></button>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div class="doc-note" id="docNote" role="alert" hidden>
   <span data-icon="alert"></span>
@@ -800,6 +879,7 @@ details.more > summary::-webkit-details-marker { display: none; }
 <script>
 /* ── icons ─────────────────────────────────────────────── */
 const ICONS = {
+  'arrow-up': '<path d="M12 19V5M5 12l7-7 7 7"/>',
   award: '<circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/>',
   list: '<path d="M8 6h13M8 12h13M8 18h13"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
@@ -852,7 +932,7 @@ const THEME_LABELS = {
 const HIDDEN_SOURCES = new Set(['Mailbox', 'Alert files']);   // not shown in the app
 const SOURCE_OPTIONS = ['GeM', 'World Bank', 'ADB'];           // always offered in the source filter
 const inSource = (o, name) => name === 'ADB' ? /\bADB\b|Asian Development/i.test(`${o.source} ${o.authority} ${o.title}`) : o.source === name;
-const S = { data: null, tab: 'opps', theme: 'all', quick: 'open', state: '', rfpOnly: false, sources: new Set(), srcOpen: false, limit: PAGE, sheet: null, portalGroup: 'all', pwa: null, healthAll: false };
+const S = { data: null, tab: 'opps', theme: 'all', quick: 'open', state: '', rfpOnly: false, sources: new Set(), srcOpen: false, limit: PAGE, sheet: null, portalGroup: 'all', pwa: null, healthAll: false, filters: false, count: 0, installed: false };
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // Scraped links are untrusted: only absolute http(s) URLs become links (FE-14); anything else gives ''
@@ -1135,6 +1215,8 @@ function render() {
   const urgent = open.filter(o => { const n = daysUntil(o.deadline); return n !== null && n >= 0 && n <= 3; }).length;
   $('navOpps').textContent = counts.open;
   setBadge('bnNew', counts.new);
+  // installed app: the same count on its home-screen icon
+  if ('setAppBadge' in navigator) (counts.new ? navigator.setAppBadge(counts.new) : navigator.clearAppBadge()).catch(() => {});
   $('navAuto').hidden = !errs.length; $('bnAuto').hidden = !errs.length;
   $('errBanner').hidden = !errs.length;
   $('errBanner').innerHTML = errs.length ? `${icon('alert')}<div class="grow"><b>${errs.length} source${errs.length > 1 ? 's' : ''} failed in the last refresh</b><span class="muted">${esc(errs.join(' · '))}</span></div><button class="btn sm" data-action="tab" data-tab="automation">Details</button>` : '';
@@ -1294,6 +1376,7 @@ function renderBidStrips() {
 function renderFeed() {
   renderStats();
   const list = filtered();
+  S.count = list.length; renderFilterUI();
   if (!list.length) {
     $('feed').innerHTML = emptyHTML('search', 'Nothing matches these filters', 'Clear a filter, switch off “Relevant only” in Settings, or try another search.', '<button class="btn" data-action="reset">Reset filters</button>');
     $('moreBtn').hidden = true; return;
@@ -1325,11 +1408,13 @@ function cardHTML(o) {
   </article>`;
 }
 /* source filter: multi-select dropdown (nothing ticked = all sources) */
+const sourceNames = opps => [...new Set([...SOURCE_OPTIONS, ...opps.map(o => o.source).filter(x => x && !HIDDEN_SOURCES.has(x))])];
+const sourceCount = (opps, name) => opps.filter(o => isOpen(o) && relOK(o) && inSource(o, name)).length;
 function renderSourceMenu() {
   if (!S.data) return;
   const opps = S.data.opps || [], n = S.sources.size;
-  const names = [...new Set([...SOURCE_OPTIONS, ...opps.map(o => o.source).filter(x => x && !HIDDEN_SOURCES.has(x))])];
-  const cnt = name => opps.filter(o => isOpen(o) && relOK(o) && inSource(o, name)).length;
+  const names = sourceNames(opps);
+  const cnt = name => sourceCount(opps, name);
   $('sourceBtn').textContent = n === 0 ? 'All sources' : n === 1 ? [...S.sources][0] : `${n} sources`;
   $('sourceBtn').setAttribute('aria-expanded', String(S.srcOpen));
   const pop = $('sourcePop');
@@ -1343,6 +1428,56 @@ function renderSourceMenu() {
   pop.style.maxHeight = Math.max(160, innerHeight - r.bottom - 20) + 'px';
 }
 function closeSourceMenu() { if (S.srcOpen) { S.srcOpen = false; renderSourceMenu(); } }
+
+/* ── phones: one sheet for sort, themes, state and sources (the toolbar's selects sat off-screen there) ── */
+const SORTS = [['newest', 'Latest first'], ['deadline', 'Closing soonest'], ['rel', 'Best match'], ['rfp', 'RFPs first']];
+const activeFilters = () => (S.theme !== 'all' ? 1 : 0) + (S.state ? 1 : 0) + (S.sources.size ? 1 : 0) + (S.rfpOnly ? 1 : 0);
+function renderFilterUI() {
+  const n = activeFilters(), c = $('filterCount'), results = `${S.count} result${S.count === 1 ? '' : 's'}`;
+  c.hidden = !n; c.textContent = n;
+  $('resCount').textContent = results;
+  $('filterDone').textContent = `Show ${results}`;
+  const pill = (label, action, attrs = '') => `<span class="pill-filter">${esc(label)}<button data-action="${action}" ${attrs} aria-label="Clear ${esc(label)}">${icon('x', 'xs')}</button></span>`;
+  $('mPills').innerHTML = (S.theme !== 'all' ? pill(THEME_LABELS[S.theme] || S.theme, 'theme-filter', 'data-theme="all"') : '') +
+    (S.sources.size ? pill(S.sources.size === 1 ? [...S.sources][0] : `${S.sources.size} sources`, 'src-all') : '');
+  if (S.filters) renderFilterSheet();
+}
+function renderFilterSheet() {
+  const d = S.data; if (!d) return;
+  const opps = d.opps || [], sort = $('sortBy').value;
+  $('filterBody').innerHTML = `
+    <div class="f-sec"><h4>Sort by</h4><div class="f-opts">${SORTS.map(([v, l]) => `<button type="button" class="f-opt ${sort === v ? 'on' : ''}" data-action="sort-pick" data-sort="${v}" aria-pressed="${sort === v}">${l}</button>`).join('')}</div></div>
+    <div class="f-sec"><h4>Theme</h4><div class="chips">${$('themeChips').innerHTML}</div></div>
+    <div class="f-sec"><h4>State or UT</h4><select class="select" id="stateFilterM" aria-label="State or UT"><option value="">All states</option>${(d.regions || []).map(r => `<option value="${esc(r)}" ${S.state === r ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></div>
+    <div class="f-sec"><h4>Documents</h4><label class="msel-opt"><input type="checkbox" data-action="rfp-only" ${S.rfpOnly ? 'checked' : ''}><span>Only tenders with an RFP document</span><span class="n">${esc($('rfpCount').textContent)}</span></label></div>
+    <div class="f-sec"><h4>Sources</h4><div><label class="msel-opt"><input type="checkbox" data-action="src-all" ${S.sources.size ? '' : 'checked'}><span>All sources</span></label>${sourceNames(opps).map(x =>
+      `<label class="msel-opt"><input type="checkbox" data-action="src-toggle" data-src="${esc(x)}" ${S.sources.has(x) ? 'checked' : ''}><span>${esc(x)}</span><span class="n">${sourceCount(opps, x)}</span></label>`).join('')}</div></div>`;
+}
+function openFilters() {
+  if (!S.data) return;
+  closeDrawer(); closeNotif();
+  S.filters = true; renderFilterSheet();
+  $('scrim').classList.add('open'); $('filterSheet').classList.add('open');
+  document.body.style.overflow = 'hidden';
+  sheetOpened();
+}
+function closeFilters() {
+  if (!S.filters) return;
+  S.filters = false;
+  $('filterSheet').classList.remove('open');
+  if (!anySheet()) { $('scrim').classList.remove('open'); document.body.style.overflow = ''; }
+  sheetClosed();
+}
+
+/* Android's Back button closes an open sheet instead of leaving the app: one history entry stands for "a sheet is open" */
+const anySheet = () => !!S.sheet || S.filters || $('notifDrawer').classList.contains('open');
+let sheetHist = false;
+function sheetOpened() { if (!sheetHist) { sheetHist = true; history.pushState({ sheet: 1 }, ''); } }
+function sheetClosed() {
+  // after the click's own work: "close the inbox, open a tender" keeps the one entry
+  setTimeout(() => { if (!sheetHist || anySheet()) return; sheetHist = false; if (history.state && history.state.sheet) history.back(); }, 0);
+}
+window.addEventListener('popstate', () => { if (!sheetHist) return; sheetHist = false; closeDrawer(); closeNotif(); closeFilters(); });
 
 function checkedHTML(ts) {
   if (!ts) return '<span class="warn-text">Never checked</span>';
@@ -1384,7 +1519,7 @@ function renderAutomation() {
   const src = ((lr && lr.sources) || []).filter(x => !HIDDEN_SOURCES.has(x.name));
   $('sourceTable').innerHTML = src.length ? '<tr><th>Source</th><th>Status</th><th>Items</th><th>New</th><th>Time</th></tr>' + src.map(s => `<tr><td><b>${esc(s.name)}</b></td>
       <td>${stepStatusHTML(s)}</td>
-      <td class="mono">${s.enabled ? s.count : '—'}</td><td class="mono">${s.enabled ? s.new : '—'}</td><td class="mono">${s.enabled ? s.secs + 's' : '—'}</td></tr>`).join('')
+      <td class="mono" data-l="Items">${s.enabled ? s.count : '—'}</td><td class="mono" data-l="New">${s.enabled ? s.new : '—'}</td><td class="mono" data-l="Time">${s.enabled ? s.secs + 's' : '—'}</td></tr>`).join('')
     : '<tr><td class="dim">Per-source status appears after the next refresh.</td></tr>';
   const sch = d.schedules || [];
   $('scheduleHint').textContent = d.serverless ? 'In the cloud version Vercel runs a refresh twice a day; schedules below apply to the PC version.'
@@ -1446,7 +1581,7 @@ function renderHealth() {
       <td><span class="badge ${cls}">${esc(label)}</span> <span class="small">${esc(out)}${why ? ' (' + esc(why) + ')' : ''}, ${esc(ago(v.last_attempted))}</span>
         ${v.error ? `<div class="small muted">${esc(v.error)}</div>` : ''}
         <div class="small dim">${esc(streak)}Last results: ${esc(ago(v.last_successful))}. Last new tender: ${esc(ago(v.last_new_tender))}.</div></td>
-      <td class="small">${v.origin === 'pc' ? 'PC' : 'Cloud'}${v.stale ? ' <span class="badge b-warn">stale</span>' : ''}</td></tr>`; }).join('')
+      <td class="small" data-l="Ran on">${v.origin === 'pc' ? 'PC' : 'Cloud'}${v.stale ? ' <span class="badge b-warn">stale</span>' : ''}</td></tr>`; }).join('')
     : '<tr><td class="dim">No problems in the last runs.</td></tr>';
 }
 
@@ -1495,6 +1630,7 @@ function openNotif() {
   if ($('drawer').classList.contains('open')) closeDrawer();
   renderNotif();
   $('scrim').classList.add('open'); $('notifDrawer').classList.add('open');
+  sheetOpened();
   document.body.style.overflow = 'hidden';
   store.set('notif_seen', String(Date.now() / 1000));
   updateNotifBadge();
@@ -1502,12 +1638,13 @@ function openNotif() {
 function closeNotif() {
   $('notifDrawer').classList.remove('open');
   if (!$('drawer').classList.contains('open')) { $('scrim').classList.remove('open'); document.body.style.overflow = ''; }
+  sheetClosed();
 }
 
 /* ── push notifications ───────────────────────────────── */
 const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
-const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent);
+const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 function b64ToBytes(s) { const pad = '='.repeat((4 - s.length % 4) % 4); const raw = atob((s + pad).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(raw, c => c.charCodeAt(0)); }
 async function currentSub() {
   if (!pushSupported()) return null;
@@ -1569,6 +1706,7 @@ async function disablePush() {
 function openDrawer(id) {
   const o = byId(id); if (!o) return;
   S.sheet = o;
+  sheetOpened();
   $('dMeta').innerHTML = `<span class="score ${scoreCls(o.relevance)}">${o.relevance}</span>` + metaHTML(o);
   $('dTitle').textContent = o.title;
   $('dAuth').innerHTML = `${icon('building', 'xs')}<span>${esc(o.authority || '—')}</span>`;
@@ -1651,21 +1789,19 @@ function openDrawer(id) {
   document.body.style.overflow = 'hidden';
   if (isNew(o) || isUpdated(o)) { o.reviewed_at = Date.now() / 1000 + 1; queueReview(o.id); }
 }
-function closeDrawer() { $('scrim').classList.remove('open'); $('drawer').classList.remove('open'); document.body.style.overflow = ''; S.sheet = null; }
-/* swipe down on the sheet handle / header to close (mobile bottom sheet) */
+function closeDrawer() { $('scrim').classList.remove('open'); $('drawer').classList.remove('open'); document.body.style.overflow = ''; S.sheet = null; sheetClosed(); }
+/* swipe down on a sheet's handle / header to close it (tender, inbox, filters) */
 (() => {
   let y0 = null;
-  const drawer = () => $('drawer');
   document.addEventListener('touchstart', e => {
-    if (!S.sheet || e.touches.length !== 1) { y0 = null; return; }
-    const t = e.target.closest('.drawer-head, .handle');
+    const t = e.touches.length === 1 && e.target.closest('.drawer.open .drawer-head, .drawer.open .handle');
     y0 = t ? e.touches[0].clientY : null;
   }, { passive: true });
   document.addEventListener('touchend', e => {
-    if (y0 === null || !S.sheet) return;
+    if (y0 === null) return;
     const dy = (e.changedTouches[0] || {}).clientY - y0;
     y0 = null;
-    if (dy > 90) closeDrawer();
+    if (dy > 90) ACTIONS.close();
   }, { passive: true });
 })();
 
@@ -1737,7 +1873,27 @@ async function downloadExport(fmt) {
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
   } catch (e) { toast('Export failed: ' + e.message); }
 }
-function setTheme(t) { document.documentElement.dataset.theme = t; store.set('app_theme', t); }
+const THEME_BG = { dark: '#1d2027', light: '#faf8f4' };
+function setTheme(t) {
+  document.documentElement.dataset.theme = t; store.set('app_theme', t);
+  // the phone's status bar follows the theme picked here, not only the system setting
+  document.querySelectorAll('meta[name="theme-color"]').forEach(m => { m.content = THEME_BG[t] || THEME_BG.dark; });
+}
+
+/* ── install help: Android has the browser's prompt, iPhone has none and needs the steps spelled out ── */
+function renderInstall() {
+  const act = $('installAct'), body = $('installBody');
+  act.innerHTML = '';
+  if (isStandalone() || S.installed) { body.innerHTML = `<div class="ok-line">${icon('check', 'sm')}<span>Installed on this device. Open it from the home screen or the app list.</span></div>`; return; }
+  if (S.pwa) {
+    act.innerHTML = `<button class="btn sm primary" data-action="install">${icon('download', 'sm')}Install</button>`;
+    body.innerHTML = '<p class="desc" style="margin:0">Opens full screen from the home screen, keeps the last list for reading offline, and can show new-tender alerts.</p>';
+    return;
+  }
+  body.innerHTML = isIOS()
+    ? '<p class="desc" style="margin:0">On iPhone and iPad the app is added from the browser’s Share menu:</p><ol class="how"><li>Tap the <b>Share</b> button (a square with an arrow pointing up).</li><li>Scroll down and tap <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>. Tender Radar then opens from its own icon.</li></ol><p class="desc" style="margin:8px 0 0">Alerts on iPhone work only from the installed app.</p>'
+    : '<p class="desc" style="margin:0">Open the browser’s menu (⋮ or ⋯) and choose <b>Install app</b> or <b>Add to Home screen</b>. If it is already installed, open it from its icon.</p>';
+}
 
 const ACTIONS = {
   tab: el => navigateTab(el.dataset.tab),
@@ -1761,7 +1917,11 @@ const ACTIONS = {
   'src-all': () => { S.sources.clear(); S.limit = PAGE; render(); },
   'src-toggle': el => { const x = el.dataset.src; S.sources.has(x) ? S.sources.delete(x) : S.sources.add(x); S.limit = PAGE; render(); },
   open: el => { closeNotif(); openDrawer(el.dataset.id); },
-  close: () => { closeDrawer(); closeNotif(); },
+  close: () => { closeDrawer(); closeNotif(); closeFilters(); },
+  filters: openFilters,
+  'filters-close': closeFilters,
+  'sort-pick': el => { $('sortBy').value = el.dataset.sort; store.set('sort', el.dataset.sort); renderFeed(); },
+  'to-top': () => window.scrollTo({ top: 0, behavior: 'smooth' }),
   notif: openNotif,
   'notif-close': closeNotif,
   star: el => toggleStar(el.dataset.id || S.sheet?.id),
@@ -1781,8 +1941,13 @@ const ACTIONS = {
   'dismiss-doc': () => { $('docNote').hidden = true; },
   export: el => downloadExport(el.dataset.fmt),
   theme: () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'),
-  install: () => { if (S.pwa) { S.pwa.prompt(); S.pwa.userChoice.finally(() => { S.pwa = null; $('installBtn').hidden = true; $('pwaBanner').hidden = true; }); }
-    else toast('On iPhone: tap Share in Safari, then “Add to Home Screen”'); },
+  install: () => {
+    if (S.pwa) { const p = S.pwa; p.prompt(); p.userChoice.finally(() => { S.pwa = null; $('installBtn').hidden = true; $('pwaBanner').hidden = true; renderInstall(); }); return; }
+    // no browser prompt (iPhone, or a browser without one): show the steps in Settings
+    $('pwaBanner').hidden = true; store.set('pwa_dismissed', '1');
+    navigateTab('automation');
+    const panel = $('installPanel'); panel.classList.add('flash'); setTimeout(() => panel.classList.remove('flash'), 1700);
+  },
   'dismiss-pwa': () => { $('pwaBanner').hidden = true; store.set('pwa_dismissed', '1'); },
   'review-all': async () => { try { const r = await api('/api/review_all', { method: 'POST' }); toast(`Marked ${r.reviewed} as seen`); loadData(); } catch (e) { toast('Could not save: ' + e.message); } },
   'edit-deadline': async () => { const o = S.sheet; if (!o) return; const value = $('editDeadline').value, reason = $('editReason').value.trim();
@@ -1898,6 +2063,7 @@ document.addEventListener('click', e => {
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && S.srcOpen) closeSourceMenu();
   if (e.key === 'Escape' && S.sheet) closeDrawer();
+  if (e.key === 'Escape' && S.filters) closeFilters();
   if (e.key === 'Escape' && $('notifDrawer').classList.contains('open')) closeNotif();
   const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
   if (e.key === '/' && !typing) { e.preventDefault(); navigateTab('opps'); (matchMedia('(min-width: 1024px)').matches ? $('searchQ') : $('searchM')).focus(); }
@@ -1912,6 +2078,7 @@ $('searchQ').addEventListener('input', onSearch); $('searchM').addEventListener(
 $('stateSearch').addEventListener('input', () => S.data && renderStates());
 $('portalSearch').addEventListener('input', () => S.data && renderPortals());
 $('stateFilter').addEventListener('change', e => { S.state = e.target.value; S.limit = PAGE; render(); });
+document.addEventListener('change', e => { if (e.target.id === 'stateFilterM') { S.state = e.target.value; S.limit = PAGE; render(); } });
 $('sortBy').addEventListener('change', e => { store.set('sort', e.target.value); renderFeed(); });
 $('relevantOnly').addEventListener('change', e => { store.set('rel_only', e.target.checked ? '1' : '0'); S.limit = PAGE; render(); });
 $('relEverywhere').addEventListener('change', e => { store.set('rel_everywhere', e.target.checked ? '1' : '0'); render(); });
@@ -1919,17 +2086,21 @@ $('cronPreset').addEventListener('change', e => $('cronCustom').hidden = e.targe
 // a tap on a phone alert opens #opp=<id> (that tender) or #inbox (the alerts inbox) (FE-17)
 function routeHash() {
   const h = location.hash.slice(1);
-  if (h.startsWith('opp=')) { navigateTab('opps', false); if (S.data) { const id = decodeURIComponent(h.slice(4)); if (byId(id)) openDrawer(id); else toast('That tender is no longer in the list'); history.replaceState(null, '', '#opps'); } return; }
-  if (h === 'inbox') { navigateTab('opps', false); if (S.data) { openNotif(); history.replaceState(null, '', '#opps'); } return; }
+  // the address is tidied before a sheet opens: the sheet adds its own history entry for the Back button
+  if (h.startsWith('opp=')) { navigateTab('opps', false); if (S.data) { const id = decodeURIComponent(h.slice(4)); history.replaceState(null, '', '#opps'); if (byId(id)) openDrawer(id); else toast('That tender is no longer in the list'); } return; }
+  if (h === 'inbox') { navigateTab('opps', false); if (S.data) { history.replaceState(null, '', '#opps'); openNotif(); } return; }
+  if (h === 'closing') { history.replaceState(null, '', '#opps'); S.quick = 'soon'; $('sortBy').value = 'deadline'; S.limit = PAGE; navigateTab('opps', false); if (S.data) render(); return; }
   navigateTab(h, false);
 }
 window.addEventListener('hashchange', routeHash);
 window.addEventListener('online', loadData);
 window.addEventListener('resize', closeSourceMenu);
 window.addEventListener('scroll', closeSourceMenu, { passive: true });
+window.addEventListener('scroll', () => { $('toTop').hidden = window.scrollY < 700; }, { passive: true });
 
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
-window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); S.pwa = e; $('installBtn').hidden = false; if (!store.get('pwa_dismissed')) $('pwaBanner').hidden = false; });
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); S.pwa = e; $('installBtn').hidden = false; if (!store.get('pwa_dismissed')) $('pwaBanner').hidden = false; renderInstall(); });
+window.addEventListener('appinstalled', () => { S.pwa = null; S.installed = true; $('installBtn').hidden = true; $('pwaBanner').hidden = true; renderInstall(); toast('Tender Radar is installed'); });
 
 (function init() {
   paintIcons();
@@ -1940,6 +2111,9 @@ window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); S.pwa 
   $('relevantOnly').checked = store.get('rel_only', '1') === '1';
   $('relEverywhere').checked = store.get('rel_everywhere', '1') === '1';
   $('sortBy').value = userSort();
+  renderInstall();
+  // iPhone never offers an install prompt: the banner leads to the steps instead
+  if (isIOS() && !isStandalone() && !store.get('pwa_dismissed')) { $('pwaInstallBtn').textContent = 'How'; $('pwaBanner').hidden = false; }
   routeHash();
   loadData();
   setInterval(() => { if (!document.hidden && !S.sheet && !pollT && !signingIn) loadData(); }, 60000);

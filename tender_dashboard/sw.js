@@ -1,5 +1,5 @@
 /* Tender Radar PWA Service Worker */
-const CACHE_NAME = 'tender-radar-v10';  // v10: a removed showcase's image and older offline copies are dropped with the old cache
+const CACHE_NAME = 'tender-radar-v11';  // v11: the install details (name, colours, shortcuts) changed, so the saved copy of the old ones goes
 const STATIC_ASSETS = [
   '/',
   '/manifest.json',

@@ -67,6 +67,7 @@ Live at **https://tender-radar-tau.vercel.app** (Vercel project `adinos/tender-r
   Signing out also turns off this device's alerts and removes its offline copy of the list.
 - **Phone alerts:** open the site on the phone, install it (Android: **Install**; iPhone: **Share → Add to Home
   Screen**, iOS 16.4+), sign in, then tap **Turn on** in the alerts banner (or Settings → Phone & browser alerts).
+  Settings → **Install the app** shows the steps for the device in hand and says when it is already installed.
   New relevant tenders and deadline reminders arrive as push notifications even when the app is closed.
 - **Storage:** the database is saved to a private Vercel Blob store (`tender-radar-data`) after every change and
   restored after restarts, so shortlists, notes, checks and alert settings persist. `seed.db` (public tender data

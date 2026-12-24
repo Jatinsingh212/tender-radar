@@ -145,7 +145,9 @@ Line numbers refer to the code as of 2026-11-28 17:57.
   - There are no background threads: a refresh runs inside the request, and the Blob upload happens after the handler
     returns.
 - **Front end.**
-  - Hash routes `#opps #docs #nic #regions #coverage #automation` are used by the manifest shortcuts.
+  - Hash routes: the tabs `#opps #docs #regions #coverage #automation`, plus `#closing` (closing-soon view),
+    `#inbox` (alerts inbox) and `#opp=<id>` (one tender). The manifest shortcuts and the push alerts use them; an
+    unknown hash opens the tender list. `tests/test_mobile_pwa.py` checks every shortcut against `routeHash()`.
   - Every fetch path is relative, so one page serves both origins.
   - `sw.js` caches `/api/data` by its exact URL: bump `CACHE_NAME` whenever caching changes.
   - Deploy Vercel and Cloudflare `dist/` together.
@@ -347,6 +349,21 @@ Line numbers refer to the code as of 2026-11-28 17:57.
   `seed.db`, and the PC's push sends it again, so deleting it would not last: `lifecycle.RETIRED_IDS` keeps it out
   of `app.rows()` (page, exports, single-tender calls) and of `alert_worthy`. Do not serve any file of the app
   folder as a tender document again: `docfetch.valid_doc_value` accepts web links only.
+- **On a phone the toolbar is hidden; the Filter & sort sheet replaces it** (FE-20, 2026-12-24). Up to 1023 px
+  `#tab-opps .toolbar` is `display: none` and `renderFilterSheet()` offers sort, themes, state, RFP-only and
+  sources. A new filter or sort order added to the toolbar must be added to the sheet too (`SORTS` has to equal the
+  `#sortBy` options; a test checks). The phone rules are one block at the end of the style sheet, marked
+  "phone pass (FE-20)"; put phone changes there, not into the desktop rules.
+- **Every sheet owns one history entry, so the phone's Back button closes it.** `openDrawer`, `openNotif` and
+  `openFilters` call `sheetOpened()`; the three close functions call `sheetClosed()`. A new sheet must do both, be
+  counted in `anySheet()` and be closed by `ACTIONS.close` and the `popstate` handler. A deep link must call
+  `history.replaceState` before it opens its sheet: done after, it overwrites the sheet's entry and Back reopens
+  the sheet.
+- **The manifest's colours and the `theme-color` tags must equal the page's `--bg`** (`#1d2027` dark, `#faf8f4`
+  light; `THEME_BG` in the script). Change one and the splash screen or status bar no longer matches; a test
+  compares them. Bump `CACHE_NAME` when `manifest.json` changes.
+- **In the browser preview, opening the same address with only the hash changed does not reload the page.** Use
+  `location.reload()`; otherwise the old script and its state are still what is being looked at.
 - **The PC app's console window is its life.** If the window is closed, the app stops, and a refresh in progress
   saves nothing. Its output is not logged to a file. When fresh PC-source tenders stop, check that port 8090
   answers first.
