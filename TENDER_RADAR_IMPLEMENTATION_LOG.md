@@ -5,6 +5,56 @@ it back.
 
 ---
 
+## 2026-12-24 (close): The Cloudflare copy is retired
+
+**Instruction.** Owner, after asking "do we need cloudflare?" and being told what the copy did and cost: "Retire it.
+Delete the Pages project and remove its folder, tests and deploy steps".
+
+**What it was.** A Cloudflare Pages project (`tender-radar`, address `tender-radar-3lq.pages.dev`) set up on
+2026-11-25 because the owner asked to "deploy on cloudflare too". It served the page file and icons and forwarded
+every `/api/*` request to Vercel. The data, the refreshes, sign-in, alerts and storage were always Vercel's.
+
+**Done.**
+- Looked at the target first: `wrangler pages project list` showed three projects on the account. Only
+  `tender-radar` (domain `tender-radar-3lq.pages.dev`, no custom domain) was deleted, with
+  `wrangler pages project delete tender-radar --yes`: "Successfully deleted tender-radar". The two Manufacturing
+  Atlas projects are still listed and were not touched.
+- Repository: `tender_dashboard/cloudflare/` (`worker.js`, `build.mjs`, `wrangler.jsonc`, `package.json`, and the
+  untracked `dist/` and `.wrangler/`), `tests/worker/worker.test.mjs` and `tests/test_worker_node.py` are removed.
+  The CSP comparison between the two builds left `tests/test_phase12.py`; the worker lines left
+  `tests/test_fixes_20261224.py` and `tests/test_showcase_removed.py`.
+- `deploy_live.ps1` deploys Vercel only. `DEPLOYMENT_GUIDE.md`: one place where things run, one deploy command,
+  Vercel-only smoke tests, no Cloudflare roll-back row. `README.md`, `PROJECT_ARCHITECTURE.md`, the ignore files
+  and the engineering memory follow. The dated audits, the execution plan and older log entries keep their
+  mentions: they describe the app as it was.
+- Comments only in `app.py` (two) and `dashboard.html` (one) that explained behaviour by the Cloudflare copy. The
+  behaviour is unchanged: the cloud page still does not wait for `/api/refresh`.
+- Register: OPS-2 added; SEC-17 (one login-limiter key for all visitors of the copy) closed by the retirement.
+
+**What the owner should know.**
+- Anyone who used the old address must switch: remove the app installed from it, open
+  `https://tender-radar-tau.vercel.app`, install from there, sign in and turn alerts on again. A phone that keeps
+  the old app sees its saved page and the last saved list marked as an offline copy, and no new data.
+- The old address is free for anyone to register on Cloudflare Pages. A device that is still signed in there would
+  send its session cookie to whoever takes it. Changing the sign-in password, or `TENDER_SESSION_EPOCH`, signs every
+  device out and closes this; both are the owner's to do (the password change has been advised since 2026-12-24).
+
+**Evidence.**
+- Before: `/`, `/sw.js` and `/api/health` on the old address answered 200. After: `/` and `/api/health` answer 530
+  and the project is no longer listed. `https://tender-radar-tau.vercel.app/api/health`: ok, `last_refresh_at`
+  1798082005, unchanged.
+- `python -B -m pytest`: 605 passed, 1 skipped (on the second run; in the first, `test_xlsx_export_is_linear` failed on time alone: the
+  export answered 200 but took 303 s while the PC stalled and the whole suite took 7 minutes. That test passes on its
+  own in 6 s). New `tests/test_mirror_retired.py` (4 tests): the folder and its tests are
+  gone; the page, the server, the service worker, the manifest and the deploy script do not mention the old
+  address; the deploy script and the guide have one target.
+
+**Roll back.** The Pages project cannot be restored. To have a copy again: `git revert` this commit, create a
+Pages project (`wrangler pages project create <name> --production-branch main --force`) and deploy it; Cloudflare
+assigns the address, which may not be the old one.
+
+---
+
 ## 2026-12-24 (end of day): Phone pass: install help, a filter sheet, tenders on the first screen
 
 **Instruction.** Owner: "does this have PWA for mobile installment?, if not get it done and optimise for mobile UI/UX

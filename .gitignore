@@ -48,7 +48,6 @@ __pycache__/
 node_modules/
 .vercel/
 .wrangler/
-/tender_dashboard/cloudflare/dist/
 /tender_dashboard/inbox/
 
 # --- raw portal captures that carry session tokens (scrubbed copies live in tests/fixtures/) ---

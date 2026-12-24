@@ -1,6 +1,6 @@
 """Phase 12 (dashboard): the offline copy says how old it is and covers server errors, "Relevant only" can also apply
 to the strips, inbox and bell, the retired NIC showcase row is never listed or exported, the search understands prefixes,
-phrases and source:/ref:, and both sites send the same report-only CSP built from the page's inline-script hashes."""
+phrases and source:/ref:, and the page is sent with a report-only CSP built from its inline-script hashes."""
 import base64
 import hashlib
 import json
@@ -100,20 +100,3 @@ def test_vercel_sends_the_report_only_csp(client):
         assert "'sha256-" + base64.b64encode(hashlib.sha256(js.encode()).digest()).decode() + "'" in csp
     assert "connect-src 'self'" in csp and "frame-ancestors 'none'" in csp and "unsafe-eval" not in csp
 
-
-@pytest.mark.skipif(not NODE, reason="node is not installed")
-def test_cloudflare_build_writes_the_same_csp(tmp_path):
-    app_dir = tmp_path / "app"
-    (app_dir / "icons").mkdir(parents=True)
-    (app_dir / "cloudflare").mkdir()
-    shutil.copy(T.HERE + "/dashboard.html", app_dir / "dashboard.html")
-    for f in ("sw.js", "manifest.json"):
-        shutil.copy(os.path.join(T.HERE, f), app_dir / f)
-    (app_dir / "icons" / "icon-192.png").write_bytes(b"x")
-    for f in ("build.mjs", "worker.js"):
-        shutil.copy(os.path.join(T.HERE, "cloudflare", f), app_dir / "cloudflare" / f)
-    r = subprocess.run([NODE, "build.mjs"], cwd=str(app_dir / "cloudflare"), capture_output=True, text=True, timeout=60)
-    assert r.returncode == 0, r.stderr
-    worker = (app_dir / "cloudflare" / "dist" / "_worker.js").read_text(encoding="utf-8")
-    m = re.search(r"const PAGE_CSP = (\".*?\");", worker)
-    assert m and json.loads(m.group(1)) == A.page_csp(PAGE.encode("utf-8"))

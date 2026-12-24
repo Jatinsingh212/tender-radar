@@ -311,5 +311,3 @@ def test_the_page_carries_its_fixes_and_cannot_be_framed(client):
     c, A = client
     for path in ("/", "/api/health"):
         assert c.get(path).headers["x-frame-options"] == "DENY"
-    worker = (TD / "cloudflare" / "worker.js").read_text(encoding="utf-8")
-    assert "'X-Frame-Options': 'DENY'" in worker

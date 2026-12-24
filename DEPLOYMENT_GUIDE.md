@@ -9,7 +9,7 @@ with its own smoke test.
 
 | Piece | Where | Deployed with |
 |---|---|---|
-| API, data, cron, alerts | Vercel project in the Adinos team: `https://tender-radar-tau.vercel.app` (region bom1, `app.py`, `maxDuration` 300 s) | `vercel --prod --yes --scope adinos` from `tender_dashboard/` |
+| Page, service worker, icons, API, data, cron, alerts | Vercel project in the Adinos team: `https://tender-radar-tau.vercel.app` (region bom1, `app.py`, `maxDuration` 300 s) | `vercel --prod --yes --scope adinos` from `tender_dashboard/` |
 | Page, service worker, icons | Cloudflare Pages project `tender-radar`: `https://tender-radar-3lq.pages.dev` | `npm run deploy` in `tender_dashboard/cloudflare/` |
 | Worker that forwards the API | Same Cloudflare deploy (`worker.js` → `dist/_worker.js`). It forwards only `/api/*` and `/favicon.ico`. | Same |
 | Database | Private Vercel Blob object `tender-radar/tenders.db`; daily backups at `tender-radar/backups/daily-YYYY-MM-DD.db.gz` | Written by the app; nothing to deploy |
@@ -17,10 +17,15 @@ with its own smoke test.
 
 `DEPLOY_TENDER_RADAR.cmd` / `deploy_live.ps1` does everything in one go:
 1. rebuilds `seed.db` with `make_seed.py`;
-2. deploys Vercel;
-3. deploys Cloudflare.
+2. deploys Vercel.
 
 It uploads the working folder, so commit first.
+
+**One address since 2026-12-24.** A Cloudflare Pages copy (`tender-radar-3lq.pages.dev`, project `tender-radar`,
+folder `tender_dashboard/cloudflare/`) served the page and forwarded the API to Vercel from 2026-11-25. The owner
+retired it on 2026-12-24: the Pages project is deleted and the folder, its tests and its deploy step are gone. That
+address is no longer ours and someone else can register it, so never link to it. A device that used it must switch to
+the Vercel address (remove the old app, install again, sign in, turn alerts on).
 
 ## 2. Before deploying
 
@@ -40,44 +45,34 @@ python -B -I tools/asset_manifest.py check
 
 ## 3. Deploy
 
-Cloudflare (page, worker, service worker, icons):
-
-```powershell
-cd tender_dashboard/cloudflare; npm run deploy
-```
-
-Vercel (API, data, cron):
+Vercel (page, service worker, icons, API, data, cron):
 
 ```powershell
 cd tender_dashboard; vercel --prod --yes --scope adinos
 ```
 
-- Deploy Vercel first when an API change and a page change depend on each other. The page should never call an API
-  that does not exist yet.
 - A `config.toml` change needs a Vercel redeploy, because the app reads the config at import.
 
 ## 4. Smoke tests (no cookies, nothing that writes)
 
 ```powershell
-curl.exe -s -o NUL -w "%{http_code}\n" https://tender-radar-3lq.pages.dev//example.com/
-curl.exe -s https://tender-radar-3lq.pages.dev/api/health
 curl.exe -s https://tender-radar-tau.vercel.app/api/health
-curl.exe -s -o NUL -w "%{http_code} %{content_type}\n" https://tender-radar-3lq.pages.dev/
+curl.exe -s -o NUL -w "%{http_code} %{content_type}\n" https://tender-radar-tau.vercel.app/
 curl.exe -s -o NUL -w "%{http_code}\n" https://tender-radar-tau.vercel.app/api/data
 curl.exe -s -o NUL -w "%{http_code} %{content_type}\n" "https://tender-radar-tau.vercel.app/api/doc?id=nic:2025&which=bid"
 curl.exe -s -D - -o NUL https://tender-radar-tau.vercel.app/api/health
 ```
 
 Expected:
-1. `404`: the worker forwards nothing outside the API.
-2. and 3. `{"status":"ok","last_refresh_at":...}`. The short form means sign-in is configured. **Write down
+1. `{"status":"ok","last_refresh_at":...}`. The short form means sign-in is configured. **Write down
    `last_refresh_at` before the deploy and compare:** a smaller value afterwards means the new instance fell back to
    the seed instead of the saved copy. Roll back at once (section 5).
-4. `200 text/html`.
-5. `401`: data needs a session.
-6. `401`: documents need a session too. (Until 2026-12-24 this answered `200 application/pdf` with the bundled NIC
+2. `200 text/html`. For a page change, also compare the served page with the file, in Git Bash:
+   `curl -s https://tender-radar-tau.vercel.app/ | sha256sum` against `sha256sum tender_dashboard/dashboard.html`.
+3. `401`: data needs a session.
+4. `401`: documents need a session too. (Until 2026-12-24 this answered `200 application/pdf` with the bundled NIC
    PDF; the NIC 2025 showcase was removed then, and no file is served as a document without sign-in.)
-7. The headers include `Cache-Control: private, no-store`, `X-Content-Type-Options: nosniff` and
+5. The headers include `Cache-Control: private, no-store`, `X-Content-Type-Options: nosniff` and
    `Referrer-Policy: same-origin`.
 
 Then read the new deployment's log for errors: `vercel logs <deployment-url> --scope adinos`.
@@ -90,7 +85,6 @@ review state.
 | What | How |
 |---|---|
 | Vercel | Dashboard → project → Deployments → the previous production deployment → **Promote to Production**. Or `vercel rollback --scope adinos`. Instant; the data is untouched. |
-| Cloudflare | Dashboard → Workers & Pages → `tender-radar` → Deployments → the previous one → **Rollback to this deployment** |
 | Code | `git revert <commit>`, then deploy again |
 | One behaviour | Most Phase 1 changes have a switch (section 7). Change it and redeploy Vercel. |
 
@@ -130,14 +124,16 @@ Each one needs a Vercel redeploy to take effect.
 device must sign in again.
 
 The Cloudflare worker hole (SEC-1) was live until 2026-11-29. A session cookie could have been sent to another site
-through a crafted link. To invalidate every session:
+through a crafted link. The Cloudflare copy itself was retired on 2026-12-24; a device that is still signed in at its
+old address keeps that cookie until the session is revoked or expires, so revoke once more after the retirement (or
+change the password, which also signs every device out). To invalidate every session:
 
 1. Agree a moment with the manager. They will need to sign in again on every device.
 2. In Vercel → Settings → Environment Variables (Production), add `TENDER_SESSION_EPOCH` with any new value, for
    example today's date.
 3. Redeploy Vercel (section 3).
-4. On the manager's devices, clear site data for `tender-radar-3lq.pages.dev`, which also removes any
-   service worker planted through the hole. In Chrome: Settings → Privacy → Site settings → View permissions and
+4. On the manager's devices, clear site data for the retired address `tender-radar-3lq.pages.dev` if they ever
+   used it, which also removes its saved page and service worker. In Chrome: Settings → Privacy → Site settings → View permissions and
    data → search the site → Delete data. Then sign in again.
 
 ## 9. Things to know
@@ -146,7 +142,7 @@ through a crafted link. To invalidate every session:
   anyone runs `vercel` without `--prod`. If it is, a preview reads and writes the production database.
 - **Never run `vercel env pull`.** It rewrites `tender_dashboard/.env.local`, a credential file.
 - **GitHub** (since 2026-12-05): `main` is pushed to the private repository `Jatinsingh212/tender-radar`, a
-  copy of the code only; Vercel and Cloudflare are still deployed from this PC. The GitHub CLI here has several
+  copy of the code only; Vercel is still deployed from this PC. The GitHub CLI here has several
   accounts, so this repository's git config uses the GitHub CLI as its credential helper with the user name
   Jatinsingh212, and a plain `git push` fails instead of pushing as another account.
   **Every commit is pushed** (owner, 2026-12-05: "push every commit to github from now on"): the post-commit
@@ -161,7 +157,7 @@ through a crafted link. To invalidate every session:
 - **PC pushes** (Phase 10): each run sends only the rows that changed since the last acknowledged push, plus the
   ids it saw again; the full open book goes every `[push] mirror_every_days` (default 7, not in `config.toml`, so
   the default applies). `0` sends the full book on every run, as before.
-- **The service worker** keeps the page and the last tender list for offline use (cache `tender-radar-v8`). A
+- **The service worker** keeps the page and the last tender list for offline use (the cache name is `CACHE_NAME` in `sw.js`). A
   changed `sw.js` reaches each device on its next visit. A 401 removes the offline list, so a signed-out or revoked
   device stops showing tenders offline.
 

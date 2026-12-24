@@ -97,7 +97,6 @@ Line numbers refer to the code as of 2026-11-28 17:57.
 | Core logic | `tender_dashboard/tenders.py` | `db()`, `upsert()`, `score()`, `refresh()`, notifications, mirror/push |
 | Scrapers | `fetch_static.py` (43 portals), `fetch_stategep.py` (31 NIC-GeP portals: Playwright locally, `curl_cffi` serverless), CPPP / GeM / World Bank / ADB / UNDP in `tenders.py`, `fetch_gem_docs.py` (login, needs `gem_session.json`) | |
 | Cloud sync | `tender_dashboard/cloudsync.py` | One private Blob object `tender-radar/tenders.db`, whole-file PUT, last write wins |
-| Cloudflare mirror | `tender_dashboard/cloudflare/` | `build.mjs` copies the static files into `dist/` (`dashboard.html` → `index.html`). `worker.js` → `_worker.js` forwards every non-static path to Vercel. Deploy with `npm run deploy` (never `--force` after the first create). |
 | CAPTCHA solver | Root `server.py` (FastAPI :8000, `/solve`, `/feedback`, `/health`) + `models/` (672 MB) | Started by hand only. Its `.venv` scripts embed an old folder path. Mode `best` loads PyTorch and PARSeq. |
 | Inline solvers | `tender_dashboard/solver_inline.py` (CPPP int8), `onnx_solver.py`, GeP int8 loaded in `fetch_stategep.py:211-220` | Bundled in `models_quant/` |
 | Local runner | `RUN_TENDER_RADAR.cmd` (system Python, `app.py` only); `DEPLOY_TENDER_RADAR.cmd` / `deploy_live.ps1` (runs `make_seed.py`, `vercel --prod`, `npm run deploy`) | |
@@ -148,9 +147,8 @@ Line numbers refer to the code as of 2026-11-28 17:57.
   - Hash routes: the tabs `#opps #docs #regions #coverage #automation`, plus `#closing` (closing-soon view),
     `#inbox` (alerts inbox) and `#opp=<id>` (one tender). The manifest shortcuts and the push alerts use them; an
     unknown hash opens the tender list. `tests/test_mobile_pwa.py` checks every shortcut against `routeHash()`.
-  - Every fetch path is relative, so one page serves both origins.
+  - Every fetch path is relative. The page is served by `app.py` on Vercel and on the PC; there is no other copy.
   - `sw.js` caches `/api/data` by its exact URL: bump `CACHE_NAME` whenever caching changes.
-  - Deploy Vercel and Cloudflare `dist/` together.
   - The feed lists the latest tenders first unless the person picks another order (`userSort()`, stored as `sort`).
     "Latest" means the posting day: the portal's date, never later than the day the radar first saw the tender.
   - Saved preferences are moved to new defaults once per device through `prefs_v` (now `2`). Bump it only to force a
@@ -196,7 +194,7 @@ Line numbers refer to the code as of 2026-11-28 17:57.
   it against `models/`.
 - **Opening a tender drawer in the UI POSTs `/api/review`.** On production that writes user state and triggers a
   whole-database upload, so smoke tests must use direct `/api/doc?id=…` URLs and `curl` without cookies.
-- **The deploy scripts upload the working folder, not a commit.** The Cloudflare script uses `--commit-dirty=true`.
+- **The deploy script uploads the working folder, not a commit.**
   `deploy_live.ps1` also reads a `.vercel_deploy_token` file from the root or `tender_dashboard/`, so keep that file
   out of git and out of the Vercel bundle.
 - **A missing push key silently skips the push** (`tenders.py:1419-1420, 1550`, `fetch_stategep.py:352`). It does
@@ -213,8 +211,8 @@ Line numbers refer to the code as of 2026-11-28 17:57.
   which runs a full refresh (portals, then a push to production) whenever the last refresh is older than
   `refresh_hours`. Use `python -B tools/preview_safe.py`: a throwaway database, outbound connections blocked.
 - **`CF-Connecting-IP` is client-controlled on Vercel.** Anyone can call the Vercel origin directly and set it, so the
-  login limiter keys on the first `X-Forwarded-For` hop, which Vercel sets. Requests through the Cloudflare copy all
-  arrive from Cloudflare's address (SEC-17).
+  login limiter keys on the first `X-Forwarded-For` hop, which Vercel sets. (SEC-17, one shared key for visitors
+  of the Cloudflare copy, closed when that copy was retired.)
 - **Fakes of `requests` errors must carry the response:** `requests.HTTPError(..., response=self)`, as the real
   `raise_for_status()` does. Code that reads `e.response.status_code` silently takes the wrong branch otherwise.
 - **`python -m py_compile` writes a `.pyc` even with `-B`.** Delete it afterwards, or check syntax with
@@ -307,8 +305,7 @@ Line numbers refer to the code as of 2026-11-28 17:57.
   - Change its word lists only with the manager's sign-off on a before-and-after list
     (`tools/relevance_compare.py --draft <file>`: which tenders stop or start alerting), ideally with a new blind
     holdout. The labelled fixture is AI-labelled until D12.
-- **A Vercel deploy can upload and still create nothing** ("fetch failed"). Check `vercel ls` and redeploy; Cloudflare
-  may already serve the new page, so retry at once.
+- **A Vercel deploy can upload and still create nothing** ("fetch failed"). Check `vercel ls` and redeploy.
 - **The PC sends rows to production only through `push_rows()`.**
   - It sends changes since `meta.push_state.ack` plus the ids it saw again, and the full book weekly.
   - Never add another push loop.
@@ -321,17 +318,24 @@ Line numbers refer to the code as of 2026-11-28 17:57.
   go into the version, or polls will keep stale data.
 - **Portal requests in `fetch_static.py` go through `net.Polite`** (pacing, PC-only retries for GETs, circuit
   breaker). The tests switch its sleep off in `conftest.py`.
-- **The page's CSP is built from the hashes of its inline scripts** (`app.page_csp`, and `cloudflare/build.mjs` for
-  the worker).
-  - Editing a script changes its hash, and both builds follow automatically.
-  - An external script or a new host needs the policy changed in both places.
-  - `tests/test_phase12.py` checks that the two are equal.
+- **The page's CSP is built from the hashes of its inline scripts** (`app.page_csp`, at request time).
+  - Editing a script changes its hash, and the policy follows automatically.
+  - An external script or a new host needs the policy changed (`CSP_BASE` in `app.py`).
 - **Bump `CACHE_NAME` in `sw.js` whenever the offline copy's format changes** (now v9, with `X-Cached-At`).
 - **A cloud refresh must finish and save inside 300 s, or everything it did is lost** (2026-11-30 12:03).
   - Every part after the steps needs a time bound: the rescore works in slices, the links can wait.
   - Test a cloud run end to end after any change to refresh().
-- **Cloudflare answers 524 after about 100 s while the Vercel run goes on.** The cloud page must never wait for
-  `/api/refresh`.
+- **The cloud page must never wait for `/api/refresh`.** The run takes minutes and outlasts connections (the
+  retired Cloudflare copy cut them at about 100 s); the page watches for the new results instead.
+- **The Cloudflare copy is retired** (owner, 2026-12-24: "Retire it. Delete the Pages project and remove its
+  folder, tests and deploy steps"). The Pages project `tender-radar` is deleted; `tender_dashboard/cloudflare/`,
+  `tests/worker/` and `tests/test_worker_node.py` are gone; a deploy is the Vercel deploy alone.
+  - `tender-radar-3lq.pages.dev` is no longer ours and can be registered by someone else. Never link to it, and do
+    not use it in tests or smoke checks.
+  - A device still signed in at that address keeps its cookie until the session is revoked or expires. Changing the
+    password or `TENDER_SESSION_EPOCH` (the owner's to do) signs every device out and ends that.
+  - Do not set the copy up again without the owner asking. The same account still hosts the Manufacturing Atlas
+    Pages projects: `wrangler pages project list` shows them; never delete or deploy to those from here.
 - **Start the PC app outside the tools.** The user double-clicks `RUN_TENDER_RADAR.cmd`, or the tools use a one-off
   scheduled task (Register-ScheduledTask + Start-ScheduledTask, then Unregister). Anything started from the tools'
   shell dies with it, even through explorer.exe.
@@ -427,7 +431,7 @@ Recorded as they are made. Plan section 5 lists D1-D18 with their defaults.
 | Feedback label manifest | `python -B -I tools/feedback_manifest.py` |
 | Look at the page safely | `python -B tools/preview_safe.py` (launch entry `tender-preview-safe`, http://127.0.0.1:8771; includes sample source health) |
 | Migrate a copy of a database | `python -B -c "import sys,sqlite3; sys.path.insert(0,'tender_dashboard'); import migrations as M; print(M.ensure(sqlite3.connect(sys.argv[1])))" <copy.db>` (only ever on a copy) |
-| Deploy, smoke test, roll back | `DEPLOYMENT_GUIDE.md` sections 3-5 (these do contact Vercel and Cloudflare) |
+| Deploy, smoke test, roll back | `DEPLOYMENT_GUIDE.md` sections 3-5 (these do contact Vercel) |
 
 - The hooks live in `.git/hooks`, which is not versioned. Run `python -B -I tools/install_hooks.py` after every
   fresh clone or worktree. It installs two hooks: pre-commit runs the secret scan, and post-commit pushes every

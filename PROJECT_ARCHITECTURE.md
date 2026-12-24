@@ -22,7 +22,6 @@ through a mobile-friendly PWA.
 | Scrapers | `fetch_static.py` (43 portal fetchers); `fetch_stategep.py` (31 NIC-GeP portals); CPPP, GeM, World Bank, ADB and UNDP in `tenders.py`; `fetch_gem_docs.py` | Produce item dicts for `upsert()` |
 | Cloud sync | `tender_dashboard/cloudsync.py` | Restores and uploads the whole SQLite file to one private Vercel Blob object |
 | Front end | `dashboard.html` (single file: HTML, CSS, JS), `sw.js`, `manifest.json`, `icons/` | Installable PWA. Loads everything from `/api/data`, filters on the client, caches `/api/data` for offline use. |
-| Cloudflare mirror | `tender_dashboard/cloudflare/` (`worker.js`, `build.mjs`, `wrangler.jsonc`) | Pages site that serves the static files and forwards every other path to Vercel |
 | CAPTCHA solver (optional) | Root `server.py`, `onnx_ensemble.py`, `voting.py`, `parseq_model.py`, `models/` | FastAPI on 127.0.0.1:8000 (`/solve`, `/feedback`, `/health`), modes `best`/`fast`/`cppp`/`stategep`. Started by hand. |
 | Inline solvers | `solver_inline.py`, `onnx_solver.py`, `models_quant/*.onnx` (int8) | In-process ONNX fallback for CPPP and serverless GeP |
 | Model research | Root `train.py`, `improve.py`, `generate_*_data.py`, `kaggle_*`, `data/`, `kaggle*/` | Training and evaluation of the CAPTCHA models. Not part of the running product. |
@@ -34,10 +33,8 @@ through a mobile-friendly PWA.
  Manager (phone / browser)
         │ https
         ▼
- Cloudflare Pages  tender-radar-3lq.pages.dev        static files from cloudflare/dist/ (built by build.mjs)
-        │  every other path: forwarded with its headers by _worker.js
-        ▼
- Vercel  tender-radar-tau.vercel.app  (region bom1, app.py, maxDuration 300 s)
+ Vercel  tender-radar-tau.vercel.app  (region bom1, app.py, maxDuration 300 s; serves the page and its files too.
+        │                              A Cloudflare Pages copy in front of it was retired on 2026-12-24.)
         │  /tmp/tenders.db   <── restore at cold start, upload after writes ──>  Vercel Blob (private)
         │                                                                       tender-radar/tenders.db
         ▲  GET /api/cron  (Authorization: Bearer CRON_SECRET)  ← Vercel Cron 02:30 and 14:30 UTC

@@ -2,7 +2,7 @@
 sidebar entry, the tab and the bundled PDF"). It was a publication card on two pages, a sidebar entry and banner, a
 tab, a mobile-navigation entry, a pinned row and a bundled 5.1 MB PDF with its banner image.
 
-These tests keep it out of the page, the server, the Cloudflare mirror, the offline cache and the bundle. The row it
+These tests keep it out of the page, the server, the offline cache and the bundle. The row it
 was stored as ("nic:2025") is still in databases and in the seed, and the PC's push sends it again, so it is not
 deleted: it is skipped wherever rows are read and in alerts (lifecycle.RETIRED_IDS)."""
 import json
@@ -39,10 +39,8 @@ def test_the_bundled_files_are_gone():
     assert not os.path.exists(os.path.join(ROOT, "NIC_2025_Final.pdf"))
 
 
-def test_the_mirror_and_the_offline_cache_no_longer_carry_it():
-    for name in ("sw.js", os.path.join("cloudflare", "worker.js"), os.path.join("cloudflare", "build.mjs")):
-        text = _read(name)
-        assert [t for t in TRACES if t in text] == [], name
+def test_the_offline_cache_no_longer_carries_it():
+    assert [t for t in TRACES if t in _read("sw.js")] == []
     version = int(re.search(r"const CACHE_NAME = 'tender-radar-v(\d+)'", _read("sw.js")).group(1))
     assert version >= 10    # a new cache name makes phones drop the banner and any offline copy with the old row
 

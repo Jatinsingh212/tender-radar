@@ -14,10 +14,7 @@ make_seed.py
 .env*
 api/
 
-# Cloudflare Pages proxy (deployed separately with wrangler)
-cloudflare/
-
-# never deployed (plan Phase 1, SEC-9/TD-9/REV-3): local-only secrets and tokens, the Cloudflare cache, debug files
+# never deployed (plan Phase 1, SEC-9/TD-9/REV-3): local-only secrets and tokens, a wrangler cache, debug files
 config.local.toml
 config.example.toml
 gem_session.json

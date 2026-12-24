@@ -12,5 +12,3 @@ seed.db
 .vercel
 .env*
 
-cloudflare/dist/
-cloudflare/.wrangler/

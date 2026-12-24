@@ -154,8 +154,7 @@ async def login(request: Request, response: Response, username: str = Body(""), 
     if not AUTH_ON:
         return {"ok": True, "user": ""}
     # Keyed on X-Forwarded-For, which Vercel sets and a caller cannot forge. A client-sent CF-Connecting-IP would let
-    # every guess start a fresh bucket (review of 8bac8a8), so it is not used. Behind the Cloudflare worker visitors
-    # share Cloudflare's address; a per-visitor key needs a worker-signed header (open item).
+    # every guess start a fresh bucket (review of 8bac8a8), so it is not used.
     ip = request.headers.get("x-forwarded-for", request.client.host if request.client else "?").split(",")[0].strip()
     now = time.time()
     if len(login_failures) > 1000:  # bounded memory: forget clients with no recent failures
@@ -586,8 +585,8 @@ CSP_BASE = ("default-src 'self'; script-src 'self' {hashes}; style-src 'self' 'u
 
 def page_csp(page_bytes):
     """The page's Content-Security-Policy (plan Phase 12 item 3): its inline scripts by hash, everything else from
-    this site, styles also inline (style attributes) and Google Fonts. cloudflare/build.mjs builds the same policy for
-    the Cloudflare copy. Sent as Report-Only first: a wrong policy would blank the single-file page."""
+    this site, styles also inline (style attributes) and Google Fonts. Sent as Report-Only first: a wrong policy would
+    blank the single-file page."""
     import base64
     import re as _re
     text = page_bytes.decode("utf-8")

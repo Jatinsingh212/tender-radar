@@ -1842,7 +1842,7 @@ async function poll() {
     }
   } catch (e) { clearInterval(pollT); pollT = null; $('refreshBtn').classList.remove('spin'); }
 }
-// The cloud runs a refresh inside the request, and Cloudflare gives up waiting after about 100 s (HTTP 524) while
+// The cloud runs a refresh inside the request, which takes minutes and can outlast the phone's connection while
 // the run goes on: so the cloud page does not wait for the answer, it watches for the new results instead.
 async function cloudRefresh() {
   const before = ((S.data && S.data.last_refresh) || {}).at || 0;

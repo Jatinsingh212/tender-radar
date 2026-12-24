@@ -1,6 +1,6 @@
-# Deploy Tender Radar, the same way as the Manufacturing Atlas:
-#   1. backend + API on Vercel (team Adinos)  ->  https://tender-radar-tau.vercel.app
-#   2. the page on Cloudflare Pages, API forwarded to Vercel  ->  https://tender-radar-3lq.pages.dev
+# Deploy Tender Radar: the page, the API and the data all run on Vercel (team Adinos)
+#   ->  https://tender-radar-tau.vercel.app
+# (The Cloudflare Pages copy was retired on 2026-12-24; there is no second deploy.)
 # Run from your own desktop (double-click DEPLOY_TENDER_RADAR.cmd): a Vercel login, if needed, opens a browser.
 $ErrorActionPreference = 'Continue'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -18,7 +18,7 @@ function Stop-Deploy($code) {
 }
 
 Write-Host ""
-Write-Host "  Tender Radar - production deploy (Vercel, then Cloudflare)" -ForegroundColor Cyan
+Write-Host "  Tender Radar - production deploy (Vercel)" -ForegroundColor Cyan
 
 # 1. Seed snapshot: public tender data only, used by Vercel if it has no saved database yet
 Write-Host "  Preparing seed snapshot (make_seed.py)..." -ForegroundColor Gray
@@ -47,25 +47,13 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 Write-Host ""
-Write-Host "  [1/2] Deploying the backend to Vercel..." -ForegroundColor Cyan
+Write-Host "  Deploying to Vercel..." -ForegroundColor Cyan
 vercel @vercelArgs
 if ($LASTEXITCODE -ne 0) {
-    Write-Host "  Vercel deploy failed (exit $LASTEXITCODE). Cloudflare was not touched. The log above has the details." -ForegroundColor Red
+    Write-Host "  Vercel deploy failed (exit $LASTEXITCODE). The log above has the details." -ForegroundColor Red
     Stop-Deploy 1
 }
 
-# 3. Cloudflare Pages: the page and its files; the API is forwarded to Vercel (see tender_dashboard\cloudflare)
 Write-Host ""
-Write-Host "  [2/2] Deploying the page to Cloudflare..." -ForegroundColor Cyan
-Push-Location (Join-Path $app 'cloudflare')
-npm run deploy
-$cf = $LASTEXITCODE
-Pop-Location
-
-Write-Host ""
-if ($cf -eq 0) {
-    Write-Host "  Deploy finished. Live at https://tender-radar-3lq.pages.dev (and https://tender-radar-tau.vercel.app)." -ForegroundColor Green
-    Stop-Deploy 0
-}
-Write-Host "  Vercel is live, but the Cloudflare deploy failed (exit $cf). Run 'npm run deploy' in tender_dashboard\cloudflare (wrangler login if asked)." -ForegroundColor Red
-Stop-Deploy 1
+Write-Host "  Deploy finished. Live at https://tender-radar-tau.vercel.app." -ForegroundColor Green
+Stop-Deploy 0
