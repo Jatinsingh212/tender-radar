@@ -56,6 +56,15 @@ mahatenders.gov.in); the pages are kept outside the repository, the decoded list
 system Python lacks; it passes under `.venv`). New: `tests/test_cppp_public.py` (10), `tests/test_fixes_20261224.py`
 (16), two session tests in `tests/test_app_phase1.py`. Page checked in the safe preview (no console errors).
 
+**Deployed.** Commit c902036, 2026-12-24 about 05:07 UTC: Vercel (`tender-radar-rbt608lqs-adinos.vercel.app`, the
+first `vercel deploy` answered "Not authorized" and the retry succeeded), then Cloudflare (`7ba66c33`). Smoke tests
+without cookies on both sites: `/api/health` ok with the same `last_refresh_at` as before the deploy (1798082005), so
+no fall-back to the seed; `/api/data` 401; `/api/me` `"user": ""`; the page's hash equals `dashboard.html` of the
+commit; `/icons/logo.png` 200 (it was 404: the logo commit had never been deployed); `X-Frame-Options: DENY`; the NIC
+PDF 200. **Not yet seen in production:** the first cloud run of the new CPPP step is the 14:30 UTC cron of
+2026-12-24. Check Settings, Sources & refresh, CPPP after it; from Vercel's address the portal may answer differently
+than it did from this PC.
+
 **Cloudflare only?** Researched against Cloudflare's documentation on 2026-12-24. Python Workers cannot run this app
 (no onnxruntime or curl_cffi, 128 MB). Cloudflare Containers can, with the database in R2: about 3-4 days of work,
 about $7-12 a month (Workers Paid is required), and one open risk: nothing pins outbound traffic to India, which the
