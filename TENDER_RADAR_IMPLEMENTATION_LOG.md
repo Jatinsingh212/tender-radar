@@ -68,7 +68,8 @@ than it did from this PC.
 **Cloudflare only?** Researched against Cloudflare's documentation on 2026-12-24. Python Workers cannot run this app
 (no onnxruntime or curl_cffi, 128 MB). Cloudflare Containers can, with the database in R2: about 3-4 days of work,
 about $7-12 a month (Workers Paid is required), and one open risk: nothing pins outbound traffic to India, which the
-government portals may require. Not started: it needs the owner's decision and a half-day egress test first.
+government portals may require. **Owner's decision, 2026-12-24: "vercel is fine".** Hosting stays on Vercel with the Cloudflare mirror; no
+migration and no egress test.
 
 **Not done.** The sign-in password was typed into the chat and is unchanged (credentials are the owner's to change).
 SYNC-1 (concurrent cloud writes), unpinned dependencies, the CSP still report-only, and the audit's lower-priority
