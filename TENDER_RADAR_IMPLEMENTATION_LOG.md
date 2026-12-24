@@ -49,6 +49,15 @@ every `/api/*` request to Vercel. The data, the refreshes, sign-in, alerts and s
   gone; the page, the server, the service worker, the manifest and the deploy script do not mention the old
   address; the deploy script and the guide have one target.
 
+**Deployed.** Commit b1ffa7d, 2026-12-24 11:18 UTC: Vercel only (`tender-radar-9kwrlwf0b-adinos.vercel.app`, target
+production, Ready), so that the live files equal the commit (the comment changes move the page's hash). Smoke tests
+without cookies at 11:19 UTC: `/api/health` ok with the same `last_refresh_at` as before the deploy (1798082005);
+the page answers 200 `text/html` and its hash equals `dashboard.html` (`f5730fdbac03`), with no mention of the old
+address; `/api/data`, `/api/doc` and `/api/notify/preview` 401; `/api/me` `"user": ""`; `sw.js` says
+`tender-radar-v11`; the manifest and an icon answer 200; the headers hold `Cache-Control: private, no-store`,
+`X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` and `X-Frame-Options: DENY`. The old address no
+longer connects (530 right after the deletion, then no answer). Not seen: the signed-in page in production.
+
 **Roll back.** The Pages project cannot be restored. To have a copy again: `git revert` this commit, create a
 Pages project (`wrangler pages project create <name> --production-branch main --force`) and deploy it; Cloudflare
 assigns the address, which may not be the old one.
