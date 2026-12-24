@@ -1,0 +1,100 @@
+{
+ "meta": {
+  "date": "2026-12-24",
+  "live": "tender_dashboard/relevance_v2.py",
+  "draft": "engineering/rel16/relevance_v2_draft.py",
+  "policy_draft": true
+ },
+ "totals": {
+  "Seed database (2026-11-26)": {
+   "rows": 5137,
+   "open": 1350,
+   "eligible_before": 529,
+   "eligible_after": 529,
+   "stop": 0,
+   "start": 0,
+   "score_changed": 1,
+   "crossed_25": 0
+  },
+  "CPPP lists 2026-12-24": {
+   "rows": 325,
+   "open": 325,
+   "eligible_before": 4,
+   "eligible_after": 4,
+   "stop": 0,
+   "start": 0,
+   "score_changed": 1,
+   "crossed_25": 0
+  },
+  "Maharashtra list 2026-12-24": {
+   "rows": 10,
+   "open": 10,
+   "eligible_before": 1,
+   "eligible_after": 0,
+   "stop": 1,
+   "start": 0,
+   "score_changed": 1,
+   "crossed_25": 1
+  },
+  "labelled set": {
+   "rows": 90,
+   "open": 0,
+   "eligible_before": 35,
+   "eligible_after": 35,
+   "stop": 0,
+   "start": 0,
+   "score_changed": 0,
+   "crossed_25": 0
+  }
+ },
+ "changed": [
+  {
+   "id": "exim:d4b3a825d5f3",
+   "set": "Seed database (2026-11-26)",
+   "source": "EXIM Bank",
+   "status": "open",
+   "deadline": "",
+   "label": "",
+   "title": "CORRIGENDUM 1 : REQUEST FOR PROPOSAL FOR SUPPLY, INSTALLATION, AND COMMISSIONING OF NETAPP STORAGE (AFF C60) FOR DISASTER RECOVERY (DR) SITE WITH 5 YEARS’ WARRANTY, GEM/2026/B/7996902",
+   "before": 15,
+   "after": 10,
+   "eligible_before": false,
+   "eligible_after": false,
+   "eligible_after_scorer_only": false,
+   "why_before": "+15 solicit[request for proposal]",
+   "why_after": "+15 solicit[request for proposal] goods/works cap 10[supply + installation/delivery wording]"
+  },
+  {
+   "id": "CPPP:3798",
+   "set": "CPPP lists 2026-12-24",
+   "source": "CPPP",
+   "status": "open",
+   "deadline": "",
+   "label": "",
+   "title": "Notice Inviting Expression of Interest (Eoi) For Selection of System Integrator Or Backend Partner For Supply, Installation, Testing And Commissioning Of Telecom Material In Connection With Provision Of 4 X 48 Ofc Backbone For Kavach or Lte In Various Sections Of Ahmedabad Division, Western Railway.",
+   "before": 15,
+   "after": 10,
+   "eligible_before": false,
+   "eligible_after": false,
+   "eligible_after_scorer_only": false,
+   "why_before": "+15 solicit[eoi,expression of interest]",
+   "why_after": "+15 solicit[eoi,expression of interest] goods/works cap 10[supply + installation/delivery wording]"
+  },
+  {
+   "id": "mhgep:PMC/IT/2026/23",
+   "set": "Maharashtra list 2026-12-24",
+   "source": "MH GeP",
+   "status": "open",
+   "deadline": "",
+   "label": "",
+   "title": "Supply, Installation and Commissioning of Desktop Computers, Multi-Function Printers, Sheet-Fed Scanners and UPS For PMC Schools in Prabhag No.37 B",
+   "before": 25,
+   "after": 0,
+   "eligible_before": true,
+   "eligible_after": false,
+   "eligible_after_scorer_only": false,
+   "why_before": "+25 PMU & programme management[pmc]",
+   "why_after": "goods/works cap 10[supply + installation/delivery wording]"
+  }
+ ]
+}

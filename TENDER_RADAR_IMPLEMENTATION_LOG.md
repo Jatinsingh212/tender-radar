@@ -5,6 +5,36 @@ it back.
 
 ---
 
+## 2026-12-24 (evening): REL-16 drafted for sign-off (scorer unchanged, nothing deployed)
+
+**Instruction.** Owner: "Prepare the fix. Draft both word changes with a before-and-after alert list; deploy nothing".
+
+**Done.** Everything is in `engineering/rel16/` and `tools/`; no file of the app changed.
+- `relevance_v2_draft.py` and `relevance_v2.patch`: rule R10 for the scorer. "supply" followed by installation,
+  delivery, erection, fixing, fitting, laying, testing or commissioning is goods wording whatever joins the words
+  (not after water/power/gas/energy/electricity); "PMC" next to a municipal word ("PMC schools", "PMC limits",
+  "Municipal Corporation (PMC)") earns nothing.
+- `tools/relevance_compare.py` (new): scores rows with the scorer in force and a draft, applies policy P5 to both
+  and writes the lists. It imports nothing of the app (the policy's word lists are read from `tenders.py` as text)
+  and opens a database only as a clean copy, read-only.
+- `compare_2026-12-24.md/.json`: 5,562 rows (seed database of 2026-11-26 read as a copy, the CPPP and Maharashtra
+  fixtures of today, the labelled set). **1 tender would stop alerting** (the Maharashtra goods tender, 25 to 0),
+  **0 would start**, 2 more scores move from 15 to 10; the labelled set keeps precision 0.906 and recall 1.0.
+- `REL-16_PROPOSAL.md`: the two changes in plain words, the lists, the known cost (a study worded like a purchase
+  loses 10 points, as with today's goods words), what the evidence does not show, and the steps to adopt or undo.
+
+**Not done, by design.** The scorer in force is untouched (`tests/test_rel16_draft.py::test_the_draft_is_not_in_force`
+pins that). No production data was read, the PC's `tenders.db` was not opened (its -wal/-shm files are present), no
+new blind set was drawn. The alert policy's own goods list has the same comma gap for World Bank CS / UNDP RFP
+notices; no row is affected, so it is described in the proposal and left out of the patch.
+
+**Evidence.** `python -B -m pytest`: 577 passed, 1 skipped. New `tests/test_rel16_draft.py` (18 tests).
+
+**Deployed.** Nothing. `main` is ahead of production only by files outside the Vercel bundle (`engineering/`,
+`tools/`, `tests/`, the records).
+
+---
+
 ## 2026-12-24 (later): The public state list no longer depends on the CAPTCHA switch
 
 **Instruction.** The owner pasted an independent review of 35e510e (nothing to fix; two findings) without further
