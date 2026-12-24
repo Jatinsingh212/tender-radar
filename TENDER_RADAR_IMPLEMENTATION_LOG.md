@@ -5,6 +5,70 @@ it back.
 
 ---
 
+## 2026-12-24 (latest): CAPTCHA solver audit (offline): built, not in use, portals block before CAPTCHAs
+
+**Instruction.** Owner: "is our captcha solver working and coming usage? if not why? do audit of our captcha solver
+on these tender and if not bypassing then train it and solve it and resolve this issue, the main purpose is not being
+served if this is not happening". Offline audit only: no live portal request, no training, no model/config change, no
+deploy.
+
+**Found.**
+- The solver code and bundled weights load and pass their offline tests. `tender_dashboard/models_quant/`
+  `rescrnn_{cppp,gep}_int8_noconv.onnx` (37 MB each; the old all-int8 files are the ones `.vercelignore` leaves out)
+  are shipped; `tools/asset_manifest.py check`: 319 recorded, 0 changed, 0 missing, 0 new. Offline runs: the GeP
+  model reads the three saved NIC fixtures as `kpbzp`, `spfn13`, `hyxhc6`; on `data/cppp_real` (labels are the old
+  model's own `model_text`) the CPPP model agrees 9/12.
+- In practice the solver is not being used and no portal has been solved:
+  - CPPP needs no CAPTCHA since the rebuild: `fetch_cppp2.py` reads the public lists and the step is not
+    CAPTCHA-gated (`tenders.py:2905-2911,3038-3039`).
+  - Local `tender_dashboard/tenders.db` (last refresh 2026-12-05): all 24 tried `GeP: <portal>` rows have
+    `last_successful` empty and `count` 0. Outcomes: `CAPTCHA_UNAVAILABLE`/`captcha_blank` (no usable image:
+    "Portal Maintenance" / "Important Notice ... under maintenance" pages, Goa 403), `ACCESS_RESTRICTED`
+    (maintenance), `TIMEOUT` (MH, UP), `NETWORK_FAILURE` (TN reset). The step's last result was
+    `ACCESS_RESTRICTED`/maintenance, 7 of 7 failed. `diagnostics/` holds the maintenance/403 pages saved 2026-12-05.
+  - `server_8000.log` is from 2026-10-05: 19 `/solve` calls total (14 `fast`, 5 `cppp`), **0 `stategep`**. The
+    FastAPI solver (`server.py` on the PC, port 8000) is not part of the Vercel app; the cloud GeP step solves
+    in-process (`fetch_stategep.py:533-625`).
+  - Verified feedback has never been written: `feedback/` holds only the 210 October `unverified_self_label` PNGs
+    (no `.json` sidecars, no `rejected/`). The PC GeP flow posts labels to the local solver's `/feedback` only when
+    it has a solver URL and an API key (`_GepSolver.label`, `fetch_stategep.py:186-197`); this workspace has neither
+    `CAPTCHA_API_KEY` nor `[captcha] api_key` nor `config.local.toml`. The cloud GeP flow
+    (`fetch_portal_serverless`) has no label call at all.
+- Real accuracy is poor: the only portal-verified real GeP image (`tests/fixtures/stategep/captchas/manual_captcha.png`,
+  human answer `jkp3zp` accepted by NIC on 2026-10-05) is read `kpbzp` (5 characters, confidence 0.87) and refused
+  by `captcha_image.answer_problem()` (length). The adversarial re-check's visual labels on 6 real NIC fixtures put
+  the model at 3/6 exact (engineering/baseline-2026-11-28/notes/captcha_ml_cml2_verify.md). The GeP model was already
+  trained on 25k synthetic GeP images (~95% synthetic); the synthetic-to-real gap remains. There is no real
+  portal-verified accuracy for the CPPP model, and thresholds stay uncalibrated (`min_confidence = 0`).
+- `models/thresholds.json` has no `stategep` key; `server.py` hard-codes a 0.80 default, which the fetchers ignore
+  while `min_confidence` is 0.
+
+**Done.** Documentation only: this entry, a memory bullet in section 0 and a note in the issues register. No code,
+config, model, weight, threshold or data file changed.
+
+**Evidence.** `python -B tools/asset_manifest.py check` -> 319 recorded, 0 changed, 0 missing, 0 new. `python -B -m
+pytest -q tests/test_phase3.py tests/test_phase4.py tests/test_solver_server.py` -> 73 passed in 80.75s. Local DB and
+`seed.db` opened only as temp copies; `server_8000.log`, `diagnostics/` and `engineering/` read in place. No live
+portal request, production read/write, push or deploy was made.
+
+**Deployed.** Nothing: documentation commit on `main` only (post-commit hook pushes to GitHub).
+
+**Not done.** Any live probe/solve/label collection needs a per-session written approval naming the portals, request
+cap and purpose, and covering CAPTCHA solving on live pages. Training/calibration needs independently labelled real
+CAPTCHAs: only 1 portal-verified real GeP label exists, and the 210 old `feedback/` files are `unverified_self_label`
+and must not be used. A reader for the rebuilt state portals (STATEGEP-5; new `/nggepnic_home_service/...` app) has
+to exist before any CAPTCHA can reach the solver, because today the tried pages answer maintenance/403/blank. The
+latest cloud-side source health (live Blob DB) was not read from development; the owner can read Settings -> Sources
+& refresh for the cloud `State portals (GeP)` / `GeP: ...` rows. Owner actions: (1) check those cloud rows; (2) if a
+bounded live collection is wanted, approve portals/caps/purpose in writing; (3) to collect labels from the PC worker,
+set the solver's `API_KEY` and the client's `CAPTCHA_API_KEY` (or `config.local.toml [captcha] api_key`) to the same
+value (credentials are not changed here); (4) approve/provide human labels for real GeP CAPTCHAs for a candidate
+fine-tune and later threshold calibration.
+
+**Roll back.** `git revert` this documentation-only commit; there is no code or data migration to undo.
+
+---
+
 ## 2026-12-24 (later): SRC-23: honest static sources, stable ids, enrichment back-off
 
 **Instruction.** The same day's audit instruction ("understand this project from scratch and do full audit of it ...

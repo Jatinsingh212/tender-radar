@@ -17,6 +17,17 @@ Line numbers refer to the code as of 2026-11-28 17:57.
 - **NIC state portals are moving to a new app too** (`/nggepnic_home_service/...`, seen on mahatenders.gov.in and
   eprocure.gov.in/eprocure/app). There the lists and the tender detail need a CAPTCHA; `fetch_stategep.py` does not
   know this portal yet (register: STATEGEP-5).
+- **CAPTCHA reality (audit 2026-12-24).** Only the GeP fetcher can call the solver now (CPPP's public lists need no
+  CAPTCHA; `fetch_cppp` is retired). The PC worker talks to the separate FastAPI solver (`server.py`, port 8000,
+  never deployed) and falls back to `models_quant/rescrnn_gep_int8_noconv.onnx`; the cloud serverless GeP step solves
+  only in-process. In the last local refresh (2026-12-05) every tried state portal failed before a CAPTCHA was solved
+  (maintenance/403/blank/no image; one portal 7/7 failed); `server_8000.log` (2026-10-05) has 19 solves and none in
+  `stategep` mode; `feedback/` still has only the 210 `unverified_self_label` files and no verified label has ever
+  been saved. Labels only reach `/feedback` from the PC flow when both the solver's `API_KEY` and the client's key
+  are set (none here); `fetch_portal_serverless` has no label call. On real NIC fixtures the GeP model gets 3/6
+  visual labels right and reads the sole portal-verified sample (`jkp3zp`) as `kpbzp` (5 chars, stopped by the
+  length check). Training/threshold calibration waits on approved live collection of real labelled CAPTCHAs and on
+  a reader for the rebuilt portals (STATEGEP-5); synthetic GeP training is already done and leaves the real gap.
 - The system Python has a broken `cryptography`; `.venv` has a working one (the PC app runs from `.venv`). One test
   is skipped under the system Python for that reason.
 - New contracts: `meta.alert_pending` holds new ids until their alert is sent; pushed rows carry `_seen`/`_changed`

@@ -32,6 +32,16 @@ How to read the table:
 | SRC-23 | P2 | Audit: only 5 static fetchers signal their records; DPIIT and ADB swallow errors; unstable ids (EEPC, REC, Coffee Board, DGFT, UNDP); no alert when a source stays broken; enrichment back-off lapses after a week; `dates.py` reads "15 Dec 17:00" as 2017 | in progress (2026-12-24 SRC-23 commit, `tests/test_src23_fixes.py`): structural record signals and `OutcomeError`/`Partial` in the static fetchers; stable ids with `legacy_id`/`legacy_ref` matched by `upsert()` without re-keying rows; enrichment attempts (failures included) back off 7→14→28→56 days (migration 8 `enrich_attempt`); `dates.py` reads ISO datetimes and no longer takes a time for a year. **Deferred:** the alert when a source stays broken — Source health stays display-only (`sourcehealth.py:14`); a notification is a policy change needing `/api/notify/preview?compare=<policy>` and the pending manager sign-offs (CHG-1/2/11, CHG-4/7, SRC-16) |
 | OPS-1 | P2 | The commit of 2026-12-05 (logo) was never deployed; nothing compares what is live with `main` | deployed with this change; the check is still manual (compare the page hash) |
 
+**CAPTCHA audit (2026-12-24, offline; details in the implementation log).** CPPP needs no solver since the rebuild.
+The GeP solver is not being reached: in the last local refresh (2026-12-05) every tried state portal failed on
+maintenance, 403, timeout/reset or "no usable CAPTCHA image", with no successful GeP run in the DB; `server_8000.log`
+is from 2026-10-05 (19 solves, none `stategep`); `feedback/` holds zero verified labels (only the 210
+`unverified_self_label` files). On real NIC fixtures the GeP model reads 3/6 visual labels right and misreads the
+only portal-verified one (`jkp3zp` -> `kpbzp`, stopped by the 6-character check). Labels reach the local solver's
+`/feedback` only when the solver and client API keys are configured (none here); the cloud GeP path records no
+labels. Live probing/solving and training/calibration wait on per-session approval naming portals/caps/purpose and on
+independently labelled real CAPTCHAs (plus a reader for the rebuilt state portals, STATEGEP-5).
+
 ## Phase 0: Safety net (4)
 
 | ID | Severity | Title | Category | Effort | Check | Note | Status |
