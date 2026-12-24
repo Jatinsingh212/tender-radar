@@ -5,6 +5,34 @@ it back.
 
 ---
 
+## 2026-12-24 (later): The public state list no longer depends on the CAPTCHA switch
+
+**Instruction.** The owner pasted an independent review of 35e510e (nothing to fix; two findings) without further
+words. Finding 3 offered a small change; finding 1 is recorded, not acted on.
+
+**Done.**
+- `[captcha] automation = "off"` used to skip the whole "State portals (GeP)" step, the CAPTCHA-free public list
+  included. Now the step runs while `[stategep] public` is on: `fetch_stategep._pass(captcha=False)` reads the
+  rebuilt portals' public lists, never calls the CAPTCHA route, records every other portal as
+  `CAPTCHA_UNAVAILABLE` / `switched_off` (not run) and lets the rotation move past it. With both switches off the
+  step is gated as before and nothing is requested. Automation is on in production, so nothing changes there today.
+- `refresh_steps` sends `captcha=False` to the GeP pass only when automation is off (fakes and callers that do not
+  know the argument are unaffected). DEPLOYMENT_GUIDE section 7 describes both switches.
+
+**Recorded, not changed (REL-16).** The review scored the 10 saved Maharashtra rows: 9 are dropped, one goods tender
+("Supply, Installation and Commissioning of Desktop Computers ... For PMC Schools") scores 25 and passes P5.
+Verified here: the comma keeps "supply installation" from matching, and "PMC" scores as project-management
+consultancy. The scorer's word lists change only with a new blind holdout and the manager's sign-off.
+
+**Evidence.** `python -B -m pytest`: 559 passed, 1 skipped. New: two refresh tests in `tests/test_refresh_phase1.py`
+(public list read with automation off; nothing run with both switches off) and one pass test in
+`tests/test_gep_public.py`; the fixture of `test_refresh_phase1.py` now forbids the CAPTCHA routes instead of the
+whole pass.
+
+**Roll back.** `git revert` this commit and redeploy Vercel (no page change, no data change).
+
+---
+
 ## 2026-12-24 (afternoon): State portals from the rebuilt portal's public list (no CAPTCHA)
 
 **Instruction.** The owner pasted the CAPTCHA solver audit (b9a0355: the solver is built, but no portal reaches it,

@@ -2822,9 +2822,10 @@ _HEALTH_COLUMNS = ("outcome", "count", "new", "error", "secs", "last_attempted",
 
 
 def captcha_automation(cfg):
-    """Automated CAPTCHA solving for CPPP and NIC-GeP: ON unless config.toml [captcha] automation is explicitly off.
-    The owner decided on 2026-11-29 that automated solving is the purpose of the app (decision D7, revised).
-    "off" pauses both portals, which then say so in the automation table."""
+    """Automated CAPTCHA solving for the NIC-GeP state portals: ON unless config.toml [captcha] automation is
+    explicitly off. The owner decided on 2026-11-29 that automated solving is the purpose of the app (decision D7,
+    revised). "off" pauses the CAPTCHA route, which then says so in the automation table; what needs no CAPTCHA is
+    still read (CPPP's public lists, and the rebuilt state portals' public lists while [stategep] public is on)."""
     v = str(((cfg or {}).get("captcha", {}) or {}).get("automation", "on")).strip().lower()
     return v not in ("off", "false", "no", "0")
 
@@ -2891,6 +2892,9 @@ def refresh_steps(cfg, cursors=None):
     source_health. fn(progress) returns opportunity dicts (a list or outcomes.Partial), or an int for steps that update
     stored rows in place. cursors: {group: cursor dict} for the rotating steps (see rotate_slice)."""
     cursors = cursors if cursors is not None else {}
+    # with [captcha] automation off the GeP pass still reads the rebuilt portals' public lists (no CAPTCHA there) and
+    # leaves the CAPTCHA route alone; the argument is only sent then
+    gep_kw = {} if captcha_automation(cfg) else {"captcha": False}
     gem_on = cfg.get("gem", {}).get("enabled", True)
     cppp_budget = float(cfg.get("cppp", {}).get("serverless_budget", 35))
     steps = [
@@ -2913,7 +2917,8 @@ def refresh_steps(cfg, cursors=None):
     if not SERVERLESS:
         # NIC GeP state portals: headless-browser + captcha-solver worker (local machine only)
         steps.append(("State portals (GeP)", bool(cfg.get("stategep", {}).get("portals")),
-                      lambda p: __import__("fetch_stategep").fetch_stategep_all(p, cfg, cursor=cursors.get("gep"))))
+                      lambda p: __import__("fetch_stategep").fetch_stategep_all(p, cfg, cursor=cursors.get("gep"),
+                                                                                **gep_kw)))
         # GeM bid documents (login-gated on GeM; needs a saved session via gem_login.py). It returns the number of
         # rows it updated, which is the step's count (DOC-9: the count used to be thrown away)
         steps.append(("GeM documents (login)", os.path.exists(GEM_SESSION),
@@ -2923,7 +2928,7 @@ def refresh_steps(cfg, cursors=None):
         # bundled int8 GeP specialist (2 portals/run; local browser worker covers the rest)
         steps.append(("State portals (GeP)", bool(cfg.get("stategep", {}).get("portals")),
                       lambda p: __import__("fetch_stategep").fetch_stategep_serverless_all(
-                          p, cfg, cursor=cursors.get("gep"), deadline=RUN_END)))
+                          p, cfg, cursor=cursors.get("gep"), deadline=RUN_END, **gep_kw)))
     # Document enrichment: pull eligibility/scope/JV from captured RFP/bid PDFs into empty tab fields (capped per run;
     # filled rows are skipped next time). Without pypdf it is reported as not run, never as an empty success.
     steps.append(("Document enrichment", True,
@@ -3035,8 +3040,10 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
         skipped_last = set((_meta_json(con, "last_refresh", {}) or {}).get("not_run") or [])
         steps = [s for _, s in sorted(enumerate(steps), key=lambda e: (e[1][0] in LATE_STEPS,
                                                                         e[1][0] not in skipped_last, e[0]))]
-    # portals behind a CAPTCHA (plan decision D7). CPPP left this set on 2026-12-24: its public lists need none
-    gated = {"State portals (GeP)"}
+    # portals behind a CAPTCHA (plan decision D7). CPPP left this set on 2026-12-24: its public lists need none.
+    # The GeP step leaves it too while [stategep] public is on: the pass then reads only the rebuilt portals' public
+    # lists and records every other portal as switched off (fetch_stategep._pass, captcha=False).
+    gated = set() if (cfg.get("stategep", {}) or {}).get("public", True) else {"State portals (GeP)"}
     try:
         health = {r["name"]: dict(r) for r in con.execute("SELECT * FROM source_health").fetchall()}
     except Exception:
@@ -3112,6 +3119,8 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
             health_rows += rows
             if runs and not raised:
                 outcome, reason, ran = aggregate_outcome(runs.values())
+                if reason == "switched_off" and not ran and not error:  # no portal could be read without a CAPTCHA
+                    error = next((r.get("error") for r in runs.values() if r.get("error")), "")
             if failed:
                 errors.append(f"{name}: {len(failed)} of {attempted} failed: {', '.join(failed)}"[:300])
                 error = error or errors[-1]

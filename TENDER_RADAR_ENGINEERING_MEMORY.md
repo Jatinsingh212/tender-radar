@@ -32,7 +32,8 @@ Line numbers refer to the code as of 2026-11-28 17:57.
   rebuilt portal, so `fetch_stategep._pass` falls through to the CAPTCHA route; never make it call anything but the
   two home-page requests (every other list on the rebuilt portal is CAPTCHA-gated). In tests every portal is "not
   rebuilt" unless the test is marked `gep_public` (autouse fixture in `tests/conftest.py`). Reason `latest_only`
-  marks its records.
+  marks its records. With `[captcha] automation` off the GeP pass still runs for these lists
+  (`captcha=False`: the CAPTCHA route is never called); only `[stategep] public = false` as well gates the step.
 - The system Python has a broken `cryptography`; `.venv` has a working one (the PC app runs from `.venv`). One test
   is skipped under the system Python for that reason.
 - New contracts: `meta.alert_pending` holds new ids until their alert is sent; pushed rows carry `_seen`/`_changed`

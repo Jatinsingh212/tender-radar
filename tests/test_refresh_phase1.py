@@ -11,8 +11,10 @@ import tenders as T
 
 @pytest.fixture
 def fake_sources(monkeypatch, tmp_db):
-    """Every fetcher replaced; the GeP portals (behind a CAPTCHA) fail the test if they are called at all. CPPP
-    left that group on 2026-12-24: the rebuilt portal's public lists need no CAPTCHA (fetch_cppp2)."""
+    """Every fetcher replaced; the GeP portals' CAPTCHA routes fail the test if they are called at all. CPPP left
+    that group on 2026-12-24: the rebuilt portal's public lists need no CAPTCHA (fetch_cppp2). The GeP pass itself
+    runs with automation off, for the rebuilt state portals' public lists only (fetch_gep_public; no portal here has
+    one unless a test says so)."""
     cfg = {"cppp": {"enabled": True}, "stategep": {"enabled": True, "portals": [{"name": "TN GeP"}]},
            "static": {"enabled": True, "portals": ["bhel", "nabard"]}, "gem": {"enabled": True},
            "notify": {"desktop": False, "include_all": True, "deadlines": {"include_all": True}},
@@ -33,8 +35,8 @@ def fake_sources(monkeypatch, tmp_db):
     import fetch_cppp2
     monkeypatch.setattr(fetch_cppp2, "fetch_cppp_public", lambda p, cfg, deadline_ts=None, known=(): [])
     import fetch_stategep
-    monkeypatch.setattr(fetch_stategep, "fetch_stategep_all", must_not_run)
-    monkeypatch.setattr(fetch_stategep, "fetch_stategep_serverless_all", must_not_run)
+    monkeypatch.setattr(fetch_stategep, "fetch_portal", must_not_run)
+    monkeypatch.setattr(fetch_stategep, "fetch_portal_serverless", must_not_run)
 
     def static_all(progress, cfg, cursor=None):
         F.LAST_RUN.clear()
@@ -82,6 +84,43 @@ def test_last_success_survives_an_empty_run(fake_sources, monkeypatch):
     assert second["GeM"]["outcome"] == "SUCCESS_EMPTY"
     assert second["GeM"]["last_successful"] == first["GeM"]["last_successful"] > 0
     assert second["GeM"]["consecutive_zero_results"] == 1 and second["GeM"]["consecutive_failures"] == 0
+
+
+@pytest.mark.gep_public
+def test_with_automation_off_a_rebuilt_state_portal_is_still_read_from_its_public_list(fake_sources, fake_http):
+    import fetch_gep_public as P
+    from conftest import FIX
+    fake_sources["stategep"]["portals"] = [{"name": "MH GeP", "base": "https://mahatenders.gov.in"},
+                                            {"name": "TN GeP", "base": "https://tntenders.gov.in"}]
+    fake_http["https://mahatenders.gov.in" + P.TOKEN_PATH] = (200, b'"Server is up"', {})
+    fake_http["https://mahatenders.gov.in" + P.LIST_PATH] = (
+        200, (FIX / "gep_public" / "2026-12-24" / "mh_home_active.json").read_bytes(), {})
+    fake_http["https://tntenders.gov.in" + P.TOKEN_PATH] = (404, b"not found", {})
+    T.refresh()                                         # the CAPTCHA routes raise if they are called (fake_sources)
+    lr, health = _last_refresh()
+    step = {s["name"]: s for s in lr["sources"]}["State portals (GeP)"]
+    assert step["ok"] is True and step["outcome"] == "SUCCESS_WITH_RESULTS" and step["count"] == 10
+    assert (health["GeP: MH GeP"]["outcome"], health["GeP: MH GeP"]["reason"]) == ("SUCCESS_WITH_RESULTS", "latest_only")
+    tn = health["GeP: TN GeP"]
+    assert (tn["outcome"], tn["reason"], tn["ran"]) == ("CAPTCHA_UNAVAILABLE", "switched_off", 0)
+    assert "switched off" in tn["error"]
+    con = T.db()
+    assert con.execute("SELECT COUNT(*) FROM opp WHERE source='MH GeP'").fetchone()[0] == 10
+    con.close()
+
+
+def test_with_automation_off_and_the_public_list_off_the_state_step_is_not_run_at_all(fake_sources, monkeypatch):
+    import fetch_stategep
+
+    def must_not_run(*a, **k):
+        raise AssertionError("the state pass ran although both of its routes are switched off")
+    monkeypatch.setattr(fetch_stategep, "fetch_stategep_all", must_not_run)
+    fake_sources["stategep"]["public"] = False
+    T.refresh()
+    lr, health = _last_refresh()
+    step = {s["name"]: s for s in lr["sources"]}["State portals (GeP)"]
+    assert step["ok"] is False and step["outcome"] == "CAPTCHA_UNAVAILABLE" and step["reason"] == "switched_off"
+    assert health["State portals (GeP)"]["error"].startswith("Not searched") and "GeP: TN GeP" not in health
 
 
 def test_captcha_automation_switch_values():

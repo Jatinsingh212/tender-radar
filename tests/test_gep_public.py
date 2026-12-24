@@ -169,6 +169,23 @@ def test_the_public_list_can_be_switched_off(fake_http, monkeypatch):
     assert tried == ["P0 GeP", "P1 GeP"] and cursor["next"] == 2      # no request to any portal's public address
 
 
+def test_with_captcha_solving_off_only_the_public_lists_are_read(fake_http, monkeypatch):
+    portals = _portals(12)
+    for i in range(12):
+        fake_http["https://p%d.example%s" % (i, P.TOKEN_PATH)] = (404, b"not found", {})
+    for i in (0, 2):
+        _rebuilt(fake_http, portals[i])
+    monkeypatch.setattr(G, "fetch_portal_serverless", lambda *a, **k: pytest.fail("the CAPTCHA route was tried"))
+    cursor = {"start": 0}
+    items = G.fetch_stategep_serverless_all(cfg={"stategep": {"portals": portals}}, cursor=cursor, captcha=False)
+    assert len(items) == 20 and G.LAST_RUN["P2 GeP"]["reason"] == "latest_only"
+    off = G.LAST_RUN["P1 GeP"]
+    assert (off["outcome"], off["reason"], off["ran"]) == ("CAPTCHA_UNAVAILABLE", "switched_off", False)
+    assert off["error"].startswith("Not searched") and "switched off" in off["error"]
+    assert len(G.LAST_RUN) == 10 and cursor["next"] == 10      # a portal without a public list does not hold the rotation
+    assert outcomes.aggregate_outcome(G.LAST_RUN.values()) == ("SUCCESS_WITH_RESULTS", "", True)
+
+
 def test_the_pc_pass_uses_the_public_list_too(fake_http, monkeypatch):
     portals = _portals(2)
     _rebuilt(fake_http, portals[1])
