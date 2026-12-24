@@ -32,6 +32,14 @@ morning, and the reader is built from the Maharashtra answer saved then.
 **Evidence.** `python -B -m pytest`: 556 passed, 1 skipped. New `tests/test_gep_public.py` (19 tests; fixture
 `tests/fixtures/gep_public/2026-12-24/mh_home_active.json`). Page text checked in the safe preview.
 
+**Deployed.** Commit 35e510e, 2026-12-24 about 08:40 UTC: Vercel (`tender-radar-psy8a1fsm-adinos.vercel.app`), then
+Cloudflare (`2ab732f3`). This deploy also carries f18f7ea (SRC-23, migration 8: one new empty table), which had been
+committed but not deployed. Smoke tests without cookies on both sites: `/api/health` ok with the same
+`last_refresh_at` as before (1798082005); `/api/data` 401; `/api/me` `"user": ""`; the page's hash equals
+`dashboard.html` of the commit; the NIC PDF 200. **Not yet seen in production:** the new CPPP reader and this state
+reader first run in the 14:30 UTC cron of 2026-12-24. Check Settings, Sources & refresh: "CPPP" and the
+"GeP: <portal>" rows ("OK: latest 10 only" marks a rebuilt portal).
+
 **What this does not do.** It is a thin feed: 10 rows a visit, mostly works and goods that the relevance filter
 drops, and only on portals that have moved to the new app (unknown how many of the 31). The same tender read later
 through the CAPTCHA route or CPPP would be a second row (different id). The CAPTCHA solver, its labels and its
