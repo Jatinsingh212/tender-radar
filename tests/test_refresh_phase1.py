@@ -11,7 +11,8 @@ import tenders as T
 
 @pytest.fixture
 def fake_sources(monkeypatch, tmp_db):
-    """Every fetcher replaced; CPPP and GeP fail the test if they are called at all."""
+    """Every fetcher replaced; the GeP portals (behind a CAPTCHA) fail the test if they are called at all. CPPP
+    left that group on 2026-12-24: the rebuilt portal's public lists need no CAPTCHA (fetch_cppp2)."""
     cfg = {"cppp": {"enabled": True}, "stategep": {"enabled": True, "portals": [{"name": "TN GeP"}]},
            "static": {"enabled": True, "portals": ["bhel", "nabard"]}, "gem": {"enabled": True},
            "notify": {"desktop": False, "include_all": True, "deadlines": {"include_all": True}},
@@ -28,7 +29,9 @@ def fake_sources(monkeypatch, tmp_db):
 
     def must_not_run(*a, **k):
         raise AssertionError("a CAPTCHA portal was searched while automation is off")
-    monkeypatch.setattr(T, "fetch_cppp", must_not_run)
+    monkeypatch.setattr(T, "fetch_cppp", must_not_run)  # the retired fetcher for the old search page
+    import fetch_cppp2
+    monkeypatch.setattr(fetch_cppp2, "fetch_cppp_public", lambda p, cfg, deadline_ts=None, known=(): [])
     import fetch_stategep
     monkeypatch.setattr(fetch_stategep, "fetch_stategep_all", must_not_run)
     monkeypatch.setattr(fetch_stategep, "fetch_stategep_serverless_all", must_not_run)
@@ -54,11 +57,13 @@ def test_refresh_gates_captcha_portals_and_records_health(fake_sources):
     summary, errors = T.refresh()
     lr, health = _last_refresh()
     src = {s["name"]: s for s in lr["sources"]}
-    for name in ("CPPP", "State portals (GeP)"):
+    for name in ("State portals (GeP)",):
         assert src[name]["ok"] is False and src[name]["outcome"] == "CAPTCHA_UNAVAILABLE"
         assert "switched off" in src[name]["error"]
         assert health[name]["outcome"] == "CAPTCHA_UNAVAILABLE" and health[name]["reason"] == "switched_off"
         assert health[name]["ran"] == 0 and health[name]["error"].startswith("Not searched")
+    # CPPP needs no CAPTCHA since its rebuild: it is read even with automation off
+    assert src["CPPP"]["ok"] is True and src["CPPP"]["outcome"] == "SUCCESS_EMPTY" and health["CPPP"]["ran"] == 1
     assert src["GeM documents"]["count"] == 3 and src["Money fields"]["count"] == 2  # int counts, not 0
     assert "GeM documents (login)" in src and src["GeM documents (login)"]["enabled"] is False
     assert health["Static: bhel"]["outcome"] == "NETWORK_FAILURE" and health["Static: bhel"]["reason"] == "tls"
@@ -141,7 +146,6 @@ def test_automation_is_on_by_default(fake_sources, monkeypatch):
     """Owner's decision (2026-11-29): automated CAPTCHA solving is the app's purpose, so CPPP and GeP are not gated."""
     import fetch_stategep
     del fake_sources["captcha"]
-    monkeypatch.setattr(T, "fetch_cppp", lambda *a, **k: [])
     monkeypatch.setattr(fetch_stategep, "fetch_stategep_all", lambda *a, **k: [])
     monkeypatch.setattr(fetch_stategep, "fetch_stategep_serverless_all", lambda *a, **k: [])
     T.refresh()

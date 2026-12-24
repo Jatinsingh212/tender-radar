@@ -334,7 +334,9 @@ def test_cloud_steps_get_the_runs_end_and_the_links_wait(tmp_db, monkeypatch):
     monkeypatch.setattr(T, "load_config", lambda: cfg)
     for name in ("fetch_worldbank", "fetch_adb", "fetch_undp"):
         monkeypatch.setattr(T, name, lambda *a, **k: [])
-    monkeypatch.setattr(T, "fetch_cppp", lambda p, cfg, deadline_ts=None, cursor=None: seen.setdefault("cppp", deadline_ts) and [])
+    import fetch_cppp2
+    monkeypatch.setattr(fetch_cppp2, "fetch_cppp_public",
+                        lambda p, cfg, deadline_ts=None, known=(): seen.setdefault("cppp", deadline_ts) and [])
     monkeypatch.setattr(G, "fetch_stategep_serverless_all", lambda p, cfg, cursor=None, deadline=None: seen.setdefault("gep", deadline) and [])
     monkeypatch.setattr(T, "enrich_from_docs", lambda p, cfg: 0)
     monkeypatch.setattr(T, "enrich_money", lambda p, cfg: 0)

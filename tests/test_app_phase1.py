@@ -60,9 +60,38 @@ def signed_in(monkeypatch):
     return A
 
 
-def _cookie(A, days):
-    payload = f"{A.LOGIN_USER}|{int(time.time()) + days * 86400}"
+def _cookie(A, days, first=None):
+    payload = f"{A.SESSION_FORMAT if first is None else first}|{int(time.time()) + days * 86400}"
     return base64.urlsafe_b64encode(payload.encode()).decode().rstrip("=") + "." + A._sign(payload)
+
+
+def _payload(set_cookie):
+    body = set_cookie.split("tr_session=", 1)[1].split(";", 1)[0].rsplit(".", 1)[0]
+    return base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)).decode()
+
+
+def test_the_sign_in_id_is_not_in_the_cookie_or_the_api(client, signed_in):
+    """The id is also the password. Until 2026-12-24 it was the cookie's first field (base64, readable) and the
+    "user" value of /api/me and /api/login."""
+    c, A = client
+    r = c.post("/api/login", json={"username": "manager", "password": "test-password"})
+    assert r.status_code == 200 and r.json() == {"ok": True, "user": ""}
+    payload = _payload(r.headers["set-cookie"])
+    assert payload.startswith("v2|") and "manager" not in payload and "manager" not in r.headers["set-cookie"]
+    me = c.get("/api/me", cookies={"tr_session": _cookie(A, 30)}).json()
+    assert me == {"auth_required": True, "signed_in": True, "user": ""}
+
+
+def test_a_cookie_in_the_old_format_still_works_and_is_replaced_at_once(client, signed_in):
+    c, A = client
+    old = _cookie(A, 45, first=A.LOGIN_USER)  # what every signed-in device holds on the day of the change
+    r = c.get("/api/data", cookies={"tr_session": old})
+    assert r.status_code == 200  # nobody is signed out
+    payload = _payload(r.headers["set-cookie"])
+    assert payload.startswith("v2|") and "manager" not in payload
+    assert c.get("/api/data", cookies={"tr_session": _cookie(A, 45, first="someone-else")}).status_code == 401
+    forged = base64.urlsafe_b64encode(f"v2|{int(time.time()) + 86400}".encode()).decode().rstrip("=") + "." + "0" * 64
+    assert c.get("/api/data", cookies={"tr_session": forged}).status_code == 401
 
 
 def test_old_400_day_cookie_stays_valid_and_is_reissued_at_45_days(client, signed_in):

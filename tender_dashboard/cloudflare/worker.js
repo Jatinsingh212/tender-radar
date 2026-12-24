@@ -7,7 +7,7 @@ const DEFAULT_APP_ORIGIN = 'https://tender-radar-tau.vercel.app';
 const STATIC = new Set(['/', '/sw.js', '/manifest.json', '/nic_2025_banner.png', '/NIC_2025_Final.pdf']);
 const isStatic = path => STATIC.has(path) || /^\/icons\/[\w.-]+\.png$/.test(path);
 const isForwarded = path => path.startsWith('/api/') || path === '/favicon.ico';
-const SECURITY_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin' };
+const SECURITY_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY' };
 // The page's Content-Security-Policy, written in by build.mjs from the page's inline-script hashes (the same policy
 // as app.page_csp on Vercel). Report-Only first: a wrong policy would blank the single-file page (plan Phase 12).
 const PAGE_CSP = '';

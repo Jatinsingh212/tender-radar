@@ -14,3 +14,5 @@ win11toast>=0.35; sys_platform == "win32"
 onnxruntime>=1.17; platform_system == "Linux"
 # only needed to regenerate the app icons (python generate_pwa_assets.py)
 Pillow>=10.0.0
+# AES-GCM for the rebuilt CPPP public lists (fetch_cppp2.py); pywebpush already brings it in
+cryptography>=42.0.0

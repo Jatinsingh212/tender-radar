@@ -5,6 +5,71 @@ it back.
 
 ---
 
+## 2026-12-24: Full audit, CPPP rebuilt-portal fetcher, data and sign-in fixes
+
+**Instruction.** Owner: "understand this project from scratch and do full audit of it", then "i want you to fix this,
+see if only cloudflare could be used and the main purpose must be solved ... do testing and find solutions and update
+it". Live portal contact was approved in the session: at most 40 read-only requests to eprocure.gov.in and up to 3
+NIC state portals, nothing submitted, no push to production. All 40 were used (eprocure.gov.in and
+mahatenders.gov.in); the pages are kept outside the repository, the decoded lists are in
+`tests/fixtures/cppp2/2026-12-24/`.
+
+**Found.**
+- **CPPP was rebuilt** ("GeM-CPPP 2.0"). The old search page `cppp/latestactivetendersnew/cpppdata` answers 404, so
+  the CAPTCHA fetcher `tenders.fetch_cppp` can never work again (this, not the solver, is why CPPP delivered nothing).
+  The new site is a single page that reads JSON from `/cppp/cpppapi`. Its Active Tenders page loads the whole central
+  and state lists on opening with no CAPTCHA; only its Search button asks for one.
+- **The NIC state portals are being rebuilt too** (seen on mahatenders.gov.in and on eprocure.gov.in/eprocure/app:
+  a new single-page app with the service `nggepnic_home_service`). The pages `fetch_stategep.py` reads
+  (`?page=FrontEndLatestActiveTenders`) answer "session expired". On the new portal the Active Tenders list, Tenders
+  by Organisation and the tender detail are each behind a server-checked CAPTCHA; only the home page's 10 latest
+  tenders (title, reference, closing date, no organisation) are public. **Not fixed**: see STATEGEP-5 in the register.
+- The last commit (4d28c3d, the logo) had not been deployed to either site.
+
+**Done.**
+- `tender_dashboard/fetch_cppp2.py` (new): reads CPPP's public central and state lists (one request each, no CAPTCHA,
+  no keyword or filter ever sent, certificate checked, no impersonation), matches the `[cppp] keywords` locally, and
+  asks for the detail (value, EMD, location, tender category, the link to the publishing portal) of matching rows,
+  `[cppp] detail_cap` per run (default 15), skipping rows that already have it. The "CPPP" refresh step uses it on
+  the PC and in the cloud and is no longer CAPTCHA-gated. Old NIC-format ids keep their form (`CPPP:2026_..._1`);
+  other tenders are keyed by the portal's record number (`CPPP:id-<n>`). Live run on 2026-12-24: 313 central and 12
+  state rows read, 19 matched, newest published 2026-12-22. `cryptography` is now named in `requirements.txt`.
+- Push (`tenders.push_rows`, `app.push_tenders`): each row carries when the PC last saw and changed it. A copy older
+  than what the live app read itself (6 hours or more) only fills empty fields and never moves `last_seen`; `last_seen`
+  is the PC's time, not the push time. New pushed rows wait for a phone alert from the live app.
+- Deadlines (`tenders.upsert`, `set_override`): expiry is judged on the deadline in force, so a later date set by hand
+  keeps a tender open; a scrape without a date no longer flips an expired row open and closed; expiry never replaces
+  "awarded" or "cancelled"; a later manual date re-opens a tender that only expiry had closed (audit kind `reopened`).
+- New-bid alerts: new ids wait in `meta.alert_pending` (committed with the rows) until the alert is sent, so a
+  stopped run no longer loses them. A failing push send no longer stops the inbox entry.
+- Sign-in: the cookie's first field is `v2`, not the sign-in id; `/api/me` and `/api/login` return `"user": ""`.
+  Cookies in the old format still work and are replaced on the next API call, so nobody is signed out.
+- Static portals: results with failed requests are recorded as `partial` with the error; on the cloud no portal is
+  started within 25 s of the run's end, and the rotation continues with the first portal not reached.
+- Money fields: only an empty field is filled (never a stored or manual value); a page is not re-read for 14 days;
+  documents and the CPPP list page are skipped.
+- Page: "Closing soonest" no longer empties a view that has no live tenders; the open panel follows a reload; a
+  sign-out that the server did not confirm says so; Downloads follows "Relevant only". `X-Frame-Options: DENY` on
+  every response (Vercel and the Cloudflare worker).
+
+**Evidence.** `python -B -m pytest`: 507 passed, 1 skipped (the encoding vector needs `cryptography`, which the
+system Python lacks; it passes under `.venv`). New: `tests/test_cppp_public.py` (10), `tests/test_fixes_20261224.py`
+(16), two session tests in `tests/test_app_phase1.py`. Page checked in the safe preview (no console errors).
+
+**Cloudflare only?** Researched against Cloudflare's documentation on 2026-12-24. Python Workers cannot run this app
+(no onnxruntime or curl_cffi, 128 MB). Cloudflare Containers can, with the database in R2: about 3-4 days of work,
+about $7-12 a month (Workers Paid is required), and one open risk: nothing pins outbound traffic to India, which the
+government portals may require. Not started: it needs the owner's decision and a half-day egress test first.
+
+**Not done.** The sign-in password was typed into the chat and is unchanged (credentials are the owner's to change).
+SYNC-1 (concurrent cloud writes), unpinned dependencies, the CSP still report-only, and the audit's lower-priority
+items remain as listed in the register.
+
+**Roll back.** `git revert` this commit and redeploy; or promote the previous Vercel deployment and roll back the
+Cloudflare one (DEPLOYMENT_GUIDE section 5). Old-format cookies keep working either way.
+
+---
+
 ## 2026-12-05 (evening): New logo
 
 **Instruction.** prashantj27 (collaborator): "change the logo of tender radar to something better", then supplied

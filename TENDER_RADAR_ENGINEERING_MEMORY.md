@@ -5,6 +5,24 @@ decisions, not a history: the history is in [TENDER_RADAR_IMPLEMENTATION_LOG.md]
 and open problems are in [TENDER_RADAR_REMAINING_ISSUES.md](TENDER_RADAR_REMAINING_ISSUES.md).
 Line numbers refer to the code as of 2026-11-28 17:57.
 
+## 0. Read first: the portals changed (2026-12-24)
+
+- **CPPP is a new site** ("GeM-CPPP 2.0", a single page reading `https://eprocure.gov.in/cppp/cpppapi`). The old
+  search page is gone (404). `fetch_cppp2.py` reads its public lists: a token handshake (`/login/getServerStatus`,
+  response header `auth_token`, a new token with every answer), request bodies sealed with AES-GCM under a key
+  derived from the token (the site's own script does this in the browser), answers as bare `ciphertext##tag` text.
+  **Only the opening lists are public. Never send a keyword or a filter: the site asks for a CAPTCHA first.** The
+  keyword match is local. The server drops kept-alive connections (`Connection: close`). `tenders.fetch_cppp` and its
+  tests are the retired fetcher; the "CPPP" step no longer needs the solver and is not CAPTCHA-gated.
+- **NIC state portals are moving to a new app too** (`/nggepnic_home_service/...`, seen on mahatenders.gov.in and
+  eprocure.gov.in/eprocure/app). There the lists and the tender detail need a CAPTCHA; `fetch_stategep.py` does not
+  know this portal yet (register: STATEGEP-5).
+- The system Python has a broken `cryptography`; `.venv` has a working one (the PC app runs from `.venv`). One test
+  is skipped under the system Python for that reason.
+- New contracts: `meta.alert_pending` holds new ids until their alert is sent; pushed rows carry `_seen`/`_changed`
+  and `/api/push_tenders` never lets an older copy replace a value or move `last_seen`; the session cookie's first
+  field is `v2` (an old-format cookie is honoured and re-issued); `/api/me` and `/api/login` never return the id.
+
 ## 1. Rules of engagement (from the owner's brief, 2026-11-28)
 
 - **The manager uses this live.** Never:

@@ -15,6 +15,23 @@ How to read the table:
 - Several findings describe the same defect from different angles (for example SEC-2 / DOC-1 / SRC-3 / TD-1 / FE-2 for the document allowlist, and the seven source_health entries). They are fixed once and closed together.
 - Status values: open, in progress, fixed (with the commit and test), won't fix (with the reason).
 
+## 2026-12-24: audit of the whole project (new findings and status changes)
+
+| ID | Sev | Finding | Status |
+|---|---|---|---|
+| CPPP-1, CPPP-2 | P1 | CPPP returns nothing | **fixed by replacement**: the portal was rebuilt and the old search page is gone (404). `fetch_cppp2.py` reads the new public lists without a CAPTCHA (`tests/test_cppp_public.py`; live run 2026-12-24: 19 matching tenders). `tenders.fetch_cppp` is retired code. |
+| CPPP-5 | P2 | The new CPPP list holds few tenders (313 central, 12 state on 2026-12-24) and its rows have no page of their own: a row without its detail links to the list page | open (by design of the portal; the detail gives the publishing portal's link) |
+| STATEGEP-5 | P1 | The NIC state portals are being rebuilt (seen: Maharashtra, central eprocure). `fetch_stategep.py` reads pages that no longer exist there. On the new portal every list and the tender detail are behind a server-checked CAPTCHA; only the home page's 10 latest tenders are public | **open**: needs a new fetcher for the new portal's CAPTCHA page (owner's decision D7 keeps automation on) and a count of which of the 31 portals have moved |
+| SYNC-20 | P1 | A PC that was off pushed its old values over newer cloud values, and every mirrored row looked freshly seen | fixed (`tests/test_fixes_20261224.py`) |
+| CHG-20 | P1 | A later deadline set by hand did not keep a tender open; a scrape without a date flipped expired rows open and closed | fixed (same tests) |
+| CHG-21 | P1 | New-bid alerts were lost when a run stopped after storing its rows; tenders pushed by the PC never reached the phones | fixed (`meta.alert_pending`; same tests) |
+| SEC-18 | P1 | The sign-in id (which equals the password) was readable in the session cookie and returned by `/api/me` and `/api/login` | fixed (`tests/test_app_phase1.py`). **The password itself is unchanged and was typed into a chat on 2026-12-24: the owner should set a new one in Vercel.** |
+| SRC-21 | P2 | A static portal with results hid its failed requests; the static step ignored the cloud run's time budget | fixed (same tests) |
+| SRC-22 | P2 | Money fields overwrote stored and manual values and re-read the same pages every run | fixed (same tests) |
+| FE-18 | P2 | "Closing soonest" emptied views; stale panel after reload; silent failed sign-out; Downloads ignored "Relevant only"; the page could be framed | fixed (same tests) |
+| SRC-23 | P2 | Still open from the audit: only 5 static fetchers signal their records; DPIIT and ADB swallow errors; unstable ids (EEPC, REC, Coffee Board, DGFT, UNDP); no alert when a source stays broken; enrichment back-off lapses after a week; `dates.py` reads "15 Dec 17:00" as 2017 | open |
+| OPS-1 | P2 | The commit of 2026-12-05 (logo) was never deployed; nothing compares what is live with `main` | deployed with this change; the check is still manual (compare the page hash) |
+
 ## Phase 0: Safety net (4)
 
 | ID | Severity | Title | Category | Effort | Check | Note | Status |

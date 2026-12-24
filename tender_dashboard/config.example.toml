@@ -56,6 +56,9 @@ include_all = true         # remind for every open bid (set false to use min_rel
 min_relevance = 25         # only used when include_all = false
 
 [cppp]
+# Since 2026-12-24 CPPP is read from the rebuilt portal's public lists (fetch_cppp2.py): no CAPTCHA, no solver.
+# Used now: enabled, keywords (matched here, never sent to the portal) and detail_cap (detail requests per run,
+# default 15). mode, solver_url and max_retries belong to the retired search-page fetcher.
 mode = "cppp"            # solver mode: cppp = the CPPP-fine-tuned specialist (88% on cppp-style captchas);
                          # the general fast ensemble outvotes it on cppp-style images (52%)
 enabled = true

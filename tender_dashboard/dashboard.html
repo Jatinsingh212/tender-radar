@@ -1419,7 +1419,11 @@ async function signOut() {
     const sub = await currentSub();
     if (sub) { await api('/api/push/unsubscribe', { method: 'POST', json: { endpoint: sub.endpoint } }, true).catch(() => {}); await sub.unsubscribe().catch(() => {}); }
   } catch (e) {}
-  try { await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' }); } catch (e) {}
+  // Only a confirmed sign-out clears this device: an unanswered request used to reload the page still signed in,
+  // with nothing to say the sign-out had not happened.
+  let out = false;
+  try { out = (await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' })).ok; } catch (e) {}
+  if (!out) { toast('Could not sign out: no answer from the server. Check the connection and try again.'); return; }
   try { if (window.caches) for (const k of await caches.keys()) await caches.delete(k); } catch (e) {}  // drop the offline copy too
   location.reload();
 }
@@ -1518,7 +1522,11 @@ async function loadData() {
     let cachedAt = 0;
     const fresh = await api('/api/data', { headers: S.data && S.dataTag ? { 'If-None-Match': S.dataTag } : {},
       onHeaders: h => { S.dataTag = h.get('ETag') || ''; cachedAt = parseFloat(h.get('X-Cached-At') || '0') || 0; } });
-    if (fresh) S.data = fresh;
+    if (fresh) {
+      S.data = fresh;
+      // the open tender's panel must act on the row just loaded, not on the copy from before the reload
+      if (S.sheet) S.sheet = (fresh.opps || []).find(o => o.id === S.sheet.id) || S.sheet;
+    }
     showOffline(cachedAt);
     render();
     if (first && /^#(opp=|inbox$)/.test(location.hash)) routeHash();
@@ -1544,7 +1552,8 @@ function docBtn(id, which, label) {
   return `<a class="btn sm" href="${docUrl(id, which)}" data-doc="1" download>${icon('download', 'sm')}${label}</a>`;
 }
 function renderDocs() {
-  const opps = (S.data.opps || []).filter(o => isOpen(o));
+  // follows "Relevant only" like the other tabs (the relEverywhere switch); it used to list every open tender
+  const opps = (S.data.opps || []).filter(o => isOpen(o) && relEverywhere(o));
   const withDocs = opps.map(o => ({ o, d: parseDocs(o) })).filter(x => x.d.bid || x.d.rfp);
   $('navDocs').textContent = withDocs.length || '';
   const withRfp = withDocs.filter(x => x.d.rfp).length;
@@ -1733,8 +1742,11 @@ function filtered() {
   else if (by === 'rfp') list.sort((a, b) => ((hasRfp(b) ? 1 : 0) - (hasRfp(a) ? 1 : 0)) || (b.relevance - a.relevance) || dl(a).localeCompare(dl(b)));
   else if (by === 'deadline') {
     // "Closing soonest" means still open with a future date; expired rows belong in the archive, not here
+    // A view that holds none of those (Starred with only closed tenders, Overdue checks, the archive) keeps its rows
+    // in date order: it used to turn empty the moment this sort was chosen.
     const today = todayStr();
-    list = list.filter(o => isOpen(o) && (!o.deadline || o.deadline >= today));
+    const live = list.filter(o => isOpen(o) && (!o.deadline || o.deadline >= today));
+    if (live.length || !list.length) list = live;
     list.sort((a, b) => dl(a).localeCompare(dl(b)) || (b.relevance - a.relevance));
   } else {
     list.sort(byLatest);   // latest to oldest by posting day

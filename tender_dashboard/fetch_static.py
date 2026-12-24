@@ -2168,6 +2168,14 @@ def classify_portal(count, events, exc=None):
     (note_records) none of which could be parsed is PARSE_FAILURE. A fetcher may also raise outcomes.OutcomeError
     (or ParseFailure) to state the outcome itself; any other exception it lets escape is mapped like a step's."""
     if count:
+        # Results, but part of the portal could not be read (a later page, a detail page): until 2026-12-24 that was
+        # recorded as a clean success. Routine 404s on detail links are not counted, so the note stays meaningful.
+        errs = [e for e in events if e[0] == "error"]
+        bad = [e[1] for e in events if e[0] == "status" and (e[1] in (401, 403, 429) or e[1] >= 500)]
+        if errs or bad:
+            last = f"{errs[-1][1]}: {errs[-1][3]}" if errs else f"HTTP {bad[-1]}"
+            return ("SUCCESS_WITH_RESULTS", "partial",
+                    f"{len(errs) + len(bad)} request(s) failed while this portal was read; the last: {last}"[:200])
         return "SUCCESS_WITH_RESULTS", "", ""
     if isinstance(exc, outcomes.OutcomeError):
         return exc.outcome, exc.reason, str(exc)[:200]
@@ -2210,14 +2218,21 @@ def _browser_available():
     return outcomes.module_available("playwright")
 
 
-def fetch_static_all(progress=lambda m, f: None, cfg=None, cursor=None):
+STATIC_RESERVE = 25  # seconds one more portal may need: none is started later than this before the deadline
+
+
+def fetch_static_all(progress=lambda m, f: None, cfg=None, cursor=None, deadline=None):
     """Every enabled static portal, one pass -> opportunity dicts. Per-portal outcomes go to LAST_RUN.
 
     Serverless runs fetch a slice of serverless_per_run portals (default 6): from cursor["start"] when refresh() gives
     a cursor dict (it then reads cursor["next"] and the next run continues there, plan Phase 2 item 6), else from the
     day of the year. Browser portals (PLAYWRIGHT_PORTALS) are left out of that pool where Playwright is not installed
     (always on Vercel), and the PC fetches them. On a machine without Playwright that is not serverless they are
-    recorded as not run (INTEGRATION_ERROR, reason missing_dependency) instead of as an empty success."""
+    recorded as not run (INTEGRATION_ERROR, reason missing_dependency) instead of as an empty success.
+
+    deadline (a timestamp, serverless runs): no portal is started within STATIC_RESERVE seconds of it. The portals
+    left over are recorded as not run (reason budget) and cursor["next"] points at the first of them, so the next run
+    starts there. Until 2026-12-24 the step ignored the run's time budget."""
     fetchers = _fetchers()
     LAST_RUN.clear()
     cfg = cfg or {}
@@ -2228,11 +2243,20 @@ def fetch_static_all(progress=lambda m, f: None, cfg=None, cursor=None):
     session = RecordingSession()
     enabled = [w for w in want if w in fetchers]
     browser = _browser_available() if PLAYWRIGHT_PORTALS.intersection(enabled) else True
+    pool = None
     if os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME"):
         # serverless cron must answer before the proxy times out: a slice per run, continued by the next run
         pool = [w for w in enabled if browser or w not in PLAYWRIGHT_PORTALS]
         enabled = rotation.rotate_slice(pool, int(cfg.get("static", {}).get("serverless_per_run", 6)), cursor)
     for i, name in enumerate(enabled):
+        if deadline and time.time() > deadline - STATIC_RESERVE:
+            for left in enabled[i:]:
+                LAST_RUN[left] = {"outcome": "TIMEOUT", "reason": "budget", "ran": False, "count": 0, "secs": 0.0,
+                                  "ids": [], "error": "not fetched: this run's time was used up; the next run "
+                                                      "starts with this portal"}
+            if pool and isinstance(cursor, dict) and name in pool:
+                cursor["next"] = pool.index(name)
+            break
         progress(f"Static portals: {name}", i / max(len(enabled), 1))
         if name in PLAYWRIGHT_PORTALS and not browser:
             LAST_RUN[name] = {"outcome": "INTEGRATION_ERROR", "reason": "missing_dependency", "ran": False,

@@ -75,26 +75,38 @@ def _sign(payload):
     return hmac.new(key, payload.encode(), hashlib.sha256).hexdigest()
 
 
+SESSION_FORMAT = "v2"  # the cookie's first field. Until 2026-12-24 it was the sign-in id, readable by anyone who
+#                        could see the cookie (base64 is not encryption) - and the id is also the password.
+
+
 def make_session():
-    payload = f"{LOGIN_USER}|{int(time.time()) + SESSION_DAYS * 86400}"
+    payload = f"{SESSION_FORMAT}|{int(time.time()) + SESSION_DAYS * 86400}"
     return base64.urlsafe_b64encode(payload.encode()).decode().rstrip("=") + "." + _sign(payload)
+
+
+def _session(cookie):
+    """(expiry timestamp, old format?) of a valid session cookie, else (0, False). A cookie in the old format (the
+    sign-in id in its first field) is still honoured, so no device is signed out; require_token replaces it with
+    one in the current format the next time the device calls the API."""
+    if not (AUTH_ON and cookie):
+        return 0, False
+    try:
+        body, sig = cookie.rsplit(".", 1)
+        payload = base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)).decode()
+        first, exp = payload.rsplit("|", 1)
+        now = time.time()
+        old = first != SESSION_FORMAT
+        ok = hmac.compare_digest(sig, _sign(payload)) and first in (SESSION_FORMAT, LOGIN_USER) and int(exp) > now
+        if ok and int(exp) - now > SESSION_DAYS * 86400 + 3600 and now >= LEGACY_CUTOFF:
+            ok = False  # a cookie from the old 400-day setting, after the cutoff (a copied one stops working)
+        return (int(exp), old) if ok else (0, False)
+    except Exception:
+        return 0, False
 
 
 def session_expiry(cookie):
     """Expiry timestamp of a valid session cookie, else 0."""
-    if not (AUTH_ON and cookie):
-        return 0
-    try:
-        body, sig = cookie.rsplit(".", 1)
-        payload = base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)).decode()
-        user, exp = payload.rsplit("|", 1)
-        now = time.time()
-        ok = hmac.compare_digest(sig, _sign(payload)) and user == LOGIN_USER and int(exp) > now
-        if ok and int(exp) - now > SESSION_DAYS * 86400 + 3600 and now >= LEGACY_CUTOFF:
-            ok = False  # a cookie from the old 400-day setting, after the cutoff (a copied one stops working)
-        return int(exp) if ok else 0
-    except Exception:
-        return 0
+    return _session(cookie)[0]
 
 
 def valid_session(cookie):
@@ -117,19 +129,21 @@ def require_token(request: Request, response: Response):
         if T.SERVERLESS and not ALLOW_OPEN:  # fail closed: a missing login variable must not expose the data (SEC-7)
             raise HTTPException(503, "sign-in is not configured on this server")
         return
-    exp = session_expiry(request.cookies.get(COOKIE, ""))
+    exp, old_format = _session(request.cookies.get(COOKIE, ""))
     if not exp:
         raise HTTPException(401, "sign-in required")
     left = exp - time.time()
-    # renew daily; also re-issue cookies from the old 400-day setting at the current lifetime (no sign-out)
-    if left < (SESSION_DAYS - 1) * 86400 or left > SESSION_DAYS * 86400:
+    # renew daily; also re-issue cookies from the old 400-day setting at the current lifetime (no sign-out), and
+    # cookies that still carry the sign-in id, at once
+    if old_format or left < (SESSION_DAYS - 1) * 86400 or left > SESSION_DAYS * 86400:
         _set_session(request, response)
 
 
 @app.get("/api/me")
 def me(request: Request):
     signed = not AUTH_ON or valid_session(request.cookies.get(COOKIE, ""))
-    return {"auth_required": AUTH_ON, "signed_in": bool(signed), "user": LOGIN_USER if AUTH_ON and signed else ""}
+    # "user" stays in the answer for older pages but is always empty: the sign-in id is also the password
+    return {"auth_required": AUTH_ON, "signed_in": bool(signed), "user": ""}
 
 
 _login_delay_lock = asyncio.Lock()
@@ -162,7 +176,7 @@ async def login(request: Request, response: Response, username: str = Body(""), 
         raise HTTPException(401, "wrong username or password")
     login_failures.pop(ip, None)
     _set_session(request, response)
-    return {"ok": True, "user": LOGIN_USER}
+    return {"ok": True, "user": ""}  # never the sign-in id (see /api/me)
 
 
 @app.post("/api/logout")
@@ -289,7 +303,9 @@ HEAVY_WRITERS = {"/api/cron", "/api/push_tenders", "/api/push_health"}  # never 
 PUSH_PATHS = {"/api/push_tenders", "/api/push_health"}  # machine-to-machine, authenticated with X-Push-Key
 
 
-SECURITY_HEADERS = {"X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin"}
+# X-Frame-Options: the page itself could be framed by another site (its CSP is still report-only, so its
+# frame-ancestors rule is not enforced yet); the API already refused framing
+SECURITY_HEADERS = {"X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin", "X-Frame-Options": "DENY"}
 
 
 @app.middleware("http")
@@ -858,20 +874,41 @@ def push_tenders(request: Request, body: dict = Body(...)):
     if not isinstance(items, list) or not isinstance(seen, list) or not (items or seen):
         raise HTTPException(400, "items[] or seen[] required")
     results = {"new": 0, "updated": 0, "unchanged": 0}
-    dropped_status = 0
+    dropped_status = older = 0
+    new_ids = []
     with closing(T.db()) as con:
+        now = time.time()
         for it in items[:500]:
             if not isinstance(it, dict):
                 continue
+            pc_seen = _push_time(it.get("_seen"), now)  # when the PC last saw the row on its portal (0: not sent)
             it = {k: (str(v)[:4000] if v is not None else "") for k, v in it.items() if k in T.FIELDS or k == "id"}
             if not it.get("id"):
                 continue
             if it.get("status") and it["status"] not in PUSH_STATUSES:
                 it.pop("status")  # unknown statuses never overwrite a row's status
                 dropped_status += 1
-            res = T.upsert(con, it)  # upsert also validates links and documents
+            cur = con.execute("SELECT * FROM opp WHERE id=?", (it["id"],)).fetchone()
+            if cur is not None and pc_seen and pc_seen < float(cur["last_seen"] or 0) - PUSH_OLDER_SECS:
+                # This app has read the tender from its portal well after the PC last did (the PC was off, or this
+                # is its weekly full copy of rows it has not seen for a while): the values here are the newer ones.
+                # The PC's copy only fills fields that are empty here; it never replaces a value or the status.
+                older += 1
+                fill = {k: v for k, v in it.items() if k not in ("id", "status") and v and not (cur[k] or "")}
+                if not fill:
+                    results["unchanged"] += 1
+                    continue
+                it = {"id": it["id"], **fill}
+            res = T.upsert(con, it, now=now)  # upsert also validates links and documents
             results[res] += 1
-        now = time.time()
+            if pc_seen:
+                # last_seen says when a portal last showed the tender, not when the PC sent its copy: a copy of a
+                # row the PC last saw weeks ago must not make it look fresh (the stale sweep reads last_seen)
+                keep = max(float(cur["last_seen"] or 0), pc_seen) if cur is not None else pc_seen
+                con.execute("UPDATE opp SET last_seen=? WHERE id=?", (keep, it["id"]))
+            if res == "new":
+                new_ids.append(it["id"])
+        T.add_pending_new(con, new_ids, "push", now)  # the next refresh here sends their phone alert
         seen_ids = [str(i)[:300] for i in seen[:20000] if isinstance(i, str) and i]
         results["seen"] = sum(con.execute(
             "UPDATE opp SET last_seen=?, status=CASE WHEN status='stale' THEN 'open' ELSE status END WHERE id=?",
@@ -883,6 +920,7 @@ def push_tenders(request: Request, body: dict = Body(...)):
         except ValueError:
             audit = []
         audit = (audit + [{"at": time.time(), "items": min(len(items), 500), "dropped_status": dropped_status,
+                           "older": older,
                            "seen": results["seen"], **{k: results[k] for k in ("new", "updated", "unchanged")}}])[-50:]
         con.execute("INSERT OR REPLACE INTO meta VALUES ('push_audit', ?)", (json.dumps(audit),))
         con.commit()
@@ -890,6 +928,16 @@ def push_tenders(request: Request, body: dict = Body(...)):
 
 
 PUSH_STATUSES = {"open", "closed", "awarded", "cancelled", "stale"}  # stale: decision D11 (plan Phase 5 item 5)
+PUSH_OLDER_SECS = 6 * 3600  # the PC's copy counts as older when this app saw the tender this much later than the PC
+
+
+def _push_time(value, now):
+    """A pushed timestamp as a float no later than now; 0 for a missing or unreadable one (an older PC app)."""
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    return min(v, now) if v > 1e9 else 0.0
 
 
 @app.post("/api/push_health")

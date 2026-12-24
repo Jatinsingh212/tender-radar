@@ -477,8 +477,6 @@ def upsert(con, item, now=None):
         item["docs"] = ""
     item["kind"] = lifecycle.notice_kind(item["title"], item["reference"], item["kind"])  # sales and notices (5.8)
     old_docs = ""
-    if item["status"] in ("", "open") and item["deadline"] and item["deadline"] < today_ist():
-        item["status"] = "closed"  # an expired tender is stored closed, so it never re-opens (SRC-7, CHG-5)
     old = con.execute("SELECT * FROM opp WHERE id=?", (item["id"],)).fetchone()
     if old is not None:
         old_docs = old["docs"] or ""
@@ -486,6 +484,12 @@ def upsert(con, item, now=None):
             item["docs"] = docversions.merge(old_docs, item["docs"])
     _apply_overrides(con, item, now)
     deadline = item["deadline"] or (old["deadline"] if old is not None else "")
+    # An expired tender is stored closed, so it never re-opens (SRC-7, CHG-5). Judged on the deadline in force: a
+    # later date set by hand keeps the tender open although the portal still shows the old one, and a row whose
+    # date the scrape does not carry no longer flips between open (this write) and closed (the refresh sweep).
+    if item["status"] in ("", "open") and deadline and deadline < today_ist() and (
+            item["status"] or old is None or old["status"] == "open"):
+        item["status"] = "closed"
     if item["deadline"] and not item["deadline_source"]:
         item["deadline_source"] = "listing"
     at = item["deadline_at"] or (old["deadline_at"] if old is not None else "")
@@ -655,6 +659,14 @@ def set_override(con, opp_id, changes, reason, actor="manager", now=None):
             con.execute("UPDATE opp SET deadline_source=?, deadline_at='', deadline_reason=?, alerted_deadline=0 "
                         "WHERE id=?", ("manual" if value else ("listing" if new["deadline"] else ""),
                                        lifecycle.deadline_reason(new["source"], new["kind"], new["deadline"]), opp_id))
+            today = today_ist()
+            if (value and value >= today and row["status"] == "closed" and (row["deadline"] or "") and
+                    row["deadline"] < today and "status" not in changes and not con.execute(
+                        "SELECT 1 FROM opp_override WHERE id=? AND field='status'", (opp_id,)).fetchone()):
+                # closed only because its old date had passed: the new date makes it a live tender again
+                con.execute("UPDATE opp SET status='open' WHERE id=?", (opp_id,))
+                _audit(con, opp_id, "status", "closed", "open", "deadline moved to a later date", actor,
+                       "reopened", now)
     return done
 
 
@@ -2015,7 +2027,10 @@ def notify(cfg, title, body, con=None, desktop=None, telegram=None, push=None, u
     own = con is None
     con = con or db()
     if VAPID_PRIVATE and (push is None or push):
-        results += send_push(con, title, body, url=url)
+        try:
+            results += send_push(con, title, body, url=url)
+        except Exception as e:  # a push failure must not stop the inbox entry or the rest of the run's alerts
+            results.append(("push", False, f"{type(e).__name__}: {e}"[:160]))
     try:
         for ch, ok, err in results:
             con.execute("INSERT INTO notify_log (at, channel, title, body, ok) VALUES (?, ?, ?, ?, ?)",
@@ -2028,9 +2043,51 @@ def notify(cfg, title, body, con=None, desktop=None, telegram=None, push=None, u
 
 
 PUSH_BODY_LIMIT = 1400  # send_push cuts a body at 1,500 characters; Telegram allows 4,096
+ALERT_PENDING_KEY = "alert_pending"  # meta: {"run": {id: at}, "push": {id: at}} - new tenders not yet alerted
+ALERT_PENDING_DAYS = 3  # a tender found longer ago than this is no longer news
+ALERT_PENDING_MAX = 3000
 
 
-def _notify_chunks(cfg, title, lines, con, size=20, max_lines=80, ids=None):
+def pending_new(con, now=None):
+    """New tenders still waiting for their new-bid alert: {"run": [ids found by a refresh here], "push": [ids the PC
+    sent to this app]}. Until 2026-12-24 the list lived only in the running refresh, so a run that was stopped after
+    it had stored its rows never alerted them."""
+    now = now or time.time()
+    raw = _meta_json(con, ALERT_PENDING_KEY, {})
+    out = {}
+    for origin in ("run", "push"):
+        d = raw.get(origin) if isinstance(raw, dict) else None
+        out[origin] = [i for i, at in (d.items() if isinstance(d, dict) else [])
+                       if isinstance(at, (int, float)) and now - at <= ALERT_PENDING_DAYS * 86400]
+    return out
+
+
+def add_pending_new(con, ids, origin="run", now=None):
+    """Remember new tender ids until their alert is sent. The caller commits (with the rows themselves)."""
+    ids = [i for i in ids if i]
+    if not ids:
+        return
+    now = now or time.time()
+    raw = _meta_json(con, ALERT_PENDING_KEY, {})
+    raw = raw if isinstance(raw, dict) else {}
+    d = raw.get(origin) if isinstance(raw.get(origin), dict) else {}
+    d = {i: at for i, at in d.items() if isinstance(at, (int, float)) and now - at <= ALERT_PENDING_DAYS * 86400}
+    for i in ids:
+        d.setdefault(i, now)
+    raw[origin] = dict(sorted(d.items(), key=lambda kv: kv[1])[-ALERT_PENDING_MAX:])
+    con.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (ALERT_PENDING_KEY, json.dumps(raw)))
+
+
+def clear_pending_new(con, ids, origin="run"):
+    raw = _meta_json(con, ALERT_PENDING_KEY, {})
+    if not isinstance(raw, dict) or not isinstance(raw.get(origin), dict):
+        return
+    drop = set(ids)
+    raw[origin] = {i: at for i, at in raw[origin].items() if i not in drop}
+    con.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (ALERT_PENDING_KEY, json.dumps(raw)))
+
+
+def _notify_chunks(cfg, title, lines, con, size=20, max_lines=80, ids=None, **channels):
     """Send a digest in readable chunks; returns how many lines were delivered.
 
     Today's rule shows the first max_lines lines and says how many more there are. With [notify] deliver_all on
@@ -2057,7 +2114,7 @@ def _notify_chunks(cfg, title, lines, con, size=20, max_lines=80, ids=None):
         tail = ""
         if i == len(chunks) - 1 and total > len(shown):
             tail = f"\n...and {total - len(shown)} more - open Tender Radar for the full list."
-        notify(cfg, title + suffix, "\n".join(chunk) + tail, con=con, url=url)
+        notify(cfg, title + suffix, "\n".join(chunk) + tail, con=con, url=url, **channels)
     return len(shown)
 
 
@@ -2434,25 +2491,41 @@ def _money_fields(html):
     return emd, val
 
 
+MONEY_RETRY_DAYS = 14  # a notice page that was read for its EMD and value is not read again for this long
+
+
 def enrich_money(progress=lambda m, f: None, cfg=None):
-    """Fill empty EMD/value from tender notice pages (capped per run)."""
+    """Fill empty EMD/value from tender notice pages (capped per run).
+
+    Only a field that is empty is filled: a value already stored, or set by hand, is never replaced (until 2026-12-24
+    a row with one of the two empty had both rewritten). A page that was read is not read again for MONEY_RETRY_DAYS
+    (meta "money_tried"), so the cap is spent on new rows instead of on the same most relevant ones every run. Pages
+    that cannot hold the fields are skipped: documents, and the CPPP list page that every CPPP row links to."""
     serverless = bool(os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME"))
     cap = 8 if serverless else 20
     con = db()
-    rows = con.execute(
-        "SELECT id, link FROM opp WHERE status='open' AND link LIKE 'http%' AND link NOT LIKE '%/nicgep/app%' "
-        "AND (emd='' OR value='') ORDER BY relevance DESC").fetchall()
+    now = time.time()
+    tried = _meta_json(con, "money_tried", {})
+    tried = {i: at for i, at in (tried.items() if isinstance(tried, dict) else [])
+             if isinstance(at, (int, float)) and now - at < MONEY_RETRY_DAYS * 86400}
+    rows = [r for r in con.execute(
+        "SELECT id, link, emd, value FROM opp WHERE status='open' AND link LIKE 'http%' AND link NOT LIKE "
+        "'%/nicgep/app%' AND link NOT LIKE 'https://eprocure.gov.in/cppp/%' AND (emd='' OR value='') "
+        "ORDER BY relevance DESC").fetchall()
+        if r["id"] not in tried and not re.search(r"(?i)\.(pdf|zip|rar|docx?|xlsx?|jpe?g|png)(\?|#|$)", r["link"])]
     done = 0
     for n, r in enumerate(rows[:cap]):
         progress(f"Money fields {r['id']}", n / max(len(rows[:cap]), 1))
+        tried[r["id"]] = now
         try:
             t = requests.get(r["link"], headers=UA, timeout=25, verify=True).text
             emd, val = _money_fields(t)
+            manual = {x[0] for x in con.execute("SELECT field FROM opp_override WHERE id=?", (r["id"],))}
             upd, vals = [], []
-            if emd:
+            if emd and not r["emd"] and "emd" not in manual:
                 upd.append("emd=?")
                 vals.append(emd)
-            if val:
+            if val and not r["value"] and "value" not in manual:
                 upd.append("value=?")
                 vals.append(val)
             if upd:
@@ -2463,6 +2536,9 @@ def enrich_money(progress=lambda m, f: None, cfg=None):
         except Exception:
             continue
         time.sleep(1)
+    con.execute("INSERT OR REPLACE INTO meta VALUES ('money_tried', ?)",
+                (json.dumps(dict(sorted(tried.items(), key=lambda kv: kv[1])[-4000:])),))
+    con.commit()
     con.close()
     progress(f"Money fields filled for {done} notices", 1.0)
     return done  # rows updated (refresh() records it as the step count)
@@ -2585,7 +2661,9 @@ def push_rows(con, cfg, since_run=None, full=False, sleep=None):
     ack, now = float(state.get("ack") or 0), time.time()
     every = float(pcfg.get("mirror_every_days", 7)) * 86400
     mirror = full or (bool(pcfg.get("mirror_all", True)) and now - float(state.get("mirror_at") or 0) >= every)
-    cols = f"id,{','.join(FIELDS)}"
+    # _seen/_changed: when this PC last saw and last changed the row. The live app keeps its own newer values and
+    # its own last_seen when the PC's copy is older (a PC that was off for weeks used to overwrite both).
+    cols = f"id,{','.join(FIELDS)},last_seen AS _seen,last_changed AS _changed"
     if mirror:
         rows = con.execute(f"SELECT {cols} FROM opp WHERE status='open' OR last_seen>=? ORDER BY last_seen DESC",
                            (now - 120 * 86400,)).fetchall()
@@ -2688,6 +2766,18 @@ def save_rotation(con, rotation):
     con.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (ROTATION_KEY, json.dumps(rotation, sort_keys=True)))
 
 
+def cppp_detailed_ids():
+    """Ids of stored CPPP rows that already have their detail (a link to the publishing portal, a value or an EMD):
+    fetch_cppp2 does not ask for those details again."""
+    con = db()
+    try:
+        return {r[0] for r in con.execute(
+            "SELECT id FROM opp WHERE source='CPPP' AND (value!='' OR emd!='' OR "
+            "(link!='' AND link NOT LIKE 'https://eprocure.gov.in/cppp/%'))")}
+    finally:
+        con.close()
+
+
 def refresh_steps(cfg, cursors=None):
     """The refresh steps as (name, enabled, fn) tuples. Names are unique: they are keys in meta.last_refresh and
     source_health. fn(progress) returns opportunity dicts (a list or outcomes.Partial), or an int for steps that update
@@ -2702,13 +2792,15 @@ def refresh_steps(cfg, cursors=None):
         ("GeM", gem_on, lambda p: fetch_gem(p, cfg)),
         ("GeM documents", gem_on, lambda p: fetch_gem_docs_public(p, cfg)),
         ("Static portals", cfg.get("static", {}).get("enabled", True),
-         lambda p: __import__("fetch_static").fetch_static_all(p, cfg, cursor=cursors.get("static"))),
-        # serverless cron runs have a time budget: CPPP gets a share of it, and successive runs continue the keyword
-        # list where the last one stopped - local runs have no budget
+         lambda p: __import__("fetch_static").fetch_static_all(
+             p, cfg, cursor=cursors.get("static"), **({"deadline": RUN_END} if SERVERLESS and RUN_END else {}))),
+        # CPPP was rebuilt (seen 2026-12-24): its old search page with a CAPTCHA is gone (HTTP 404). The step now
+        # reads the new site's public lists, which need no CAPTCHA and run the same on the PC and in the cloud
+        # (fetch_cppp2.py). fetch_cppp() below is the retired fetcher for the old page.
         ("CPPP", cfg.get("cppp", {}).get("enabled", True),
-         lambda p: fetch_cppp(p, cfg, deadline_ts=min(time.time() + cppp_budget, RUN_END or float("inf")),
-                              cursor=cursors.get("cppp"))
-         if SERVERLESS else fetch_cppp(p, cfg)),
+         lambda p: __import__("fetch_cppp2").fetch_cppp_public(
+             p, cfg, deadline_ts=min(time.time() + cppp_budget, RUN_END or float("inf")) if SERVERLESS else None,
+             known=cppp_detailed_ids())),
     ]
     if not SERVERLESS:
         # NIC GeP state portals: headless-browser + captcha-solver worker (local machine only)
@@ -2835,7 +2927,8 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
         skipped_last = set((_meta_json(con, "last_refresh", {}) or {}).get("not_run") or [])
         steps = [s for _, s in sorted(enumerate(steps), key=lambda e: (e[1][0] in LATE_STEPS,
                                                                         e[1][0] not in skipped_last, e[0]))]
-    gated = {"CPPP", "State portals (GeP)"}  # portals behind a CAPTCHA (plan decision D7)
+    # portals behind a CAPTCHA (plan decision D7). CPPP left this set on 2026-12-24: its public lists need none
+    gated = {"State portals (GeP)"}
     try:
         health = {r["name"]: dict(r) for r in con.execute("SELECT * FROM source_health").fetchall()}
     except Exception:
@@ -2889,6 +2982,8 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
                     rec["new"] += 1
                     new_ids.append(it["id"])
                     step_new.add(it["id"])
+            if notify_new:
+                add_pending_new(con, step_new)  # in the same commit as the rows: a stopped run still alerts them
             con.commit()
             rec["count"] = count
             outcome, ran = ("SUCCESS_WITH_RESULTS" if count > 0 else "SUCCESS_EMPTY"), True
@@ -2960,12 +3055,26 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
     except Exception as e:
         errors.append(f"Alert shadow log: {type(e).__name__}: {e}"[:200])
     try:
-        if notify_new and new_ids:
-            # every new bid the alert policy lets through, closing soonest first
-            latest = select_new_bids(con, cfg, new_ids)
+        if notify_new:
+            # every new bid the alert policy lets through, closing soonest first: this run's, and any that an
+            # earlier, stopped run stored without alerting
+            waiting = pending_new(con)
+            mine = list(dict.fromkeys(waiting["run"] + new_ids))
+            latest = select_new_bids(con, cfg, mine)
             if latest:
                 _notify_chunks(cfg, f"Tender Radar: {len(latest)} new bid{'s' if len(latest) != 1 else ''}",
                                [new_bid_line(h) for h in latest], con, ids=[h["id"] for h in latest])
+            clear_pending_new(con, mine)
+            # tenders the PC sent here: the PC has already alerted on its own channels, but only this app knows
+            # the phones (push_sub), so they get the phone alert and the in-app inbox entry, nothing else
+            pushed = [i for i in waiting["push"] if i not in set(mine)]
+            from_pc = select_new_bids(con, cfg, pushed)
+            if from_pc:
+                _notify_chunks(cfg, f"Tender Radar: {len(from_pc)} new bid{'s' if len(from_pc) != 1 else ''}",
+                               [new_bid_line(h) for h in from_pc], con, ids=[h["id"] for h in from_pc],
+                               desktop=False, telegram=False)
+            clear_pending_new(con, pushed, "push")
+            con.commit()
         if not reminders_first:
             check_deadlines(cfg, con)
         if event_switches(cfg)["urgent_reduction"]:
