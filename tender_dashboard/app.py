@@ -346,6 +346,13 @@ if not T.SERVERLESS:
         return await call_next(request)
 
 
+# Every byte this server sends to Vercel's CDN counts against the plan's Fast Origin Transfer (10 GB a month on Hobby,
+# shared by the whole team; going over it took the site down on 2026-12-25). The tender list is about 5.9 MB as JSON and
+# 0.9 MB compressed. Added last, so it wraps everything above and compresses the finished response.
+from starlette.middleware.gzip import GZipMiddleware
+app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6)
+
+
 # ---- phone / browser push notifications (Web Push) ----
 PUSH_SERVICE_HOSTS = ("fcm.googleapis.com", "android.googleapis.com", "updates.push.services.mozilla.com",
                       "push.services.mozilla.com", "notify.windows.com", "push.apple.com")
