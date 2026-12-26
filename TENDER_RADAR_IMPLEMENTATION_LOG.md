@@ -5,6 +5,35 @@ it back.
 
 ---
 
+## 2026-12-26 (evening): The saved data now lives in jatinsingh212 too
+
+**Instruction.** Owner: "Copy the data store ... the password stays as it is".
+
+**Done.**
+- New private store `tender-radar-data` (`store_PvSSNFI4yMmfE7Ch`, Mumbai, next to the app; the old one was in the US).
+- All 30 files (database, 28 daily backups, refresh lease; 117.9 MB) copied from the old store, create-only, then
+  downloaded again and compared: 30 of 30 identical (sha256). The old store was only read.
+- The store is connected to the project for Production only, with a sensitive key under the prefix `TENDER_DATA`, so the
+  old key was not overwritten. For the copy it was also open to the development environment for a few minutes, without a
+  key; that is undone.
+- Commit 2bf7d6e: the app prefers `TENDER_DATA_READ_WRITE_TOKEN` over `BLOB_READ_WRITE_TOKEN`.
+  `tests/test_store_key.py` (4 tests). Full suite: 612 passed, 1 skipped.
+
+**Deployed.** 2bf7d6e, 2026-12-26 16:46 UTC: `tender-radar-m2w16rl8l-jatin-singhs-projects-e696f950.vercel.app`. Limits
+before it: not blocked, Fast Origin Transfer 180 MB of 10 GB, Blob uploads 142 of 2,000. Smoke tests without cookies:
+health ok, `last_refresh_at` 1798296404 (that evening's refresh, so the copied data and not the seed); page hash equals
+`dashboard.html`; `/api/data`, `/api/notify/preview` and `/api/cron` 401; no errors in the log. The old store had not
+changed between the copy and the switch. Not seen yet: a save to the new store.
+
+**Learned.** The copy's check downloads (118 MB) raised Fast Origin Transfer from 44 to 180 MB, so reads of a private store
+count there. The app downloads the 22 MB database on every cold start, which is the likely reason `adinos` was blocked, and
+it will use up this account in the same way unless the file gets smaller (OPS-4).
+
+**Roll back.** `git revert 2bf7d6e` and deploy: the app then uses the old store with the data of 2026-12-26 14:46 UTC, and
+anything saved since is only in the new store.
+
+---
+
 ## 2026-12-26: Moved to the Vercel account jatinsingh212, and responses compressed
 
 **Instruction.** Owner: "remove from adinos and then redoploy on jatinsingh212 from local", after being told that

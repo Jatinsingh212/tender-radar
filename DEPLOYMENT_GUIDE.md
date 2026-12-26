@@ -10,7 +10,7 @@ with its own smoke test.
 | Piece | Where | Deployed with |
 |---|---|---|
 | Page, service worker, icons, API, data, cron, alerts | Vercel project `tender-radar` in the account `jatinsingh212` (team `jatin-singhs-projects-e696f950`): `https://tender-radar-tau.vercel.app` (region bom1, `app.py`, `maxDuration` 300 s) | section 3, from `tender_dashboard/` |
-| Database | Private Vercel Blob object `tender-radar/tenders.db`; daily backups at `tender-radar/backups/daily-YYYY-MM-DD.db.gz` | Written by the app; nothing to deploy. **The store (`tender-radar-data`) is still in the `adinos` team: never delete it or that team** |
+| Database | Private Vercel Blob object `tender-radar/tenders.db`; daily backups at `tender-radar/backups/daily-YYYY-MM-DD.db.gz` | Written by the app; nothing to deploy. The store is `tender-radar-data` (`store_PvSSNFI4yMmfE7Ch`, Mumbai) in `jatinsingh212` since 2026-12-26 16:46 UTC. The old store of the same name in `adinos` (`store_xS1swVxYIiexdkSb`) is a frozen copy from that day |
 | Cron | `vercel.json`: 02:30 and 14:30 UTC (08:00 and 20:00 IST) → `GET /api/cron` with `Authorization: Bearer <CRON_SECRET>` | Ships with the Vercel deploy |
 
 `DEPLOY_TENDER_RADAR.cmd` / `deploy_live.ps1` does everything in one go:
@@ -92,7 +92,7 @@ review state.
 
 | What | How |
 |---|---|
-| Vercel | Dashboard → project → Deployments → the previous production deployment → **Promote to Production**. Or `vercel rollback --scope jatin-singhs-projects-e696f950` (with the same `--global-config`). Instant; the data is untouched. |
+| Vercel | Dashboard → project → Deployments → the previous production deployment → **Promote to Production**. Or `vercel rollback --scope jatin-singhs-projects-e696f950` (with the same `--global-config`). Instant; the data is untouched. **Not to a deployment before 2026-12-26 16:46 UTC (commit 2bf7d6e):** those use the old store in `adinos`, so newer notes and tenders would be missing and new ones would be saved in the wrong place. |
 | Code | `git revert <commit>`, then deploy again |
 | One behaviour | Most Phase 1 changes have a switch (section 7). Change it and redeploy Vercel. |
 
@@ -101,7 +101,7 @@ review state.
 The app writes one gzip snapshot a day, taken from the freshly downloaded copy before the first change that day. It
 never overwrites an existing backup and never deletes old ones.
 
-1. In Vercel → Storage → the Blob store, download `tender-radar/backups/daily-<date>.db.gz` and also the current
+1. In Vercel (`jatinsingh212`) → Storage → `tender-radar-data`, download `tender-radar/backups/daily-<date>.db.gz` and also the current
    `tender-radar/tenders.db`, as a safety copy.
 2. Unzip it: `python -c "import gzip,shutil;shutil.copyfileobj(gzip.open('daily.db.gz','rb'),open('tenders.db','wb'))"`.
 3. Check it: `python -c "import sqlite3;print(sqlite3.connect('tenders.db').execute('pragma quick_check').fetchone())"`
@@ -146,8 +146,10 @@ change the password, which also signs every device out). To invalidate every ses
 
 ## 9. Things to know
 
-- **Preview deployments:** check whether `BLOB_READ_WRITE_TOKEN` is enabled for the *Preview* environment before
-  anyone runs `vercel` without `--prod`. If it is, a preview reads and writes the production database.
+- **Preview deployments:** both store keys (`TENDER_DATA_READ_WRITE_TOKEN`, `BLOB_READ_WRITE_TOKEN`) are set for
+  Production only (checked 2026-12-26). Keep it so: a preview with a key reads and writes the production database.
+- **Never press "Revoke Token" on the store's page in Vercel.** The page recommends it, but the app signs in to the
+  store with that key (`TENDER_DATA_READ_WRITE_TOKEN`) and would lose its data.
 - **Never run `vercel env pull`.** It rewrites `tender_dashboard/.env.local`, a credential file.
 - **GitHub** (since 2026-12-05): `main` is pushed to the private repository `Jatinsingh212/tender-radar`, a
   copy of the code only; Vercel is still deployed from this PC. The GitHub CLI here has several

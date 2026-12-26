@@ -79,7 +79,7 @@ Live at **https://tender-radar-tau.vercel.app** (Vercel project `tender-radar`, 
 - **Refresh schedule:** Vercel Cron runs a refresh twice a day, at 08:00 and 20:00 IST (02:30 and 14:30 UTC in
   `vercel.json`). The refresh sends the alerts. Press **Refresh** in the app for an immediate update.
 - Settings Vercel keeps for you (never typed by anyone): `CRON_SECRET`, `TENDER_SESSION_SECRET`,
-  `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` (push), `BLOB_READ_WRITE_TOKEN` (storage).
+  `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` (push), `TENDER_DATA_READ_WRITE_TOKEN` (storage).
 
 Deploy changes with `DEPLOYMENT_GUIDE.md` (one folder up): tests, a clean commit, the deploy, a smoke test and the
 rollback steps. `DEPLOY_TENDER_RADAR.cmd` uploads the working folder as it is, so commit first.

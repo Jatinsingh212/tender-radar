@@ -285,8 +285,13 @@ Line numbers refer to the code as of 2026-11-28 17:57.
 - **The preview server reads `dashboard.html` once.** Restart the `tender-preview-safe` entry after editing the page.
 - **`vercel --prod` can answer "Not authorized" once although the CLI is signed in.** Check `vercel whoami`, then
   retry the deploy command of the deployment guide, section 3.
-- **The app runs in the Vercel account `jatinsingh212` since 2026-12-26; its Blob store stayed in `adinos`.** Never delete
-  that store or team. Check the block state and the usage before every deploy (guide, section 2).
+- **The app and its Blob store are in the Vercel account `jatinsingh212` since 2026-12-26.** The old store in `adinos` is a
+  frozen copy. Check the block state and the usage before every deploy (guide, section 2).
+- **Every cold start downloads the whole database** (22 MB, `cloudsync.download`, uncompressed), and so does every other
+  running instance after a save. Vercel counts a private Blob read as Blob Data Transfer and as Fast Origin Transfer, 10 GB
+  each per 30 days on the free plan: about 450 downloads, 15 a day (OPS-4).
+- **`vercel env run` hands out a *development* project token**, also with `-e production`. A store connected for Production
+  only refuses it, and sensitive settings are left out.
 - **Everything the function sends counts as Fast Origin Transfer**, so responses are gzipped (`GZipMiddleware`, added
   last in `app.py`). Middleware added after it would see compressed bodies.
 - **Never merge or re-key tenders.** Related rows are linked through `parent_id` and `link_rule`. `identity.relink()`
@@ -384,7 +389,7 @@ Line numbers refer to the code as of 2026-11-28 17:57.
 | `CRON_SECRET` | Vercel env; `tender_dashboard/.env.secrets` | `app.py` `/api/cron`, `/api/push/test`; `crontrig.py` | |
 | push key | Vercel env `TENDER_PUSH_KEY` (server side); `config.toml [push].push_key` (clients) | `app.py` `/api/push_tenders`; clients through `T.push_settings()` (env `TENDER_PUSH_KEY`, then `config.local.toml`, then `config.toml`): `tenders.py` push and mirror, `fetch_stategep.py`, `pushp.py` | Migration plan: plan §9.3 |
 | `TENDER_LOGIN_USER` / `TENDER_LOGIN_PASSWORD` / `TENDER_SESSION_SECRET` | Vercel env (sign-in confirmed live: `/api/me` reports `auth_required`) | `app.py:47-70` | Missing on serverless ⇒ 503 (fail-closed) unless `TENDER_ALLOW_OPEN=1`. The password is part of the session key, so changing it signs every device out |
-| `BLOB_READ_WRITE_TOKEN` | Vercel env | `cloudsync.py:21` | Not present locally |
+| `TENDER_DATA_READ_WRITE_TOKEN`, else `BLOB_READ_WRITE_TOKEN` | Vercel env | `cloudsync.py` (`TOKEN`) | Not present locally |
 | `VAPID_*`, `TENDER_TELEGRAM_*` | Vercel env (unverified); `config.toml` Telegram fields empty | `tenders.py` notifiers | |
 
 ## 6. Baseline numbers worth remembering (2026-11-28, local DB copy from the 11-26 run)

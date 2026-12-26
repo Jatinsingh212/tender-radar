@@ -118,7 +118,8 @@ a versioned migration runner. Only `FIELDS` sync between the PC and the cloud; u
 
 **Environment variables** (names only; this is the complete list the code reads):
 - sign-in: `TENDER_LOGIN_USER`, `TENDER_LOGIN_PASSWORD`, `TENDER_SESSION_SECRET`;
-- cron, push and sync: `CRON_SECRET`, `TENDER_PUSH_KEY`, `BLOB_READ_WRITE_TOKEN`, `VERCEL_BLOB_API_URL`;
+- cron, push and sync: `CRON_SECRET`, `TENDER_PUSH_KEY`, `TENDER_DATA_READ_WRITE_TOKEN` (else `BLOB_READ_WRITE_TOKEN`),
+  `VERCEL_BLOB_API_URL`;
 - notifications: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `TENDER_TELEGRAM_TOKEN`,
   `TENDER_TELEGRAM_CHAT_ID`;
 - local: `TENDER_DB` (DB path override, also the test-isolation hook), `TENDER_HOST`;
