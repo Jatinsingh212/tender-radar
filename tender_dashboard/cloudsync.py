@@ -4,7 +4,9 @@ Serverless instances start with an empty /tmp. On a cold start the database is d
 (falling back to seed.db the very first time); after every change it is uploaded again. Shortlists, notes, seen
 markers, deadline-reminder state and push-notification subscriptions therefore persist.
 
-Only active when BLOB_READ_WRITE_TOKEN is set (Vercel adds it when a Blob store is connected to the project).
+Only active when TENDER_DATA_READ_WRITE_TOKEN is set (the store `tender-radar-data` in the Vercel account jatinsingh212,
+connected with the prefix TENDER_DATA), or else BLOB_READ_WRITE_TOKEN (Vercel's own name; until 2026-12-26 the store in
+the adinos team, which keeps the data as it was then).
 Single-user app: the last write wins, and instances re-check the stored copy before every change.
 
 Safety (plan Phase 1, decision D6):
@@ -29,7 +31,7 @@ API = os.environ.get("VERCEL_BLOB_API_URL", "https://vercel.com/api/blob")
 API_VERSION = "12"
 PATHNAME = "tender-radar/tenders.db"
 BACKUP_PREFIX = "tender-radar/backups/daily-"
-TOKEN = os.environ.get("BLOB_READ_WRITE_TOKEN", "")
+TOKEN = os.environ.get("TENDER_DATA_READ_WRITE_TOKEN") or os.environ.get("BLOB_READ_WRITE_TOKEN", "")
 STORE_ID = TOKEN.split("_")[3] if TOKEN.count("_") >= 4 else ""
 ENABLED = bool(TOKEN and STORE_ID)
 # TENDER_SEED_GUARD=0 is the emergency switch for the D6 guard: downloads are then checked for the SQLite header only
