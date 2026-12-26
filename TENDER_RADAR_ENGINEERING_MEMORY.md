@@ -265,7 +265,7 @@ Line numbers refer to the code as of 2026-11-28 17:57.
   older all-int8 files stay for rollback and are not deployed. Add a model as a new file, record it with
   `tools/asset_manifest.py build`, and check that the manifest diff only adds lines.
 - **`vercel deploy` can print "fetch failed" after "Building…" although the deployment succeeds.** Check it with
-  `vercel inspect <deployment URL> --scope adinos` (Status Ready, Aliases) before retrying.
+  `vercel inspect <deployment URL>` (account and sign-in folder: deployment guide, section 3) (Status Ready, Aliases) before retrying.
 - **Never store or show the sign-in user ID** (audit actors, logs): on this deployment it equals the password.
   Use a fixed label ("signed-in user", "pc").
 - **`status` in API rows is the effective status.** An open tender past its deadline in India reads as closed;
@@ -284,7 +284,11 @@ Line numbers refer to the code as of 2026-11-28 17:57.
   through `push_tenders` and `upsert`. The keyed push waits for D23.
 - **The preview server reads `dashboard.html` once.** Restart the `tender-preview-safe` entry after editing the page.
 - **`vercel --prod` can answer "Not authorized" once although the CLI is signed in.** Check `vercel whoami`, then
-  retry with `vercel deploy --prod --yes --scope adinos`.
+  retry the deploy command of the deployment guide, section 3.
+- **The app runs in the Vercel account `jatinsingh212` since 2026-12-26; its Blob store stayed in `adinos`.** Never delete
+  that store or team. Check the block state and the usage before every deploy (guide, section 2).
+- **Everything the function sends counts as Fast Origin Transfer**, so responses are gzipped (`GZipMiddleware`, added
+  last in `app.py`). Middleware added after it would see compressed bodies.
 - **Never merge or re-key tenders.** Related rows are linked through `parent_id` and `link_rule`. `identity.relink()`
   rebuilds the automatic links from strong identifiers on every refresh.
   - A link a person made (`person`), or a suggestion a person rejected (`opp_link_decision`), is never changed by it.

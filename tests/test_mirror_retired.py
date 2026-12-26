@@ -32,3 +32,4 @@ def test_the_guide_deploys_and_checks_vercel_only():
     assert "cloudflare" not in steps.lower() and "pages.dev" not in steps
     where = guide[guide.index("## 1. Where things run"):guide.index("## 2. Before deploying")]
     assert "retired it on 2026-12-24" in where and "never link to it" in where
+    assert not [r for r in where.splitlines() if r.startswith("|") and ("cloudflare" in r.lower() or "npm run" in r)]

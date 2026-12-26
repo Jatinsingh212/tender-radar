@@ -9,15 +9,14 @@ with its own smoke test.
 
 | Piece | Where | Deployed with |
 |---|---|---|
-| Page, service worker, icons, API, data, cron, alerts | Vercel project in the Adinos team: `https://tender-radar-tau.vercel.app` (region bom1, `app.py`, `maxDuration` 300 s) | `vercel --prod --yes --scope adinos` from `tender_dashboard/` |
-| Page, service worker, icons | Cloudflare Pages project `tender-radar`: `https://tender-radar-3lq.pages.dev` | `npm run deploy` in `tender_dashboard/cloudflare/` |
-| Worker that forwards the API | Same Cloudflare deploy (`worker.js` → `dist/_worker.js`). It forwards only `/api/*` and `/favicon.ico`. | Same |
-| Database | Private Vercel Blob object `tender-radar/tenders.db`; daily backups at `tender-radar/backups/daily-YYYY-MM-DD.db.gz` | Written by the app; nothing to deploy |
+| Page, service worker, icons, API, data, cron, alerts | Vercel project `tender-radar` in the account `jatinsingh212` (team `jatin-singhs-projects-e696f950`): `https://tender-radar-tau.vercel.app` (region bom1, `app.py`, `maxDuration` 300 s) | section 3, from `tender_dashboard/` |
+| Database | Private Vercel Blob object `tender-radar/tenders.db`; daily backups at `tender-radar/backups/daily-YYYY-MM-DD.db.gz` | Written by the app; nothing to deploy. **The store (`tender-radar-data`) is still in the `adinos` team: never delete it or that team** |
 | Cron | `vercel.json`: 02:30 and 14:30 UTC (08:00 and 20:00 IST) → `GET /api/cron` with `Authorization: Bearer <CRON_SECRET>` | Ships with the Vercel deploy |
 
 `DEPLOY_TENDER_RADAR.cmd` / `deploy_live.ps1` does everything in one go:
 1. rebuilds `seed.db` with `make_seed.py`;
-2. deploys Vercel.
+2. stops if Vercel has blocked the account;
+3. deploys Vercel.
 
 It uploads the working folder, so commit first.
 
@@ -27,6 +26,12 @@ retired it on 2026-12-24: the Pages project is deleted and the folder, its tests
 address is no longer ours and someone else can register it, so never link to it. A device that used it must switch to
 the Vercel address (remove the old app, install again, sign in, turn alerts on).
 
+**Account since 2026-12-26.** The project moved from the `adinos` team to `jatinsingh212` with a Vercel project
+transfer, which kept its address, settings and deployments. `adinos` had been blocked since 2026-12-25 for going over
+the free plan's Fast Origin Transfer (10 GB in 30 days, shared by all projects of a team). This app's sign-in for the
+command line is in its own folder, `%USERPROFILE%\.vercel-jatinsingh212`; without `--global-config` the CLI uses
+`adinos`.
+
 ## 2. Before deploying
 
 ```powershell
@@ -35,6 +40,8 @@ python -B -m pytest
 python -B -I tools/asset_manifest.py check
 ```
 
+- **Check the limits first** (owner, 2026-12-26): the account must not be blocked, and its use must be well inside the
+  free plan: https://vercel.com/jatin-singhs-projects-e696f950/~/usage. Fast Origin Transfer is the one that ran out.
 - `git status` must be clean. A commit is the record of what was deployed.
 - The tests must be green. The 3 known xfails are fine; they pin defects for later phases.
 - The asset check is only needed when model or data tools were used.
@@ -48,7 +55,7 @@ python -B -I tools/asset_manifest.py check
 Vercel (page, service worker, icons, API, data, cron):
 
 ```powershell
-cd tender_dashboard; vercel --prod --yes --scope adinos
+cd tender_dashboard; vercel --global-config "$HOME\.vercel-jatinsingh212" --prod --yes --scope jatin-singhs-projects-e696f950
 ```
 
 - A `config.toml` change needs a Vercel redeploy, because the app reads the config at import.
@@ -75,7 +82,8 @@ Expected:
 5. The headers include `Cache-Control: private, no-store`, `X-Content-Type-Options: nosniff` and
    `Referrer-Policy: same-origin`.
 
-Then read the new deployment's log for errors: `vercel logs <deployment-url> --scope adinos`.
+Then read the new deployment's log for errors: `vercel logs <deployment-url> --scope jatin-singhs-projects-e696f950`
+(with the same `--global-config`).
 
 **Do not smoke-test by opening tender drawers in the UI.** Opening one POSTs `/api/review`, which writes the manager's
 review state.
@@ -84,7 +92,7 @@ review state.
 
 | What | How |
 |---|---|
-| Vercel | Dashboard → project → Deployments → the previous production deployment → **Promote to Production**. Or `vercel rollback --scope adinos`. Instant; the data is untouched. |
+| Vercel | Dashboard → project → Deployments → the previous production deployment → **Promote to Production**. Or `vercel rollback --scope jatin-singhs-projects-e696f950` (with the same `--global-config`). Instant; the data is untouched. |
 | Code | `git revert <commit>`, then deploy again |
 | One behaviour | Most Phase 1 changes have a switch (section 7). Change it and redeploy Vercel. |
 

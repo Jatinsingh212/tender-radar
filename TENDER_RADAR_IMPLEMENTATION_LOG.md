@@ -5,6 +5,36 @@ it back.
 
 ---
 
+## 2026-12-26: Moved to the Vercel account jatinsingh212, and responses compressed
+
+**Instruction.** Owner: "remove from adinos and then redoploy on jatinsingh212 from local", after being told that
+running the app from another free account may go against Vercel's fair use rules.
+
+**Why.** Vercel blocked the whole `adinos` team on 2026-12-25 11:51 UTC (`FAIR_USE_LIMITS_EXCEEDED`, Fast Origin
+Transfer: 10 GB in 30 days on the free plan, shared by all its projects). Every site there answered 402
+`DEPLOYMENT_DISABLED` and deploys were refused. Which project used the allowance is not known.
+
+**Done.**
+- Commit 10d45d9: `GZipMiddleware` on every response. `/api/data` is about 5.9 MB as JSON and 0.9 MB compressed; the
+  page went from 178 KB to 47 KB. `tests/test_compression.py` (3 tests).
+- The project was transferred, not deleted and made again: eight of its nine settings cannot be read back from Vercel.
+  The address, the settings and the deployments came along. The owner confirmed the transfer with Vercel's e-mail code.
+- The transfer dropped the two cron schedules; the deploy below registered them again.
+- The Blob store did not move. It stays in `adinos` and still answers (OPS-3).
+- `deploy_live.ps1`, the guide and the README name the new account. The script now stops when the account is blocked.
+  The guide also lost two Cloudflare rows that the retirement of 2026-12-24 had missed.
+
+**Deployed.** 10d45d9, 2026-12-26 09:13 UTC: `tender-radar-6tmknwrnq-jatin-singhs-projects-e696f950.vercel.app`,
+production, Ready. Limits before it: not blocked, Fast Origin Transfer 44 MB of 10 GB. Smoke tests without cookies at
+09:14 UTC: health ok, `last_refresh_at` 1798168368 (the 2026-12-25 02:30 UTC run, so the saved copy and not the seed);
+page hash equals `dashboard.html` (`f5730fdbac03`); `/api/data`, `/api/doc`, `/api/notify/preview` and `/api/cron`
+401; `sw.js` v11; manifest and icon 200; security headers present; both crons listed; no errors in the log. Not seen:
+the signed-in page, and a cron run in the new account. The runs between the block and the move were missed.
+
+**Roll back.** Promote the previous deployment in the project (it moved too), or `git revert 10d45d9` and deploy.
+
+---
+
 ## 2026-12-24 (close): The Cloudflare copy is retired
 
 **Instruction.** Owner, after asking "do we need cloudflare?" and being told what the copy did and cost: "Retire it.

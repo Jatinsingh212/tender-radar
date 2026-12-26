@@ -57,7 +57,7 @@ on a throwaway database with every outbound connection blocked.
 - Channels: Windows desktop notifications (`win11toast`) and Telegram. **Auto → Send a test** checks both.
 
 ## Cloud version (Vercel) and phone alerts
-Live at **https://tender-radar-tau.vercel.app** (Vercel project `adinos/tender-radar`).
+Live at **https://tender-radar-tau.vercel.app** (Vercel project `tender-radar`, account `jatinsingh212` since 2026-12-26).
 
 - **Sign-in:** one user ID and password, set as `TENDER_LOGIN_USER` / `TENDER_LOGIN_PASSWORD` in the Vercel project's
   environment variables. Without them the cloud app refuses to serve data (HTTP 503) instead of running open;
