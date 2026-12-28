@@ -6,7 +6,7 @@
 <title>Tender Radar</title>
 <meta name="description" content="Tender monitoring for consulting opportunities: World Bank, GeM and alert-fed central, state, PSU and multilateral notices, with deadline reminders.">
 <link rel="manifest" href="/manifest.json">
-<meta name="theme-color" content="#ffffff">
+<meta name="theme-color" content="#14505e">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -18,14 +18,14 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
 <style>
 :root {
-  --bg: #ffffff; --surface: #ffffff; --surface-2: #f7f7f7; --surface-3: #ececec; --hover: #f5f5f5;
-  --border: #e3e7ec; --border-strong: #bcc5cf;
-  --text: #1a1f26; --muted: #5b6570; --dim: #6b7580; --link: #1f3a5f;
-  --primary: #1f3a5f; --primary-strong: #162b47; --primary-weak: #eaf0f7; --on-primary: #ffffff;
+  --bg: #ffffff; --surface: #ffffff; --surface-2: #f7f7f7; --surface-3: #ececec; --hover: #f3f7f8; --page: #f1f5f6;
+  --border: #dde5e7; --border-strong: #bccacd;
+  --text: #1a1f26; --muted: #5b6570; --dim: #6b7580; --link: #14505e;
+  --primary: #14505e; --primary-strong: #0e3d48; --primary-weak: #e2eff1; --soon: #b23c0a; --soon-text: #8f3208; --soon-weak: #fdebe1; --on-primary: #ffffff;
   --good: #3b7d4f; --good-text: #2f6b41; --good-weak: #eaf4ec;
   --warn: #b07f3a; --warn-text: #80561a; --warn-weak: #faf1e2;
   --bad: #a32d2d; --bad-text: #a32d2d; --bad-weak: #fbeeee;
-  --info-text: #185fa5; --info-weak: #eaf2fa; --new-text: #185fa5; --new-weak: #eaf2fa; --star: #1f3a5f;
+  --info-text: #185fa5; --info-weak: #eaf2fa; --new-text: #185fa5; --new-weak: #eaf2fa; --star: #14505e;
   --shadow: 0 1px 3px rgba(0,0,0,.08); --shadow-lg: 0 12px 40px rgba(0,0,0,.16);
   color-scheme: light;
 }
@@ -34,7 +34,7 @@
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 button, a, .chip, .tile, .portal { touch-action: manipulation; }
 [hidden] { display: none !important; }
-html, body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 14px; line-height: 1.5;
+html, body { margin: 0; background: var(--page); color: var(--text); font-family: var(--font); font-size: 14px; line-height: 1.5;
   -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
 body { min-height: 100vh; overflow-x: hidden; }
 button, input, select, textarea { font: inherit; color: inherit; }
@@ -167,7 +167,7 @@ textarea.field { height: auto; min-height: 84px; padding: 9px 11px; resize: vert
 .notif-empty { color: var(--muted); font-size: 12.5px; padding: 10px 0; }
 
 /* ── latest / closing-soon bid strips ── */
-.toolbar { position: sticky; top: 0; z-index: 30; background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); padding: 10px 0; margin: 0 -2px; }
+.toolbar { position: sticky; top: 0; z-index: 30; background: color-mix(in srgb, var(--page) 82%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); padding: 10px 0; margin: 0 -2px; }
 @keyframes unseenPulse { 0%, 100% { border-color: var(--border); } 50% { border-color: color-mix(in srgb, var(--new-text) 55%, var(--border)); } }
 .progress-fill { transition: width .3s ease; }
 .empty .ic { animation: floatY 3s ease-in-out infinite; }
@@ -368,30 +368,38 @@ details.more > summary::-webkit-details-marker { display: none; }
   table.stack-sm td[data-l]::before { content: attr(data-l) " "; font-family: var(--font); font-size: 11px; color: var(--dim); }
 }
 
-/* ── design 11 (owner's choice, 2026-12-28): one list, three tabs, one tender page. Red is only for "closes today or
-   tomorrow". A laptop shows the list and the tender side by side; a phone shows one at a time. ── */
+/* ── design 11 (owner's choice, 2026-12-28): one list, three tabs, one tender page. The logo's orange is only for
+   what closes within a week. A laptop shows the list and the tender side by side; a phone shows one at a time. ── */
 a { color: var(--link); }
 .layout { display: block; min-height: 100vh; }
-.topbar { position: sticky; top: 0; z-index: 60; background: var(--bg); border-bottom: none; backdrop-filter: none; -webkit-backdrop-filter: none; height: calc(var(--bar) + var(--safe-top)); padding: var(--safe-top) 20px 0; display: flex; align-items: center; gap: 12px; }
-.page-title { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.01em; line-height: 1.2; }
-.topbar .page-title { flex: 1; min-width: 0; }
-.brand, .top-tabs, .sub-title { display: none; }
-.top-actions { display: flex; gap: 2px; margin-right: -10px; }
-.top-btn { position: relative; width: 44px; height: 44px; border: none; background: none; border-radius: 10px; display: grid; place-items: center; cursor: pointer; color: #444; }
-.top-btn:hover { background: var(--hover); } .top-btn svg.i { width: 22px; height: 22px; }
-.menu-dot { position: absolute; top: 9px; right: 9px; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
-.content { width: 100%; max-width: none; padding: 0 20px calc(var(--safe-bottom) + 96px); }
+.topbar { position: sticky; top: 0; z-index: 60; background: var(--primary); color: #fff; border-bottom: none; backdrop-filter: none; -webkit-backdrop-filter: none; height: calc(var(--bar) + var(--safe-top)); padding: var(--safe-top) 16px 0; display: flex; align-items: center; gap: 12px; }
+.page-title { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -.01em; line-height: 1.2; }
+.topbar .page-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.brand { display: flex; align-items: center; gap: 11px; flex: 1; min-width: 0; padding: 0; color: #fff; text-decoration: none; }
+.brand-mark { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: #fff; flex-shrink: 0; } .brand-mark img { width: 34px; height: 34px; object-fit: contain; }
+.brand-text { font-size: 18px; font-weight: 600; line-height: 1.2; } .brand-text small { display: block; margin-top: 2px; font-size: 13px; font-weight: 400; color: #cfe3e7; }
+.top-tabs { display: none; } .sub-title { margin: 20px 0 14px; }
+.top-actions { display: flex; margin-right: -8px; }
+.top-btn { width: 44px; height: 44px; border: none; background: none; border-radius: 10px; display: grid; place-items: center; cursor: pointer; color: #fff; }
+.top-btn:hover { background: rgba(255,255,255,.12); } .top-btn svg.i { width: 24px; height: 24px; }
+.topbar :focus-visible { outline-color: #fff; }
+.search-band { position: relative; background: var(--primary); padding: 2px 16px 16px; }
+.search-band input { width: 100%; height: 46px; padding: 0 14px 0 42px; border: none; border-radius: 10px; background: #fff; color: var(--text); font: inherit; font-size: 16px; }
+.search-band input::placeholder { color: var(--muted); opacity: 1; } .search-band svg.i { position: absolute; left: 29px; top: 16px; width: 18px; height: 18px; color: var(--muted); pointer-events: none; }
+body:not([data-tab="opps"]) .search-band { display: none; }
+.content { width: 100%; max-width: none; padding: 0 16px calc(var(--safe-bottom) + 96px); }
+.content > .banner:not([hidden]) { margin-top: 12px; }
 .link-btn { border: none; background: none; padding: 10px 0; font-size: 14px; font-weight: 500; color: var(--link); cursor: pointer; }
-.group { margin: 0; padding: 18px 0 10px; font-size: 13px; font-weight: 400; color: var(--muted); }
+.group { margin: 0; padding: 18px 0 0; font-size: 15px; font-weight: 600; color: var(--text); }
 .group:first-child { padding-top: 6px; }
-.red, .row-top .red { color: var(--bad-text); }
+.red { color: var(--soon); }
 .more-btn { height: 44px; }
 .skel { height: 74px; margin-bottom: 12px; border: none; }
 .empty { border: none; padding: 56px 12px; } .empty .ic { animation: none; } .empty h3 { font-size: 17px; font-weight: 600; } .empty p { font-size: 14px; }
 .bottom-nav { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 90; background: var(--bg); border-top: 1px solid var(--border); padding: 6px 0 calc(var(--safe-bottom) + 6px); }
 .bn-item { flex: 1; min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border: none; background: none; font-size: 12px; color: var(--muted); cursor: pointer; }
 .bn-item svg.i { width: 22px; height: 22px; }
-.bn-item.active { color: var(--text); font-weight: 600; }
+.bn-item.active { color: var(--primary); font-weight: 600; }
 
 /* a new version: above the phone's bottom bar, under an open sheet or tender */
 .update-bar { position: fixed; left: 12px; right: 12px; bottom: calc(var(--safe-bottom) + 72px); z-index: 80; display: flex; align-items: center; gap: 4px; max-width: 420px; margin: 0 auto; padding: 6px 6px 6px 16px; border-radius: 10px; background: var(--primary); color: #fff; font-size: 15px; box-shadow: 0 6px 20px rgba(20, 30, 45, .22); }
@@ -401,15 +409,14 @@ a { color: var(--link); }
 .update-bar .later { display: grid; place-items: center; }
 .has-update .toast { bottom: calc(var(--safe-bottom) + 140px); }
 /* search and filters */
-.list-col > .field { width: 100%; height: 44px; font-size: 16px; border-color: var(--border-strong); border-radius: 8px; }
-.f-bar { display: flex; gap: 6px; margin-top: 10px; }
+.f-bar { display: flex; gap: 6px; padding-top: 12px; }
 .f-bar button { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 3px; height: 40px; padding: 0 6px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--bg); font-size: 13px; white-space: nowrap; cursor: pointer; }
 .f-bar .on { background: var(--primary-weak); border-color: var(--primary); color: var(--primary); font-weight: 600; }
 .f-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; } .f-chips:empty { display: none; }
 .f-chips button { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 10px; border: none; border-radius: 6px; background: var(--primary-weak); color: var(--primary); font-size: 13px; cursor: pointer; }
 .f-chips .plain { background: none; font-weight: 600; }
 .list-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; font-size: 14px; color: var(--muted); }
-.list-head .select { height: 40px; border: none; background-color: transparent; font-size: 14px; color: var(--text); text-align: right; }
+.list-head .select { height: 40px; padding-right: 26px; margin-right: -8px; border: none; background-color: transparent; font-size: 14px; color: var(--text); text-align: right; }
 .opt { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 11px; align-items: center; min-height: 44px; font-size: 15px; cursor: pointer; }
 .opt input { width: 18px; height: 18px; margin: 0; accent-color: var(--primary); cursor: pointer; }
 .opt .n, .opt.zero { color: var(--muted); } .opt .n { font-size: 14px; font-variant-numeric: tabular-nums; }
@@ -421,15 +428,18 @@ a { color: var(--link); }
 .filter-sheet .drawer-body { display: block; padding-top: 8px; } .filter-sheet .drawer-foot .primary { flex: 1; } .filter-sheet .drawer-foot .btn { height: 46px; font-size: 15px; }
 .rail { display: none; }
 /* a tender in the list */
-.row { border-top: 1px solid var(--border); }
-.row-main { display: block; width: 100%; padding: 14px 0 4px; border: none; background: none; text-align: left; cursor: pointer; }
-.row-top { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 4px; font-size: 13px; color: var(--muted); }
-.row-top span:first-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .row-top span:last-child { flex-shrink: 0; }
+.row { margin-top: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
+.row-main { display: block; width: 100%; padding: 14px 14px 0; border: none; background: none; text-align: left; cursor: pointer; }
+.row-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 9px; font-size: 13px; }
+.tag, .due { padding: 3px 10px; border-radius: 12px; white-space: nowrap; }
+.tag { min-width: 0; overflow: hidden; text-overflow: ellipsis; background: var(--primary-weak); color: var(--primary-strong); }
+.due { flex-shrink: 0; padding-right: 0; color: var(--muted); } .due.soon { padding-right: 10px; background: var(--soon-weak); color: var(--soon-text); font-weight: 500; } .due.now { padding-right: 10px; background: var(--soon); color: #fff; font-weight: 600; }
 .row-main b { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; font-size: 16px; font-weight: 600; line-height: 1.4; }
-.row-sub { display: block; margin-top: 3px; font-size: 14px; color: var(--muted); }
-.row-acts { display: flex; justify-content: space-between; align-items: center; }
-.row-star, .row-link { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0; border: none; background: none; font-size: 14px; font-weight: 500; color: var(--muted); text-decoration: none; cursor: pointer; }
-.row-star.on, .row-link { color: var(--link); } .row-star.on svg { fill: currentColor; } .row-link:hover { text-decoration: underline; }
+.row-sub { display: block; margin-top: 4px; font-size: 14px; color: var(--muted); }
+.row-acts { display: flex; justify-content: space-between; align-items: center; padding: 8px 14px 12px; }
+.row-star, .row-link { display: inline-flex; align-items: center; gap: 6px; min-height: 42px; border: none; font-size: 14px; font-weight: 500; text-decoration: none; cursor: pointer; }
+.row-star { padding: 0 12px 0 0; background: none; color: var(--muted); } .row-star.on { color: var(--star); } .row-star.on svg { fill: currentColor; }
+.row-link { padding: 0 16px; border-radius: 8px; background: var(--primary); color: #fff; } .row-link:hover { background: var(--primary-strong); }
 .none { padding: 24px 0; border-top: 1px solid var(--border); } .none h3 { margin: 0; font-size: 17px; font-weight: 600; } .none p { margin: 4px 0 12px; font-size: 14px; color: var(--muted); }
 .way { display: flex; justify-content: space-between; gap: 12px; width: 100%; padding: 13px 0; border: none; border-top: 1px solid var(--border); background: none; font-size: 15px; color: var(--link); text-align: left; cursor: pointer; }
 .none .btn { margin-top: 14px; height: 42px; }
@@ -467,34 +477,35 @@ a { color: var(--link); }
 .notif-group h4 button { color: var(--link); }
 
 @media (min-width: 1024px) {
-  .topbar { padding: 0 24px; border-bottom: 1px solid var(--border); gap: 32px; }
-  .brand { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 600; color: var(--text); text-decoration: none; padding: 0; }
-  .brand img { width: 28px; height: 28px; object-fit: contain; }
-  .topbar .page-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; flex: none; }
+  .topbar { padding: 0 24px; gap: 32px; }
+  .brand { flex: none; } .brand-mark { width: 38px; height: 38px; } .brand-mark img { width: 32px; height: 32px; }
   .top-tabs { display: flex; gap: 28px; height: 100%; flex: 1; }
-  .top-tabs button { border: none; border-bottom: 2px solid transparent; border-top: 2px solid transparent; background: none; padding: 0; font-size: 15px; color: var(--muted); cursor: pointer; }
-  .top-tabs button:hover { color: var(--text); } .top-tabs button.active { color: var(--text); font-weight: 600; border-bottom-color: var(--text); }
-  .sub-title { display: block; margin: 28px 0 18px; }
+  .top-tabs button { border: none; border-bottom: 2px solid transparent; border-top: 2px solid transparent; background: none; padding: 0; font-size: 15px; color: #cfe3e7; cursor: pointer; white-space: nowrap; }
+  .top-tabs button:hover { color: #fff; } .top-tabs button.active { color: #fff; font-weight: 600; border-bottom-color: #f58a55; }
+  .search-band { position: fixed; z-index: 61; top: 12px; right: 84px; width: min(330px, 30vw); padding: 0; background: none; }
+  .search-band input { height: 40px; font-size: 15px; border-radius: 8px; } .search-band svg.i { left: 13px; top: 11px; }
+  .sub-title { margin: 28px 0 18px; font-size: 22px; }
   .bottom-nav { display: none; }
   .update-bar { bottom: 24px; right: 38%; left: 236px; } .has-update .toast { bottom: 24px; }
   .content { padding: 0 32px 48px; max-width: 1180px; margin: 0 auto; }
   body[data-tab="opps"] .content { width: 62%; max-width: none; margin: 0; padding: 0; }
   .list-wrap { display: grid; grid-template-columns: 236px minmax(0, 1fr); }
-  .rail { display: block; position: sticky; top: var(--bar); height: calc(100vh - var(--bar)); overflow-y: auto; border-right: 1px solid var(--border); padding: 18px 18px 40px; scrollbar-width: thin; }
+  .rail { display: block; background: var(--surface); position: sticky; top: var(--bar); height: calc(100vh - var(--bar)); overflow-y: auto; border-right: 1px solid var(--border); padding: 18px 18px 40px; scrollbar-width: thin; }
   .rail h2 { margin: 0 0 6px; font-size: 16px; font-weight: 600; }
   .rail .opt { min-height: 34px; padding: 5px 0; font-size: 14px; line-height: 1.3; gap: 9px; } .rail .opt input { width: 16px; height: 16px; } .rail .sec-h { min-height: 46px; font-size: 14px; } .rail .sec-v { font-size: 13px; }
-  .list-col { min-width: 0; padding: 16px 20px 48px; } .f-bar { display: none; }
-  .row { padding: 0 12px; margin: 0 -12px; }
-  .row:hover { background: var(--hover); } .row.on { background: var(--primary-weak); }
+  .list-col { min-width: 0; padding: 8px 20px 48px; } .f-bar { display: none; }
+  .row:hover { border-color: var(--border-strong); } .row.on { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
   #drawer { left: 62%; right: 0; width: auto; top: var(--bar); z-index: 50; border-left: 1px solid var(--border); transform: none; transition: none; }
   body:not([data-tab="opps"]) #drawer { display: none; }
   #dBack { visibility: hidden; }
   .d-bar { padding: 0 24px; } .d-scroll { padding: 0 24px 24px; } .d-foot { padding: 14px 24px 20px; } .d-foot .btn { width: auto; min-width: 220px; }
   #dBody, .d-scroll h2, .d-auth { max-width: 680px; }
   .sheet { width: min(420px, 100vw); }
-  .list-col > .field, #dBody textarea { font-size: 15px; }
+  #dBody textarea { font-size: 15px; }
 }
 @media (max-width: 1023px) {
+  .d-bar { background: var(--primary); } .d-bar .save-btn, .d-bar .save-btn.on { color: #fff; } .d-bar .save-btn:hover { background: rgba(255,255,255,.12); } .d-bar :focus-visible { outline-color: #fff; }
+  .d-scroll { padding-top: 18px; }
   .cards, .tiles { gap: 10px; }
   #drawer { z-index: 220; }
 }
@@ -506,7 +517,7 @@ a { color: var(--link); }
 <div class="layout">
   <div class="main">
     <header class="topbar">
-      <a class="brand" href="#opps" data-action="strip" data-quick="open"><img src="/icons/logo.png" alt="">Tender Radar</a>
+      <a class="brand" href="#opps" data-action="strip" data-quick="open"><span class="brand-mark"><img src="/icons/logo.png" alt=""></span><span class="brand-text">Tender Radar<small id="openCount"></small></span></a>
       <h1 class="page-title" id="pageTitle">New</h1>
       <nav class="top-tabs" aria-label="Tender lists">
         <button data-action="strip" data-quick="open" data-view="open">New</button>
@@ -514,9 +525,10 @@ a { color: var(--link); }
         <button data-action="strip" data-quick="starred" data-sort="newest" data-view="starred">Saved</button>
       </nav>
       <div class="top-actions">
-        <button class="top-btn" id="menuBtn" data-action="menu" aria-label="Menu" aria-haspopup="dialog"><span data-icon="menu"></span><span class="menu-dot" id="menuDot" hidden></span></button>
+        <button class="top-btn" id="menuBtn" data-action="menu" aria-label="Menu" aria-haspopup="dialog"><span data-icon="menu"></span></button>
       </div>
     </header>
+    <div class="search-band"><span data-icon="search"></span><input type="search" id="searchQ" aria-label="Search tenders" placeholder="Search by title or issuer" autocomplete="off" enterkeyhint="search"></div>
 
     <main class="content">
       <div class="banner banner-info" id="pwaBanner" hidden>
@@ -538,7 +550,6 @@ a { color: var(--link); }
         <div class="list-wrap">
           <aside class="rail" id="rail" aria-label="Filters"></aside>
           <div class="list-col">
-            <input class="field" type="search" id="searchQ" aria-label="Search tenders" placeholder="Search by title or issuer" autocomplete="off" enterkeyhint="search">
             <div class="f-bar" id="fBar"></div>
             <div class="f-chips" id="fChips"></div>
             <div class="list-head"><span id="resCount" aria-live="polite"></span>
@@ -682,7 +693,7 @@ a { color: var(--link); }
 <!-- mobile bottom navigation -->
 <nav class="bottom-nav" aria-label="Tender lists">
   <button class="bn-item" data-action="strip" data-quick="open" data-view="open"><span data-icon="list"></span>New</button>
-  <button class="bn-item" data-action="strip" data-quick="soon" data-sort="deadline" data-view="soon"><span data-icon="clock"></span>Closing</button>
+  <button class="bn-item" data-action="strip" data-quick="soon" data-sort="deadline" data-view="soon"><span data-icon="clock"></span>Closing soon</button>
   <button class="bn-item" data-action="strip" data-quick="starred" data-sort="newest" data-view="starred"><span data-icon="star"></span>Saved</button>
 </nav>
 
@@ -1102,7 +1113,7 @@ function render() {
   $('syncNext').textContent = (late ? 'The last update is late. ' : '') + (d.next_run ? `Next update ${new Date(d.next_run * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : '');
   $('menuErr').hidden = !errs.length;
   $('menuErr').textContent = errs.length ? `${errs.length} tender site${errs.length > 1 ? 's' : ''} could not be read. See details` : '';
-  $('menuDot').hidden = !(errs.length || late);
+  $('openCount').textContent = nTenders(open.length).replace(' ', ' open ');
   $('menuBtn').setAttribute('aria-label', errs.length ? 'Menu: some tender sites could not be read' : late ? 'Menu: the last update is late' : 'Menu');
 
   const counts = { new: open.filter(o => isNew(o) || isUpdated(o)).length };
@@ -1163,7 +1174,7 @@ function baseFilter(o, words = true) {
 const FACETS = [
   { k: 'area', label: 'Practice area', short: 'Area', opts: () => Object.keys(THEME_LABELS), name: v => THEME_LABELS[v] || v, has: (o, v) => (o.themes || []).includes(v) },
   { k: 'due', label: 'Closing date', short: 'Closing', one: true, opts: () => ['3', '7', '14', '30'], name: v => `Within ${v} days`, has: (o, v) => closesIn(o, +v) },
-  { k: 'state', label: 'State', short: 'State', long: true, opts: () => S.data.regions || [], name: v => v, has: (o, v) => o.location === v },
+  { k: 'state', label: 'State', short: 'State', long: true, opts: () => S.data.regions || [], name: v => v, has: (o, v) => (o.state || o.location) === v },
   { k: 'source', label: 'Source', long: true, opts: () => sourceNames(S.data.opps || []), name: v => v, has: inSource },
   { k: 'docs', label: 'Documents', opts: () => ['rfp', 'none'], name: v => v === 'rfp' ? 'RFP available' : 'No RFP yet', has: (o, v) => hasRfp(o) === (v === 'rfp') }];
 const facet = k => FACETS.find(f => f.k === k);
@@ -1217,10 +1228,11 @@ function dayGroup(o) {
 function rowHTML(o) {
   const on = isWide() && S.sheet && S.sheet.id === o.id, id = esc(o.id);
   const areas = (o.themes || []).map(a => THEME_LABELS[a] || a).join(', ') || o.source || '';
+  const n = daysUntil(o.deadline), due = closesNow(o) ? 'now' : isOpen(o) && n >= 0 && n <= 7 ? 'soon' : '';
   return `<article class="row ${on ? 'on' : ''}" data-id="${id}">
     <button class="row-main" data-action="open" data-id="${id}" ${on ? 'aria-current="true"' : ''} title="${esc(o.title)}">
-      <span class="row-top"><span>${esc(areas)}</span><span class="${closesNow(o) ? 'red' : ''}">${esc(closesText(o))}</span></span>
-      <b>${esc(listTitle(o))}</b><span class="row-sub">${esc([o.authority || o.source, o.location].filter(Boolean).join(', '))}</span></button>
+      <span class="row-top"><span class="tag">${esc(areas)}</span><span class="due ${due}">${esc(closesText(o))}</span></span>
+      <b>${esc(listTitle(o))}</b><span class="row-sub">${esc([o.authority || o.source, o.location || o.state].filter(Boolean).join(', '))}</span></button>
     <div class="row-acts"><button class="row-star ${o.starred ? 'on' : ''}" data-action="star" data-id="${id}" aria-pressed="${!!o.starred}">${icon('star', 'sm')}${o.starred ? 'Saved' : 'Save'}</button>${openLink(o, 'row-link')}</div></article>`;
 }
 function emptyList() {
@@ -1355,7 +1367,7 @@ function checkedHTML(ts) {
 }
 function renderStates() {
   const q = $('stateSearch').value.toLowerCase().trim(), counts = {};
-  (S.data.opps || []).forEach(o => { if (isOpen(o) && o.location && relOK(o)) counts[o.location] = (counts[o.location] || 0) + 1; });
+  (S.data.opps || []).forEach(o => { const st = o.state || o.location; if (isOpen(o) && st && relOK(o)) counts[st] = (counts[st] || 0) + 1; });
   const tiles = (S.data.portals || []).filter(p => p.region && (!q || p.region.toLowerCase().includes(q))).sort((a, b) => (counts[b.region] || 0) - (counts[a.region] || 0) || a.region.localeCompare(b.region));
   $('statesGrid').innerHTML = tiles.map(p => `<div class="tile" role="button" tabindex="0" data-action="state" data-region="${esc(p.region)}">
       <div class="tile-name">${esc(p.region)}</div>
@@ -1604,7 +1616,7 @@ function openDrawer(id, auto = false) {
     <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap"><button class="btn sm" data-action="cancel-decide" data-accept="1">Mark cancelled</button><button class="btn sm" data-action="cancel-decide" data-accept="0">Keep open</button></div></div></div>`;
   if ((o.themes || []).length) h += `<div class="section"><h3>Practice area</h3><div class="body">${esc(o.themes.map(x => THEME_LABELS[x] || x).join(', '))}</div></div>`;
   h += `<div class="section"><h3>About</h3><div class="body">${esc(o.scope || 'No scope text in the public notice. Open the official notice for the full document.')}</div></div>`;
-  m += `<div class="section"><h3>Key facts</h3><dl class="kv">${row('Full title', listTitle(o) === o.title ? '' : o.title)}${row('Reference', o.reference)}${row('Source', o.source)}${row('State', o.location)}${row('Published', fmtDate(o.published))}${row('Pre-bid meeting', fmtDate(o.prebid))}${row('Value', o.value)}${row('EMD', o.emd)}</dl>
+  m += `<div class="section"><h3>Key facts</h3><dl class="kv">${row('Full title', listTitle(o) === o.title ? '' : o.title)}${row('Reference', o.reference)}${row('Source', o.source)}${row('State', o.location || o.state)}${row('Published', fmtDate(o.published))}${row('Pre-bid meeting', fmtDate(o.prebid))}${row('Value', o.value)}${row('EMD', o.emd)}</dl>
     <div class="acts"><button class="btn sm" data-action="copy-summary">${icon('copy', 'sm')}Copy summary</button><button class="btn sm" data-action="share">${icon('share', 'sm')}Share</button></div></div>`;
   m += `<div class="section"><h3>Eligibility</h3><dl class="kv"><dt>Consortium / JV</dt><dd>${esc(o.jv || 'Not stated in the public notice')}</dd><dt>Eligibility</dt><dd>${esc(o.eligibility || 'Not stated in the public notice')}</dd>${o.kind ? `<dt>Procurement type</dt><dd>${esc(o.kind)}</dd>` : ''}</dl></div>`;
   const dg = parseDocs(o);
@@ -1977,7 +1989,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', () => navigato
 
 /* ── a new version of the page, for an app that stays open or paused for days ──
    PAGE_VERSION is the number in sw.js; tests/test_update_bar.py fails when the page changes and the number does not */
-const PAGE_VERSION = 16;
+const PAGE_VERSION = 17;
 const UPDATE = { at: Date.now(), later: 0, live: 0 };
 async function checkVersion() {
   if (document.hidden || !navigator.onLine || Date.now() - UPDATE.at < 10 * 60e3) return;  // at most once in 10 minutes

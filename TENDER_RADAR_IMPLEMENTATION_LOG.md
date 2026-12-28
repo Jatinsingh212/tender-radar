@@ -5,6 +5,26 @@ it back.
 
 ---
 
+## 2026-12-28 (late night): Name and logo on top, the logo's colours, and the missing state
+
+**Instruction.** Owner, with a phone screenshot: "app looks very boring and stale and app name and logo must be shown on
+top", then "option A" of two drawings.
+
+**Done.**
+- A teal header with the logo, "Tender Radar" and the number of open tenders on every page, phone and laptop; the search box
+  is in it (`.search-band`). The page's own name is a heading under it.
+- Each tender is a card: practice area, days left, a filled "Open tender" button. Orange (`--soon`) marks what closes within
+  7 days, solid for today and tomorrow; it replaces red there. The phone's tender page has a teal bar too.
+- The dot on the menu icon is gone; the menu says which update failed or is late.
+- **State:** a tender from a state's own portal had no state when its title and authority named none ("Arunachal GeP"), so the
+  State filter missed it. `tenders.state_of()` works the state out on reading (stored place, city, else the portal); the
+  page's filter and state counts use it. Nothing stored is changed.
+- Theme colour `#14505e`, service worker and page version 17.
+
+**Evidence.** Full suite: 721 passed, 1 skipped. In the browser on made-up data at 360, 375, 1024 and 1280 px, no script errors.
+
+**Roll back.** Revert the commit, but give the page a higher number than the live one, then deploy both addresses.
+
 ## 2026-12-28 (late night): A bar that offers a new version
 
 **Instruction.** Owner: "Add the update bar", deploy to both addresses. An installed app gets the new page when it opens; one

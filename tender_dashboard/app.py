@@ -559,6 +559,7 @@ def rows(con, where="", params=()):
         d["flags"] = [f for f in d["flags"] if f != "documents"]
         d["stored_status"] = d.get("status") or ""
         d["status"] = lifecycle.effective_status(d["stored_status"], d.get("deadline") or "", today)
+        d["state"] = T.state_of(d)
         d["overseas"] = lifecycle.is_overseas(d.get("source") or "", d.get("location") or "",
                                               " ".join(str(d.get(k) or "") for k in ("title", "scope", "authority")))
         d["non_tender"] = (d.get("kind") or "") in lifecycle.NON_TENDER_KINDS
@@ -718,7 +719,7 @@ def _data_payload():
     ports = T.portals(CFG)
     for p in ports:
         p["checked_at"] = checks.get(p["name"])
-        p["count"] = sum(1 for o in opps if p.get("region") and o["location"] == p["region"] and o["status"] == "open")
+        p["count"] = sum(1 for o in opps if p.get("region") and o["state"] == p["region"] and o["status"] == "open")
     next_run = min((s["next_run"] for s in schedules if s["enabled"] and s["next_run"]), default=None)
     last = json.loads(meta["v"]) if meta else None
     if next_run is None and not schedules and not T.SERVERLESS:

@@ -403,6 +403,26 @@ def detect_region(*texts):
     return ""
 
 
+# A state's own portal names the state, also when the title and the authority do not
+_SHORT_STATE = {"TN": "Tamil Nadu", "MP": "Madhya Pradesh", "MH": "Maharashtra", "UP": "Uttar Pradesh",
+                "WB": "West Bengal", "HP": "Himachal Pradesh", "JK": "Jammu and Kashmir", "Arunachal": "Arunachal Pradesh",
+                "DNHDD": "Dadra and Nagar Haveli and Daman and Diu"}
+
+
+def state_of(row):
+    """The state/UT for the page's State filter, worked out on reading: the stored location (a city counts for its
+    state), else the state portal the tender came from. Empty when neither names one ("India", an overseas place)."""
+    loc, source = row.get("location") or "", row.get("source") or ""
+    if loc in REGIONS:
+        return loc
+    found = detect_region(loc)
+    if found or not source.endswith(" GeP"):
+        return found
+    name = source[:-4]
+    name = _SHORT_STATE.get(name, name)
+    return name if name in REGIONS else ""
+
+
 # ---------------------------------------------------------------- storage
 FIELDS = ["source", "title", "authority", "reference", "scope", "location", "published", "deadline", "prebid",
           "value", "emd", "eligibility", "jv", "link", "docs", "kind", "status",

@@ -55,8 +55,8 @@ def test_manifest_is_installable():
 
 def test_the_app_is_light_only_and_the_browser_bar_matches():
     light = _bg()
-    assert MANIFEST["background_color"] == light and MANIFEST["theme_color"] == light
-    assert PAGE.count('name="theme-color"') == 1 and f'<meta name="theme-color" content="{light}">' in PAGE
+    assert MANIFEST["background_color"] == light and MANIFEST["theme_color"] == "#14505e"
+    assert PAGE.count('name="theme-color"') == 1 and '<meta name="theme-color" content="#14505e">' in PAGE
     # no dark theme, no button for it, and a phone set to dark does not bring it back (owner, 2026-12-28)
     for gone in ("prefers-color-scheme", 'data-theme="dark"', "setTheme", 'data-action="theme"', "color-scheme: dark"):
         assert gone not in PAGE, gone
@@ -123,7 +123,7 @@ def test_everything_else_is_in_the_menu():
         == [("automation", ""), ("", "docs"), ("", "regions"), ("", "coverage"), ("", "automation")]
     for action in ("refresh", "notif", "review-all", "install", "sign-out"):
         assert f'data-action="{action}"' in menu, action
-    assert "$('menuErr').hidden = !errs.length;" in PAGE and "$('menuDot').hidden = !(errs.length || late);" in PAGE
+    assert "$('menuErr').hidden = !errs.length;" in PAGE
 
 
 def test_a_laptop_shows_the_first_tender_without_marking_it_seen():
@@ -145,7 +145,8 @@ def test_the_note_saves_itself_and_only_when_typed_here():
 def test_search_and_filters_are_one_tap_away():
     # owner, 2026-12-28: "i need better and professional filters", then "Build it"
     lst = _nav('<div class="list-wrap">', '<div id="feed">')
-    for needle in ('id="rail"', 'id="searchQ"', 'id="fBar"', 'id="fChips"', 'id="resCount"'):
+    assert PAGE.count('id="searchQ"') == 1 and 'id="searchQ"' in _nav('<div class="search-band">', "</div>")
+    for needle in ('id="rail"', 'id="fBar"', 'id="fChips"', 'id="resCount"'):
         assert needle in lst, needle
     assert set(re.findall(r'<option value="(\w+)"', lst)) == {"newest", "deadline", "rel", "rfp"}
     facets = PAGE[PAGE.index("const FACETS = ["):PAGE.index("const facet = ")]
@@ -226,5 +227,15 @@ def test_settings_tables_stack_on_a_phone():
 
 
 def test_saved_install_details_are_dropped_with_the_old_cache():
-    assert "const CACHE_NAME = 'tender-radar-v16'" in SW
+    assert "const CACHE_NAME = 'tender-radar-v17'" in SW
     assert "'/manifest.json'" in SW
+
+
+def test_name_and_logo_are_on_top_everywhere():
+    # owner, 2026-12-28: "app name and logo must be shown on top", then "option A"
+    bar = _nav('<header class="topbar">', "</header>")
+    assert '<img src="/icons/logo.png" alt="">' in bar and "Tender Radar<small" in bar
+    css = PAGE[PAGE.index("/* ── design 11"):PAGE.index("</style>")]
+    assert not re.search(r"\.brand[^{}-]*\{[^}]*display: none", css)
+    # the Back arrow is white: the tender page's bar is teal where it shows
+    assert ".d-bar { background: var(--primary); }" in css[css.index("@media (max-width: 1023px)"):]

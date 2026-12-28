@@ -1,6 +1,6 @@
 /* Tender Radar PWA Service Worker */
-const CACHE_NAME = 'tender-radar-v16';  // v16: the bar that offers a new version
-// page 490c8034098b  (raise the number here and PAGE_VERSION in dashboard.html with every page change: installed apps go by it)
+const CACHE_NAME = 'tender-radar-v17';  // v17: the logo's colours, name and logo on top, tender cards
+// page 4cf0395433bf  (raise the number here and PAGE_VERSION in dashboard.html with every page change: installed apps go by it)
 const STATIC_ASSETS = [
   '/',
   '/manifest.json',
