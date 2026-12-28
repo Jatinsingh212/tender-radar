@@ -280,7 +280,8 @@ async def cloud_sync(request, call_next):
             create_only = T.DB_ORIGIN != "blob"  # a first-ever copy may create the store, never replace it
             for attempt in (1, 2):
                 try:
-                    await run_in_threadpool(cloudsync.upload, T.get_db_path(), not create_only)
+                    await run_in_threadpool(cloudsync.upload, T.get_db_path(), not create_only,
+                                            path == "/api/cron")
                     if create_only:
                         T.set_db_origin("blob")
                     break

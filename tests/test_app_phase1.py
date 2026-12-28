@@ -188,7 +188,7 @@ def sync_on(client, monkeypatch):
     c, A = client
     import cloudsync
     import tenders as T
-    calls = {"ensure_fresh": 0, "download": 0, "upload": [], "backup": 0}
+    calls = {"ensure_fresh": 0, "download": 0, "upload": [], "mirror": [], "backup": 0}
     state = {"fresh": "fresh", "download": True, "upload_fail": 0}
 
     def ensure_fresh(path, max_age=30):
@@ -201,11 +201,12 @@ def sync_on(client, monkeypatch):
             raise state["download"]
         return state["download"]
 
-    def upload(path, overwrite=True):
+    def upload(path, overwrite=True, mirror=False):
         if state["upload_fail"]:
             state["upload_fail"] -= 1
             raise RuntimeError("blob store down")
         calls["upload"].append(overwrite)
+        calls["mirror"].append(mirror)
 
     def backup_daily(path, day=None):
         calls["backup"] += 1
@@ -241,6 +242,7 @@ def test_normal_write_backs_up_then_uploads(sync_on):
     c, A, T, calls, state = sync_on
     assert c.post("/api/star", json={"id": "s:1", "starred": True}).status_code == 200
     assert calls["backup"] == 1 and calls["upload"] == [True] and _starred() == 1
+    assert calls["mirror"] == [False]  # the full copy is the cron's job
 
 
 def test_seed_after_error_copy_is_never_uploaded(sync_on):
@@ -330,3 +332,4 @@ def test_cron_retries_a_failed_cold_start_reload(sync_on, monkeypatch):
     monkeypatch.setenv("CRON_SECRET", "s" * 24)
     r = c.get("/api/cron", headers={"authorization": "Bearer " + "s" * 24})
     assert r.status_code == 200 and tries["n"] == 3 and len(ran) == 1 and T.DB_ORIGIN == "blob"
+    assert calls["mirror"] == [True]  # the cron also writes the full copy to the Blob store

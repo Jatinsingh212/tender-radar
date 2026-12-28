@@ -5,6 +5,24 @@ it back.
 
 ---
 
+## 2026-12-28 (evening): Saving to Turso row by row, built and not switched on
+
+**Instruction.** Owner: "use turso or neon". Turso: SQLite like the app, 10 million rows written a month free, nearest
+region Mumbai by its own check.
+
+**Done.** `rowstore.py`, chosen by `cloudsync.py` when `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` are set. The SQLite
+working copy and all database calls stay. A save sends only the rows that differ from the last load, in one transaction,
+and is refused and merged when another server saved first. The Blob store keeps the daily backups and a full copy after
+each cron run. The first save after connecting copies everything from the Blob store.
+
+**Evidence.** `tests/test_rowstore.py`: 16 tests against a stand-in for Turso's HTTP API (round trip, one-row saves,
+deletes, two servers, big saves, lost replies, outage, new column, move from Blob). On a made-up 25 MB database: load
+1.5 s, one star 0.5 s and one row. **Not tested against the real Turso yet.**
+
+**Left.** The owner connects a Turso database to the Vercel project; then deploy, check, and watch the first save.
+
+---
+
 ## 2026-12-28 (later): A Cloudflare address, https://tender-radar-india.pages.dev
 
 **Instruction.** Owner: "make it on cloudflare as IT option is a no"; Vercel does not open on the company laptop.

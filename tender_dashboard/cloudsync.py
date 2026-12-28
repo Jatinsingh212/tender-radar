@@ -9,6 +9,10 @@ connected with the prefix TENDER_DATA), or else BLOB_READ_WRITE_TOKEN (Vercel's 
 the adinos team, which keeps the data as it was then).
 Single-user app: the last write wins, and instances re-check the stored copy before every change.
 
+Since 2026-12-28, when a Turso database is connected (rowstore.py), it is the main store: a save sends only the changed
+rows there. The Blob store then holds the daily backups and a full copy written after each cron run, which is also what
+the first start with an empty Turso database loads. TENDER_STORE=blob goes back to the Blob copy.
+
 Safety (plan Phase 1, decision D6):
 * A download is accepted only when it is a valid SQLite file (header plus PRAGMA quick_check).
 * backup_daily() writes one gzip snapshot per day to backups/daily-YYYY-MM-DD.db.gz in the same private store,
@@ -27,6 +31,8 @@ import time
 
 import requests
 
+import rowstore
+
 API = os.environ.get("VERCEL_BLOB_API_URL", "https://vercel.com/api/blob")
 API_VERSION = "12"
 PATHNAME = "tender-radar/tenders.db"
@@ -39,6 +45,8 @@ SEED_GUARD = os.environ.get("TENDER_SEED_GUARD", "1") != "0"
 _lock = threading.Lock()
 _state = {"etag": None, "checked": 0.0, "backup_day": "", "backup_retry_at": 0.0, "writers": 0, "file_sha": None,
           "skipped": 0}
+ROWS = ENABLED and rowstore.ENABLED and os.environ.get("TENDER_STORE", "") != "blob"  # Turso is the main store
+_rows = rowstore.Store()
 GATE_WAIT = 20  # seconds a download waits for the requests using the file before it gives up
 
 
@@ -140,6 +148,25 @@ def valid_sqlite(path, quick_check=True):
 def download(dest):
     """Fetch the stored database into dest. Returns True if a stored copy exists (and was valid), False on 404.
     Raises on any other failure, including a copy that is not a valid SQLite database."""
+    global _rows
+    if ROWS:
+        fresh, tmp = rowstore.Store(), dest + ".download"
+        for suffix in ("", "-journal", "-wal", "-shm"):
+            if os.path.exists(tmp + suffix):
+                os.remove(tmp + suffix)
+        if fresh.restore(tmp):
+            _swap(tmp, dest)
+            _rows = fresh  # only now: until the swap the working copy is still the old one
+            _state.update(etag=None, checked=time.time(), file_sha=file_sha(dest))
+            return True
+    found = _download_blob(dest)
+    if ROWS:
+        _rows.forget()  # Turso is empty: the next save sends everything
+        _state["file_sha"] = None
+    return found
+
+
+def _download_blob(dest):
     r = requests.get(_blob_url(), params={"cache": "0"}, headers=_auth(), timeout=30)
     if r.status_code == 404:
         return False
@@ -147,6 +174,13 @@ def download(dest):
     tmp = dest + ".download"
     with open(tmp, "wb") as f:
         f.write(r.content)
+    _swap(tmp, dest)
+    _state.update(etag=r.headers.get("etag"), checked=time.time(), file_sha=file_sha(dest))
+    return True
+
+
+def _swap(tmp, dest):
+    """Put a downloaded copy in place, if it is a valid database and no request is using the old one."""
     if not valid_sqlite(tmp, quick_check=SEED_GUARD):
         os.remove(tmp)
         raise ValueError("the stored database is not a valid SQLite file")
@@ -162,8 +196,6 @@ def download(dest):
         os.replace(tmp, dest)
     finally:
         gate.release_exclusive()
-    _state.update(etag=r.headers.get("etag"), checked=time.time(), file_sha=file_sha(dest))
-    return True
 
 
 def stored_etag():
@@ -200,17 +232,29 @@ def _put(pathname, data, content_type, overwrite):
     return r
 
 
-def upload(db_path, overwrite=True):
+def upload(db_path, overwrite=True, mirror=False):
     """Upload a consistent snapshot of the database. overwrite=False is create-only: it fails if a stored copy
     exists, so a copy that did not come from the store can never replace it (GAP3-10).
 
     Returns "uploaded", or "unchanged" when the file is byte-identical to the copy last downloaded or uploaded here:
-    the 5 MB PUT is skipped then (plan Phase 10 item 1, SYNC-10)."""
+    the 5 MB PUT is skipped then (plan Phase 10 item 1, SYNC-10).
+
+    With Turso only the changed rows are sent (rowstore.py refuses a save that would undo another server's), and
+    mirror=True also writes the full copy to the Blob store; a failure of that copy does not fail the save."""
     with _lock:
         sha = file_sha(db_path)
         if overwrite and sha == _state.get("file_sha"):
             _state["skipped"] = _state.get("skipped", 0) + 1
             return "unchanged"
+        if ROWS:
+            _rows.save(db_path)
+            _state.update(checked=time.time(), file_sha=sha)
+            if mirror:
+                try:
+                    _put(PATHNAME, _snapshot(db_path), "application/vnd.sqlite3", overwrite=True)
+                except Exception as e:
+                    print(f"copy to the Blob store failed: {type(e).__name__}: {e}")
+            return "uploaded"
         r = _put(PATHNAME, _snapshot(db_path), "application/vnd.sqlite3", overwrite=overwrite)
         try:
             etag = r.json().get("etag")
@@ -235,11 +279,18 @@ def ensure_fresh(db_path, max_age=30):
     with _lock:
         _state["checked"] = time.time()
         try:
+            if ROWS:
+                state = _rows.pull(db_path)
+                if state == "reload":
+                    return "downloaded" if download(db_path) else "fresh"
+                if state == "updated":
+                    _state["file_sha"] = None
+                return "fresh"
             et = stored_etag()
             if et and et != _state["etag"]:
                 return "downloaded" if download(db_path) else "fresh"
             return "fresh"
-        except (requests.RequestException, ValueError, OSError):
+        except (requests.RequestException, ValueError, OSError, sqlite3.Error):
             return "error"
 
 
