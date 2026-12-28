@@ -309,6 +309,22 @@ class Store:
             self.version, self.base = self.version + 1, now
             return len(changed)
 
+    def first_save(self, path):
+        """Move the whole database to an empty Turso, read it back and compare every row. On any failure Turso counts as
+        empty again and the error is raised, so the caller can go on with the Blob store."""
+        self.save(path)
+        check, tmp = Store(), path + ".check"
+        try:
+            if not check.restore(tmp) or (check.version == self.version and check.base != self.base):
+                raise StoreError("the copy read back from Turso differs")
+        except Exception:
+            query("UPDATE tr_meta SET v=0 WHERE k='version' AND v=?", (self.version,))
+            self.forget()
+            raise
+        finally:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+
     def _send(self, changed):
         if self.version == 0:
             transaction([(s, ()) for s in TABLES])
@@ -334,6 +350,8 @@ class Store:
             stmts.append(("DELETE FROM tr_stage", ()))
         else:
             stmts += [(UPSERT.format(src="json_each(?) WHERE true"), (new, body)) for body in chunks]
+        if self.version == 0:  # the first save: nothing of an earlier attempt may stay
+            stmts.insert(1, ("DELETE FROM tr_row", ()))
         stmts.append(("UPDATE tr_meta SET v=? WHERE k='version'", (new,)))
         try:
             transaction(stmts)

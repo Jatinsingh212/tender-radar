@@ -264,6 +264,49 @@ def test_the_first_save_moves_the_old_copy_to_turso(sync, turso, tmp_path, monke
     assert C.download(q) is True and content(q) == before
 
 
+def test_a_first_save_that_reads_back_wrong_goes_to_blob(sync, turso, tmp_path, monkeypatch):
+    p, q = str(tmp_path / "tmp.db"), str(tmp_path / "next.db")
+    C.download(p)
+    real = R.Store.restore
+    monkeypatch.setattr(R.Store, "restore", lambda self, path: (_ for _ in ()).throw(R.StoreError("reply too large"))
+                        if path.endswith(".check") else real(self, path))
+    do(p, "UPDATE opp SET starred=1 WHERE id='t:3'")
+    assert C.upload(p) == "uploaded" and sync["puts"] == [C.PATHNAME]  # nothing is lost
+    assert R.Store().remote_version() is None and C._rows.version == 0 and not os.path.exists(p + ".check")
+    monkeypatch.setattr(C, "_rows", R.Store())
+    assert C.download(q) is True and content(q) == content(p)  # the next server reads Blob
+    monkeypatch.setattr(R.Store, "restore", real)
+    do(q, "DELETE FROM opp WHERE id='t:9'")
+    assert C.upload(q) == "uploaded" and C._rows.version == 1 and len(sync["puts"]) == 1  # the next try succeeds
+    assert R.Store().restore(p + "2") and content(p + "2") == content(q)  # with nothing left of the first try
+
+
+def test_turso_refusing_the_first_save_goes_to_blob(sync, turso, tmp_path):
+    p = str(tmp_path / "tmp.db")
+    C.download(p)
+    turso.fail = True
+    assert C.upload(p) == "uploaded" and sync["puts"] == [C.PATHNAME]
+
+
+def test_two_servers_moving_at_once_keep_the_first(sync, tmp_path, monkeypatch):
+    p, q = str(tmp_path / "tmp.db"), str(tmp_path / "other.db")
+    C.download(p)
+    other = R.Store()
+    make(q)
+    other.forget()
+    other.save(q)
+    with pytest.raises(R.Conflict):
+        C.upload(p)
+    assert other.remote_version() == 1 and C.ensure_fresh(p, 0) == "downloaded" and content(p) == content(q)
+
+
+def test_before_the_move_the_blob_copy_decides(sync, tmp_path, monkeypatch):
+    p = str(tmp_path / "tmp.db")
+    C.download(p)
+    C._state["etag"] = '"older"'
+    assert C.ensure_fresh(p, 0) == "downloaded" and C._rows.version == 0
+
+
 def test_only_the_cron_writes_the_full_copy(sync, tmp_path):
     p = str(tmp_path / "tmp.db")
     C.download(p)

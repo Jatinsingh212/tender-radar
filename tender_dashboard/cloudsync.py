@@ -232,6 +232,21 @@ def _put(pathname, data, content_type, overwrite):
     return r
 
 
+def _first_save(db_path):
+    """Move the database to Turso. False when that failed: this save, and the next, then go to the Blob store."""
+    began = time.time()
+    try:
+        _rows.first_save(db_path)
+        print(f"moved to Turso: {len(_rows.base)} rows, read back and compared, {time.time() - began:.1f} s")
+        return True
+    except rowstore.Conflict:
+        raise  # another server moved it a moment ago: this change must start from that copy
+    except Exception as e:
+        print(f"not moved to Turso, saving to the Blob store: {type(e).__name__}: {e}")
+        _rows.forget()
+        return False
+
+
 def upload(db_path, overwrite=True, mirror=False):
     """Upload a consistent snapshot of the database. overwrite=False is create-only: it fails if a stored copy
     exists, so a copy that did not come from the store can never replace it (GAP3-10).
@@ -246,7 +261,8 @@ def upload(db_path, overwrite=True, mirror=False):
         if overwrite and sha == _state.get("file_sha"):
             _state["skipped"] = _state.get("skipped", 0) + 1
             return "unchanged"
-        if ROWS:
+        moved = ROWS and (_rows.version != 0 or _first_save(db_path))
+        if moved:
             _rows.save(db_path)
             _state.update(checked=time.time(), file_sha=sha)
             if mirror:
@@ -285,7 +301,8 @@ def ensure_fresh(db_path, max_age=30):
                     return "downloaded" if download(db_path) else "fresh"
                 if state == "updated":
                     _state["file_sha"] = None
-                return "fresh"
+                if _rows.version:
+                    return "fresh"
             et = stored_etag()
             if et and et != _state["etag"]:
                 return "downloaded" if download(db_path) else "fresh"
