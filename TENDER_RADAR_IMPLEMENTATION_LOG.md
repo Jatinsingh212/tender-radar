@@ -5,6 +5,17 @@ it back.
 
 ---
 
+## 2026-12-28 (night): Light only, the dark theme is gone
+
+**Instruction.** Owner, while choosing a new design: "don't show dark modes, remove the dark mode".
+
+**Done.** `dashboard.html`: the dark colours, the light/dark button and `setTheme()` are removed, and a phone or PC set to
+dark gets the light page too. `manifest.json` uses the light background. Service worker `tender-radar-v13`.
+
+**Evidence.** Full suite: 703 passed, 1 skipped. In the browser with the system set to dark, the page stays light.
+
+**Roll back.** Revert the commit and deploy both addresses.
+
 ## 2026-12-28 (evening): Saving to Turso row by row, live
 
 **Instruction.** Owner: "use turso or neon". Turso: SQLite like the app, 10 million rows written a month free, nearest
@@ -27,7 +38,8 @@ Limits before it: not blocked, Fast Origin Transfer 1.05 of 10 GB.
 
 **The move itself happens with the first real save** (a star, an opened tender, or the 14:30 UTC run). It copies everything,
 reads it back and compares every row; on any failure it keeps saving to the Blob store. The Vercel log then says
-`moved to Turso: N rows` or `not moved to Turso`. **Neither has been seen yet**, so real saving to Turso is unproven.
+`moved to Turso: N rows` or `not moved to Turso`. **Seen later the same evening:**
+`moved to Turso: 37992 rows, read back and compared, 21.0 s`.
 
 ---
 

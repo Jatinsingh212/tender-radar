@@ -1,5 +1,5 @@
 /* Tender Radar PWA Service Worker */
-const CACHE_NAME = 'tender-radar-v12';  // v12: six practice areas, closing-soon list in the sidebar, open-tender links
+const CACHE_NAME = 'tender-radar-v13';  // v13: light only, the dark theme is gone
 const STATIC_ASSETS = [
   '/',
   '/manifest.json',

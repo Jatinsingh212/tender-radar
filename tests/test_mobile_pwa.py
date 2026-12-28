@@ -16,10 +16,9 @@ SW = (TD / "sw.js").read_text(encoding="utf-8")
 MANIFEST = json.loads((TD / "manifest.json").read_text(encoding="utf-8"))
 
 
-def _bg(theme):
-    """The page background of one theme, as its style sheet declares it."""
-    block = re.search(r':root\[data-theme="%s"\] \{(.*?)\}' % theme, PAGE, re.S).group(1)
-    return re.search(r"--bg: (#[0-9a-f]{6});", block).group(1)
+def _bg():
+    """The page background, as its style sheet declares it."""
+    return re.search(r"--bg: (#[0-9a-f]{6});", PAGE).group(1)
 
 
 def _png_size(name):
@@ -50,15 +49,14 @@ def test_manifest_is_installable():
     assert any(i.get("purpose") == "maskable" and i["sizes"] == "512x512" for i in icons)
 
 
-def test_manifest_and_browser_bar_take_the_page_colours():
-    dark, light = _bg("dark"), _bg("light")
-    assert MANIFEST["background_color"] == dark and MANIFEST["theme_color"] == dark
-    assert f'<meta name="theme-color" content="{dark}" media="(prefers-color-scheme: dark)">' in PAGE
-    assert f'<meta name="theme-color" content="{light}" media="(prefers-color-scheme: light)">' in PAGE
-    # the theme button overrides the system setting, so the bar has to follow the button too
-    assert "const THEME_BG = { dark: '%s', light: '%s' };" % (dark, light) in PAGE
-    set_theme = PAGE[PAGE.index("function setTheme(t) {"):PAGE.index("function renderInstall()")]
-    assert "meta[name=\"theme-color\"]" in set_theme and "THEME_BG[t]" in set_theme
+def test_the_app_is_light_only_and_the_browser_bar_matches():
+    light = _bg()
+    assert MANIFEST["background_color"] == light and MANIFEST["theme_color"] == light
+    assert PAGE.count('name="theme-color"') == 1 and f'<meta name="theme-color" content="{light}">' in PAGE
+    # no dark theme, no button for it, and a phone set to dark does not bring it back (owner, 2026-12-28)
+    for gone in ("prefers-color-scheme", 'data-theme="dark"', "setTheme", 'data-action="theme"', "color-scheme: dark"):
+        assert gone not in PAGE, gone
+    assert "color-scheme: light" in PAGE and PAGE.count("--bg: ") == 1
 
 
 def test_manifest_shortcuts_open_places_the_page_handles():
@@ -163,5 +161,5 @@ def test_settings_tables_stack_on_a_phone():
 
 
 def test_saved_install_details_are_dropped_with_the_old_cache():
-    assert "const CACHE_NAME = 'tender-radar-v12'" in SW
+    assert "const CACHE_NAME = 'tender-radar-v13'" in SW
     assert "'/manifest.json'" in SW
