@@ -1,0 +1,13 @@
+{
+  // The Cloudflare address of Tender Radar: https://tender-radar-india.pages.dev (owner, 2026-12-28).
+  // Cloudflare serves the page and its public files (build.mjs copies them into dist/); dist/_worker.js (from
+  // worker.js) forwards the API to the Python app on Vercel (APP_ORIGIN), so sign-in, data and alerts are the same
+  // on both addresses and a browser that opens this one never contacts Vercel itself. Each site keeps its own cookie.
+  // Deploy: `npm run deploy` in this folder after any change to dashboard.html, sw.js, icons or this folder.
+  "name": "tender-radar-india",
+  "pages_build_output_dir": "./dist",
+  "compatibility_date": "2026-11-01",
+  "vars": {
+    "APP_ORIGIN": "https://tender-radar-tau.vercel.app"
+  }
+}

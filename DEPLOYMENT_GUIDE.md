@@ -10,21 +10,25 @@ with its own smoke test.
 | Piece | Where | Deployed with |
 |---|---|---|
 | Page, service worker, icons, API, data, cron, alerts | Vercel project `tender-radar` in the account `jatinsingh212` (team `jatin-singhs-projects-e696f950`): `https://tender-radar-tau.vercel.app` (region bom1, `app.py`, `maxDuration` 300 s) | section 3, from `tender_dashboard/` |
+| The same page on a second address | Cloudflare Pages project `tender-radar-india`: `https://tender-radar-india.pages.dev`. Its worker forwards `/api/*` to Vercel | `npm run deploy` in `tender_dashboard/cloudflare/` |
 | Database | Private Vercel Blob object `tender-radar/tenders.db`; daily backups at `tender-radar/backups/daily-YYYY-MM-DD.db.gz` | Written by the app; nothing to deploy. The store is `tender-radar-data` (`store_PvSSNFI4yMmfE7Ch`, Mumbai) in `jatinsingh212` since 2026-12-26 16:46 UTC. The old store of the same name in `adinos` (`store_xS1swVxYIiexdkSb`) is a frozen copy from that day |
 | Cron | `vercel.json`: 02:30 and 14:30 UTC (08:00 and 20:00 IST) → `GET /api/cron` with `Authorization: Bearer <CRON_SECRET>` | Ships with the Vercel deploy |
 
 `DEPLOY_TENDER_RADAR.cmd` / `deploy_live.ps1` does everything in one go:
 1. rebuilds `seed.db` with `make_seed.py`;
 2. stops if Vercel has blocked the account;
-3. deploys Vercel.
+3. deploys Vercel;
+4. deploys Cloudflare.
 
 It uploads the working folder, so commit first.
 
-**One address since 2026-12-24.** A Cloudflare Pages copy (`tender-radar-3lq.pages.dev`, project `tender-radar`,
-folder `tender_dashboard/cloudflare/`) served the page and forwarded the API to Vercel from 2026-11-25. The owner
-retired it on 2026-12-24: the Pages project is deleted and the folder, its tests and its deploy step are gone. That
-address is no longer ours and someone else can register it, so never link to it. A device that used it must switch to
-the Vercel address (remove the old app, install again, sign in, turn alerts on).
+**Two addresses since 2026-12-28.** Vercel does not open on the owner's company laptop, so the owner asked for
+Cloudflare. `tender_dashboard/cloudflare/` serves the page from Cloudflare and forwards only the API to Vercel, so a
+browser on that address never contacts Vercel. Python, the saved data, the cron and the alerts stay on Vercel: if Vercel
+is down or blocked, both addresses lose their data. Each address keeps its own sign-in, installed app and alerts.
+
+An earlier copy, `tender-radar-3lq.pages.dev`, ran from 2026-11-25 to 2026-12-24 and was deleted. Someone else can
+register that address, so never link to it.
 
 **Account since 2026-12-26.** The project moved from the `adinos` team to `jatinsingh212` with a Vercel project
 transfer, which kept its address, settings and deployments. `adinos` had been blocked since 2026-12-25 for going over
@@ -58,6 +62,13 @@ Vercel (page, service worker, icons, API, data, cron):
 cd tender_dashboard; vercel --global-config "$HOME\.vercel-jatinsingh212" --prod --yes --scope jatin-singhs-projects-e696f950
 ```
 
+Then Cloudflare (page, service worker, icons), after every change to those files or to `cloudflare/`:
+
+```powershell
+cd tender_dashboard/cloudflare; npm run deploy
+```
+
+- Vercel goes first when a page change needs an API change.
 - A `config.toml` change needs a Vercel redeploy, because the app reads the config at import.
 
 ## 4. Smoke tests (no cookies, nothing that writes)

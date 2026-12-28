@@ -24,6 +24,7 @@ gem_session.json
 *.pem
 !certs/extra-ca.pem
 .wrangler/
+cloudflare/
 probe_*.py
 gem_login.py
 stategep_*.html

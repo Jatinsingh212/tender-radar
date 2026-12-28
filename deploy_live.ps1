@@ -1,6 +1,6 @@
 # Deploy Tender Radar: the page, the API and the data all run on Vercel (account jatinsingh212 since 2026-12-26)
 #   ->  https://tender-radar-tau.vercel.app
-# (The Cloudflare Pages copy was retired on 2026-12-24; there is no second deploy.)
+# Then the page is deployed to Cloudflare, which forwards the API to Vercel  ->  https://tender-radar-india.pages.dev
 # Run from your own desktop (double-click DEPLOY_TENDER_RADAR.cmd): a Vercel login, if needed, opens a browser.
 $ErrorActionPreference = 'Continue'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -70,6 +70,16 @@ if ($LASTEXITCODE -ne 0) {
     Stop-Deploy 1
 }
 
+# 4. Cloudflare: the same page on a second address. Vercel goes first, so the page never calls an API that is not there yet
 Write-Host ""
-Write-Host "  Deploy finished. Live at https://tender-radar-tau.vercel.app." -ForegroundColor Green
+Write-Host "  Deploying the page to Cloudflare..." -ForegroundColor Cyan
+Set-Location (Join-Path $app 'cloudflare')
+npm run deploy
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "  Vercel is updated, but the Cloudflare deploy failed (exit $LASTEXITCODE): that address still shows the old page." -ForegroundColor Red
+    Stop-Deploy 1
+}
+
+Write-Host ""
+Write-Host "  Deploy finished. Live at https://tender-radar-tau.vercel.app and https://tender-radar-india.pages.dev." -ForegroundColor Green
 Stop-Deploy 0

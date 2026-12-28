@@ -84,11 +84,11 @@ Live at **https://tender-radar-tau.vercel.app** (Vercel project `tender-radar`, 
 Deploy changes with `DEPLOYMENT_GUIDE.md` (one folder up): tests, a clean commit, the deploy, a smoke test and the
 rollback steps. `DEPLOY_TENDER_RADAR.cmd` uploads the working folder as it is, so commit first.
 
-## One address
-The Vercel address above is the only one. A Cloudflare copy at `tender-radar-3lq.pages.dev` existed from 2026-11-25
-to 2026-12-24 and was retired on the owner's instruction: the Pages project is deleted and that address is no longer
-ours. A phone that had the app installed from it must remove that app, open the Vercel address, install from there,
-sign in and turn alerts on again.
+## Cloudflare address
+Also at **https://tender-radar-india.pages.dev** (Cloudflare Pages project `tender-radar-india`), for networks where the
+Vercel address does not open. Cloudflare serves the page; `cloudflare/worker.js` forwards only `/api/*` and
+`/favicon.ico` to the Vercel app, so sign-in and data are the same. After changing the page, run `npm run deploy` in
+`cloudflare/` too. The older `tender-radar-3lq.pages.dev` is deleted and no longer ours: never link to it.
 
 ## Files
 | File | Purpose |
