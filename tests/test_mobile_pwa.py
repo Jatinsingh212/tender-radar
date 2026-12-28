@@ -96,44 +96,71 @@ def test_install_action_without_a_prompt_opens_the_steps():
     assert "navigateTab('automation')" in act and "$('installPanel')" in act
 
 
-def test_phone_shows_tenders_on_the_first_screen():
-    phone, small = _media_block("max-width: 1023px"), _media_block("max-width: 640px")
-    assert "#tab-opps > .mobile-title, #tab-opps .toolbar { display: none !important; }" in phone
-    assert ".m-bar { display: flex;" in phone and "position: sticky;" in phone
-    assert "#tab-opps #themeChips, #tab-opps #bidStrips { display: none; }" in small
-    assert "#statStrip { grid-template-columns: repeat(4, minmax(0, 1fr));" in small
-    # the phone-only pieces stay out of the desktop layout
-    assert ".m-only, .m-bar, .to-top { display: none; }" in PAGE
-    assert 'id="filterBtn" data-action="filters"' in PAGE and 'id="resCount"' in PAGE and 'id="toTop"' in PAGE
+def _nav(start, end="</nav>"):
+    i = PAGE.index(start)
+    return PAGE[i:PAGE.index(end, i)]
 
 
-def test_filter_sheet_offers_what_the_hidden_toolbar_did():
-    assert 'id="filterSheet" role="dialog" aria-modal="true"' in PAGE
-    select = PAGE[PAGE.index('<select class="select" id="sortBy"'):PAGE.index("</select>", PAGE.index('id="sortBy"'))]
-    desktop_sorts = set(re.findall(r'<option value="(\w+)"', select))
-    sheet_sorts = set(re.findall(r"\['(\w+)', '", PAGE[PAGE.index("const SORTS = ["):PAGE.index("];", PAGE.index("const SORTS = ["))]))
-    assert desktop_sorts == sheet_sorts == {"newest", "deadline", "rel", "rfp"}
-    fn = PAGE[PAGE.index("function renderFilterSheet() {"):PAGE.index("function openFilters() {")]
-    for needle in ('data-action="sort-pick"', "$('themeChips').innerHTML", 'id="stateFilterM"', 'data-action="rfp-only"',
-                   'data-action="src-all"', 'data-action="src-toggle"'):
+def test_design_11_three_lists_on_phone_and_laptop():
+    # owner, 2026-12-28: "do 11", then "Build number 11": New, Closing and Saved, and nothing else in the bar
+    views = ["open", "soon", "starred"]
+    assert re.findall(r'data-view="(\w+)"', _nav('<nav class="bottom-nav"')) == views
+    assert re.findall(r'data-view="(\w+)"', _nav('<nav class="top-tabs"')) == views
+    assert '<aside class="sidebar"' not in PAGE and "bidStrips" not in PAGE and "statStrip" not in PAGE
+    # a row says what, who and when; red only for today and tomorrow
+    row = PAGE[PAGE.index("function rowHTML(o) {"):PAGE.index("function emptyList() {")]
+    assert "listTitle(o)" in row and "o.authority" in row and "closesText(o)" in row and "relevance" not in row
+    assert "return isOpen(o) && (n === 0 || n === 1); };" in PAGE
+
+
+def test_everything_else_is_in_the_menu():
+    menu = _nav('id="menuSheet"', "</aside>")
+    assert re.findall(r'data-action="tab" data-tab="(\w+)" hidden|data-tab="(\w+)"><', menu) \
+        == [("automation", ""), ("", "docs"), ("", "regions"), ("", "coverage"), ("", "automation")]
+    for action in ("refresh", "notif", "review-all", "install", "sign-out"):
+        assert f'data-action="{action}"' in menu, action
+    assert "$('menuErr').hidden = !errs.length;" in PAGE and "$('menuDot').hidden = !(errs.length || late);" in PAGE
+
+
+def test_a_laptop_shows_the_first_tender_without_marking_it_seen():
+    body = PAGE[PAGE.index("function openDrawer(id, auto = false) {"):PAGE.index("function closeDrawer(")]
+    assert body.index("if (auto) return;") < body.index("queueReview(o.id)")
+    assert "openDrawer(list[0].id, true)" in PAGE
+    assert "if (!S.sheet || (isWide() && !force)) return;" in PAGE       # Escape and Back leave it beside the list
+    assert "(!S.sheet || isWide()) && !pollT" in PAGE                    # and the list still refreshes itself
+
+
+def test_the_note_saves_itself_and_only_when_typed_here():
+    body = PAGE[PAGE.index("async function saveNotes() {"):PAGE.index("matchMedia('(min-width: 1024px)').addEventListener")]
+    assert "box.value === box.defaultValue" in body and "keepalive: true" in body and "box.defaultValue = before;" in body
+    assert "if (e.target.id === 'notesBox') saveNotes();" in PAGE
+    for fn in ("function openDrawer(", "function closeDrawer("):
+        assert "saveNotes();" in PAGE[PAGE.index(fn):PAGE.index("\n}\n", PAGE.index(fn))], fn
+
+
+def test_search_and_filters_are_one_tap_away():
+    bar = _nav('id="findBar"', "</section>")
+    for needle in ('id="searchQ"', 'id="areaFilter"', 'id="stateFilter"', 'data-action="filters"'):
+        assert needle in bar, needle
+    sheet = _nav('id="filterSheet" role="dialog" aria-modal="true"', "</aside>")
+    assert set(re.findall(r'<option value="(\w+)"', sheet)) == {"newest", "deadline", "rel", "rfp"}
+    fn = PAGE[PAGE.index("function renderFilterSheet() {"):PAGE.index("const SHEETS = {")]
+    for needle in ('data-action="rfp-only"', 'data-action="src-all"', 'data-action="src-toggle"', 'data-action="other-view"'):
         assert needle in fn, needle
-    actions = PAGE[PAGE.index("const ACTIONS = {"):PAGE.index("document.addEventListener('click'")]
-    for key in ("  filters: openFilters,", "  'filters-close': closeFilters,", "  'sort-pick':", "  'to-top':"):
-        assert key in actions, key
-    assert "e.target.id === 'stateFilterM'" in PAGE
-    assert "if (e.key === 'Escape' && S.filters) closeFilters();" in PAGE
+    for name in ("Filters", "Menu"):
+        assert f"if (e.key === 'Escape' && S.{name.lower()}) close{name}();" in PAGE
 
 
 def test_back_button_closes_a_sheet_instead_of_leaving():
     assert "function sheetOpened() { if (!sheetHist) { sheetHist = true; history.pushState({ sheet: 1 }, ''); } }" in PAGE
-    assert "window.addEventListener('popstate', () => { if (!sheetHist) return; sheetHist = false; closeDrawer(); closeNotif(); closeFilters(); });" in PAGE
-    for opener in ("function openDrawer(id) {", "function openNotif() {", "function openFilters() {"):
+    assert "window.addEventListener('popstate', () => { if (!sheetHist) return; sheetHist = false; closeDrawer(); closeNotif(); closeFilters(); closeMenu(); });" in PAGE
+    for opener in ("function openDrawer(id, auto = false) {", "function openNotif() {", "function openFilters() {", "function openMenu() {"):
         body = PAGE[PAGE.index(opener):PAGE.index("\n}\n", PAGE.index(opener))]
         assert "sheetOpened();" in body, opener
-    for closer in ("function closeDrawer() {", "function closeNotif() {", "function closeFilters() {"):
-        start = PAGE.index(closer)
-        end = PAGE.index("\n", start) if closer == "function closeDrawer() {" else PAGE.index("\n}\n", start)
-        assert "sheetClosed();" in PAGE[start:end], closer
+    for closer in ("function closeDrawer(force = false) {", "function closeNotif() {", "function closeFilters() {", "function closeMenu() {"):
+        body = PAGE[PAGE.index(closer):PAGE.index("\n}\n", PAGE.index(closer))]
+        assert "overlayClosed();" in body, closer
+    assert "sheetClosed(); }" in PAGE[PAGE.index("function overlayClosed() {"):PAGE.index("function openFilters() {")]
     # a deep link tidies the address before its sheet opens, or Back would reopen the sheet
     route = PAGE[PAGE.index("function routeHash() {"):PAGE.index("window.addEventListener('hashchange', routeHash);")]
     opp = next(line for line in route.splitlines() if "h.startsWith('opp=')" in line)
@@ -143,9 +170,9 @@ def test_back_button_closes_a_sheet_instead_of_leaving():
 
 
 def test_swipe_down_closes_any_open_sheet():
-    assert "e.target.closest('.drawer.open .drawer-head, .drawer.open .handle')" in PAGE
+    assert "e.target.closest('.sheet.open .drawer-head, .sheet.open .handle')" in PAGE
     assert "if (dy > 90) ACTIONS.close();" in PAGE
-    assert "  close: () => { closeDrawer(); closeNotif(); closeFilters(); }," in PAGE
+    assert "  close: () => { closeDrawer(); closeNotif(); closeFilters(); closeMenu(); }," in PAGE
 
 
 def test_app_icon_badge_only_where_the_browser_has_one():
@@ -161,5 +188,5 @@ def test_settings_tables_stack_on_a_phone():
 
 
 def test_saved_install_details_are_dropped_with_the_old_cache():
-    assert "const CACHE_NAME = 'tender-radar-v13'" in SW
+    assert "const CACHE_NAME = 'tender-radar-v14'" in SW
     assert "'/manifest.json'" in SW

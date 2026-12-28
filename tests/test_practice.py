@@ -235,13 +235,11 @@ def test_v2_itself_is_unchanged():
     assert relevance_v2.score_v2("Hiring of consultants for soil tests")[0] >= 25   # still there to roll back to
 
 
-def test_the_page_has_the_link_the_sidebar_list_and_one_window_for_closing_soon():
-    side = PAGE[PAGE.index('<aside class="sidebar"'):PAGE.index("</aside>")]
-    assert 'id="navSoonBtn"' in side and 'id="sideSoon"' in side            # "a new component on side bar"
-    bar = PAGE[PAGE.index('<nav class="bottom-nav"'):PAGE.index("</nav>", PAGE.index('<nav class="bottom-nav"'))]
-    assert 'id="bnSoonBtn"' in bar                                           # phones have no sidebar
-    card = PAGE[PAGE.index("function cardHTML(o) {"):PAGE.index("/* source filter")]
-    assert "${openLink(o)}" in card and ">Open tender${icon(" in PAGE        # the official link, in words
-    assert "safeUrl(o.link) ? `<a class=\"${cls}\"" in PAGE                  # never a javascript: address
-    assert "n <= 7;" not in PAGE and PAGE.count("closesIn(o, S.soonDays)") >= 5
+def test_the_page_has_the_link_and_one_window_for_closing_soon():
+    # "Closing soon" was a sidebar list; since design 11 (owner, 2026-12-28) it is one of the three tabs
+    assert PAGE.count('data-quick="soon" data-sort="deadline" data-view="soon"') == 2      # laptop and phone
+    drawer = PAGE[PAGE.index('id="drawer"'):PAGE.index("<!-- menu:")]
+    assert 'id="dLink" target="_blank" rel="noopener noreferrer">Open tender' in drawer    # the official link, in words
+    assert "const _lk = safeUrl(o.link);" in PAGE and "safeUrl(o.link) ? `<a class=\"${cls}\"" in PAGE   # never a javascript: address
+    assert "n <= 7;" not in PAGE and PAGE.count("closesIn(o, S.soonDays)") >= 2
     assert "store.get('sort', 'newest')" in PAGE and "store.set('prefs_v', '3')" in PAGE   # newest first for everyone

@@ -30,7 +30,7 @@ def test_the_page_has_no_trace_of_the_showcase():
     assert not re.search(r"\bnic:\s*\[", PAGE)                  # no "nic" tab in TABS
     assert "if (!TABS[tab]) tab = 'opps';" in PAGE              # an old #nic link opens the tender list
     nav = PAGE[PAGE.index('<nav class="bottom-nav"'):PAGE.index("</nav>", PAGE.index('<nav class="bottom-nav"'))]
-    assert re.findall(r'data-tab="(\w+)"', nav) == ["opps", "docs", "regions", "coverage", "automation"]
+    assert re.findall(r'data-view="(\w+)"', nav) == ["open", "soon", "starred"]
 
 
 def test_the_bundled_files_are_gone():

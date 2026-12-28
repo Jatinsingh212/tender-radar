@@ -1,5 +1,5 @@
 /* Tender Radar PWA Service Worker */
-const CACHE_NAME = 'tender-radar-v13';  // v13: light only, the dark theme is gone
+const CACHE_NAME = 'tender-radar-v14';  // v14: design 11, one list with three tabs and one tender page
 const STATIC_ASSETS = [
   '/',
   '/manifest.json',

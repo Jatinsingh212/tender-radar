@@ -5,6 +5,27 @@ it back.
 
 ---
 
+## 2026-12-28 (night): Design 11, a new page for phone and laptop
+
+**Instruction.** Owner, after 12 drawings and a clickable prototype: "do 11", then "Build number 11", deploy to both
+addresses.
+
+**Done (`dashboard.html`, about 21 KB smaller; the server is unchanged).**
+- One list with three tabs: New (newest first, split by day), Closing soon, Saved. A row shows the title, who issued it and
+  when it closes. Red only for today and tomorrow. Gone: sidebar, number tiles, the "Latest bids" strip, scores, badges.
+- One tender page: closing date, practice area, about, documents, team note, "Open tender". The rest is under "More details".
+  A phone shows it full screen; from 1024 px it stays beside the list, and the first tender shown by itself is not marked seen.
+- Search icon: words, practice area, state, and More filters (sort, sources, RFP only, corrigenda, overseas and other lists).
+- Menu: last and next update, failed sites, refresh, notifications, documents, states, tender sites, settings, mark all as
+  seen, install, sign out.
+- The team note saves itself when the person leaves the box, and only if it was typed on that screen.
+- White page, one plain font. Service worker `tender-radar-v14`.
+
+**Evidence.** Full suite: 706 passed, 1 skipped. In the browser on made-up data at 375, 768, 1024 and 1280 px: tabs, save,
+note, Back button, search, menu and every page behind it, no script errors.
+
+**Roll back.** Revert the commit and deploy both addresses.
+
 ## 2026-12-28 (night): Light only, the dark theme is gone
 
 **Instruction.** Owner, while choosing a new design: "don't show dark modes, remove the dark mode".
