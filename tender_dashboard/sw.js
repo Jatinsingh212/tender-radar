@@ -1,5 +1,5 @@
 /* Tender Radar PWA Service Worker */
-const CACHE_NAME = 'tender-radar-v14';  // v14: design 11, one list with three tabs and one tender page
+const CACHE_NAME = 'tender-radar-v15';  // v15: professional filters, a filter column on a laptop
 const STATIC_ASSETS = [
   '/',
   '/manifest.json',

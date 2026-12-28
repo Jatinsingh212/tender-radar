@@ -19,13 +19,13 @@
 <style>
 :root {
   --bg: #ffffff; --surface: #ffffff; --surface-2: #f7f7f7; --surface-3: #ececec; --hover: #f5f5f5;
-  --border: #e8e8e8; --border-strong: #cccccc;
-  --text: #1b1b1b; --muted: #666666; --dim: #737373; --link: #185fa5;
-  --primary: #1b1b1b; --primary-strong: #3a3a3a; --primary-weak: #f3f3f3; --on-primary: #ffffff;
+  --border: #e3e7ec; --border-strong: #bcc5cf;
+  --text: #1a1f26; --muted: #5b6570; --dim: #6b7580; --link: #1f3a5f;
+  --primary: #1f3a5f; --primary-strong: #162b47; --primary-weak: #eaf0f7; --on-primary: #ffffff;
   --good: #3b7d4f; --good-text: #2f6b41; --good-weak: #eaf4ec;
   --warn: #b07f3a; --warn-text: #80561a; --warn-weak: #faf1e2;
   --bad: #a32d2d; --bad-text: #a32d2d; --bad-weak: #fbeeee;
-  --info-text: #185fa5; --info-weak: #eaf2fa; --new-text: #185fa5; --new-weak: #eaf2fa; --star: #185fa5;
+  --info-text: #185fa5; --info-weak: #eaf2fa; --new-text: #185fa5; --new-weak: #eaf2fa; --star: #1f3a5f;
   --shadow: 0 1px 3px rgba(0,0,0,.08); --shadow-lg: 0 12px 40px rgba(0,0,0,.16);
   color-scheme: light;
 }
@@ -125,12 +125,10 @@ textarea.field { height: auto; min-height: 84px; padding: 9px 11px; resize: vert
 .score { flex-shrink: 0; min-width: 36px; height: 24px; padding: 0 7px; border-radius: 7px; display: inline-grid; place-items: center; font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .badge { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: 6px; font-size: 11px; font-weight: 700; white-space: nowrap; letter-spacing: .1px; }
 .b-src { background: var(--primary-weak); color: var(--primary); }
-.b-new { background: var(--new-weak); color: var(--new-text); }
 .b-warn { background: var(--warn-weak); color: var(--warn-text); }
 .b-bad { background: var(--bad-weak); color: var(--bad-text); }
 .b-info { background: var(--info-weak); color: var(--info-text); }
 .b-good { background: var(--good-weak); color: var(--good-text); }
-.loc { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
 .due { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; white-space: nowrap; }
 .due b { font-weight: 700; }
 .due .left { font-size: 11.5px; font-weight: 700; padding: 1px 7px; border-radius: 99px; }
@@ -297,11 +295,6 @@ details.more > summary::-webkit-details-marker { display: none; }
 /* sidebar: the tenders that close first, each with its official link */
 .open-link { white-space: nowrap; }  /* the sidebar shows them there */
 /* multi-select dropdown (sources) */
-.msel-opt { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: 600; user-select: none; }
-.msel-opt:hover { background: var(--hover); }
-.msel-opt input { accent-color: var(--primary); width: 16px; height: 16px; margin: 0; flex-shrink: 0; }
-.msel-opt .n { margin-left: auto; font-size: 11px; color: var(--dim); font-variant-numeric: tabular-nums; }
-.msel-opt:first-child { border-bottom: 1px solid var(--border); border-radius: 8px 8px 0 0; margin-bottom: 4px; }
 
 /* ── responsive/* ── responsive ───────────────────────────────────────── */
 @media (max-width: 1023px) {
@@ -357,12 +350,8 @@ details.more > summary::-webkit-details-marker { display: none; }
 .install-panel .ok-line { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--good-text); }
 .install-panel.flash { animation: installFlash 1.6s ease-out; }
 @keyframes installFlash { 0%, 60% { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-weak); } 100% { border-color: var(--border); box-shadow: none; } }
-.f-sec { display: flex; flex-direction: column; gap: 8px; }
-.f-sec > h4 { margin: 0; font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); }
 .filter-sheet .chips { flex-wrap: wrap; overflow: visible; margin: 0; padding: 0; }
 .filter-sheet .select { width: 100%; height: 44px; }
-.filter-sheet .msel-opt { padding: 11px 8px; }
-.filter-sheet .msel-opt input { width: 20px; height: 20px; }
 @media (max-width: 1023px) {
   #tab-opps .toolbar { display: none !important; }
   .drawer-foot .btn { height: 44px; }
@@ -392,19 +381,10 @@ a { color: var(--link); }
 .top-btn:hover { background: var(--hover); } .top-btn svg.i { width: 22px; height: 22px; }
 .menu-dot { position: absolute; top: 9px; right: 9px; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
 .content { width: 100%; max-width: none; padding: 0 20px calc(var(--safe-bottom) + 96px); }
-.find-bar { padding: 4px 0 16px; display: grid; gap: 8px; }
-.find-bar label, .f-sec > label:not(.msel-opt), .f-sec > h3 { display: block; font-size: 13px; font-weight: 500; color: var(--muted); margin: 0 0 4px; }
-.find-bar > label { margin-bottom: -4px; }
-.find-bar .field, .find-bar .select, .sheet .select { width: 100%; height: 44px; font-size: 16px; }
-.find-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.find-foot { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: var(--muted); }
 .link-btn { border: none; background: none; padding: 10px 0; font-size: 14px; font-weight: 500; color: var(--link); cursor: pointer; }
 .group { margin: 0; padding: 18px 0 10px; font-size: 13px; font-weight: 400; color: var(--muted); }
 .group:first-child { padding-top: 6px; }
-.row { display: block; width: 100%; padding: 16px 0; border: none; border-top: 1px solid var(--border); background: none; text-align: left; cursor: pointer; }
-.row b { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; font-size: 16px; font-weight: 600; line-height: 1.4; }
-.row span { display: block; margin-top: 3px; font-size: 14px; color: var(--muted); line-height: 1.45; }
-.red, .row span.red { color: var(--bad-text); }
+.red, .row-top .red { color: var(--bad-text); }
 .more-btn { height: 44px; }
 .skel { height: 74px; margin-bottom: 12px; border: none; }
 .empty { border: none; padding: 56px 12px; } .empty .ic { animation: none; } .empty h3 { font-size: 17px; font-weight: 600; } .empty p { font-size: 14px; }
@@ -412,6 +392,40 @@ a { color: var(--link); }
 .bn-item { flex: 1; min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border: none; background: none; font-size: 12px; color: var(--muted); cursor: pointer; }
 .bn-item svg.i { width: 22px; height: 22px; }
 .bn-item.active { color: var(--text); font-weight: 600; }
+
+/* search and filters */
+.list-col > .field { width: 100%; height: 44px; font-size: 16px; border-color: var(--border-strong); border-radius: 8px; }
+.f-bar { display: flex; gap: 6px; margin-top: 10px; }
+.f-bar button { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 3px; height: 40px; padding: 0 6px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--bg); font-size: 13px; white-space: nowrap; cursor: pointer; }
+.f-bar .on { background: var(--primary-weak); border-color: var(--primary); color: var(--primary); font-weight: 600; }
+.f-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; } .f-chips:empty { display: none; }
+.f-chips button { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 10px; border: none; border-radius: 6px; background: var(--primary-weak); color: var(--primary); font-size: 13px; cursor: pointer; }
+.f-chips .plain { background: none; font-weight: 600; }
+.list-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; font-size: 14px; color: var(--muted); }
+.list-head .select { height: 40px; border: none; background-color: transparent; font-size: 14px; color: var(--text); text-align: right; }
+.opt { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 11px; align-items: center; min-height: 44px; font-size: 15px; cursor: pointer; }
+.opt input { width: 18px; height: 18px; margin: 0; accent-color: var(--primary); cursor: pointer; }
+.opt .n, .opt.zero { color: var(--muted); } .opt .n { font-size: 14px; font-variant-numeric: tabular-nums; }
+.opt-none { margin: 4px 0 8px; font-size: 14px; color: var(--muted); }
+.sec { border-top: 1px solid var(--border); } .sec:first-of-type { border-top: none; }
+.sec-h { display: grid; grid-template-columns: auto minmax(0, 1fr) 16px; gap: 10px; align-items: center; width: 100%; min-height: 52px; padding: 0; border: none; background: none; font-size: 15px; font-weight: 600; text-align: left; cursor: pointer; }
+.sec-v { text-align: right; font-weight: 400; font-size: 14px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sec-h[aria-expanded="true"] svg { transform: rotate(180deg); } .sec-b { padding-bottom: 10px; }
+.filter-sheet .drawer-body { display: block; padding-top: 8px; } .filter-sheet .drawer-foot .primary { flex: 1; } .filter-sheet .drawer-foot .btn { height: 46px; font-size: 15px; }
+.rail { display: none; }
+/* a tender in the list */
+.row { border-top: 1px solid var(--border); }
+.row-main { display: block; width: 100%; padding: 14px 0 4px; border: none; background: none; text-align: left; cursor: pointer; }
+.row-top { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 4px; font-size: 13px; color: var(--muted); }
+.row-top span:first-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .row-top span:last-child { flex-shrink: 0; }
+.row-main b { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; font-size: 16px; font-weight: 600; line-height: 1.4; }
+.row-sub { display: block; margin-top: 3px; font-size: 14px; color: var(--muted); }
+.row-acts { display: flex; justify-content: space-between; align-items: center; }
+.row-star, .row-link { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0; border: none; background: none; font-size: 14px; font-weight: 500; color: var(--muted); text-decoration: none; cursor: pointer; }
+.row-star.on, .row-link { color: var(--link); } .row-star.on svg { fill: currentColor; } .row-link:hover { text-decoration: underline; }
+.none { padding: 24px 0; border-top: 1px solid var(--border); } .none h3 { margin: 0; font-size: 17px; font-weight: 600; } .none p { margin: 4px 0 12px; font-size: 14px; color: var(--muted); }
+.way { display: flex; justify-content: space-between; gap: 12px; width: 100%; padding: 13px 0; border: none; border-top: 1px solid var(--border); background: none; font-size: 15px; color: var(--link); text-align: left; cursor: pointer; }
+.none .btn { margin-top: 14px; height: 42px; }
 
 /* one tender */
 #drawer { left: 0; top: 0; bottom: 0; width: 100%; max-height: none; border: none; border-radius: 0; box-shadow: none; transform: translateX(100%); }
@@ -441,7 +455,6 @@ a { color: var(--link); }
 .menu-warn { width: 100%; text-align: left; padding: 11px 14px; margin-bottom: 14px; border: none; border-radius: 10px; background: var(--warn-weak); color: var(--warn-text); font-size: 14px; cursor: pointer; }
 .menu-row { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 52px; padding: 0; border: none; border-top: 1px solid var(--border); background: none; font-size: 15px; text-align: left; cursor: pointer; }
 .menu-row svg.i { color: var(--muted); } .menu-n { margin-left: auto; font-size: 14px; color: var(--muted); }
-.f-sec { display: block; margin-bottom: 20px; } .msel-opt { font-weight: 400; font-size: 15px; } .msel-opt:first-child { border-bottom: none; margin: 0; }
 .nr-title { font-size: 15px; } .nr-sub { font-size: 13px; }
 .notif-group h4 { font-size: 13px; font-weight: 400; color: var(--muted); text-transform: none; letter-spacing: 0; }
 .notif-group h4 button { color: var(--link); }
@@ -457,16 +470,21 @@ a { color: var(--link); }
   .sub-title { display: block; margin: 28px 0 18px; }
   .bottom-nav { display: none; }
   .content { padding: 0 32px 48px; max-width: 1180px; margin: 0 auto; }
-  body[data-tab="opps"] .content { width: 46%; max-width: none; margin: 0; padding: 14px 24px 48px; }
-  .row { padding: 16px 12px; margin: 0 -12px; width: calc(100% + 24px); }
-  .row:hover { background: var(--hover); } .row.on { background: #f1f1f1; }
-  #drawer { left: 46%; right: 0; width: auto; top: var(--bar); z-index: 50; border-left: 1px solid var(--border); transform: none; transition: none; }
+  body[data-tab="opps"] .content { width: 62%; max-width: none; margin: 0; padding: 0; }
+  .list-wrap { display: grid; grid-template-columns: 236px minmax(0, 1fr); }
+  .rail { display: block; position: sticky; top: var(--bar); height: calc(100vh - var(--bar)); overflow-y: auto; border-right: 1px solid var(--border); padding: 18px 18px 40px; scrollbar-width: thin; }
+  .rail h2 { margin: 0 0 6px; font-size: 16px; font-weight: 600; }
+  .rail .opt { min-height: 34px; padding: 5px 0; font-size: 14px; line-height: 1.3; gap: 9px; } .rail .opt input { width: 16px; height: 16px; } .rail .sec-h { min-height: 46px; font-size: 14px; } .rail .sec-v { font-size: 13px; }
+  .list-col { min-width: 0; padding: 16px 20px 48px; } .f-bar { display: none; }
+  .row { padding: 0 12px; margin: 0 -12px; }
+  .row:hover { background: var(--hover); } .row.on { background: var(--primary-weak); }
+  #drawer { left: 62%; right: 0; width: auto; top: var(--bar); z-index: 50; border-left: 1px solid var(--border); transform: none; transition: none; }
   body:not([data-tab="opps"]) #drawer { display: none; }
   #dBack { visibility: hidden; }
-  .d-bar { padding: 0 32px; } .d-scroll { padding: 0 32px 24px; } .d-foot { padding: 14px 32px 20px; } .d-foot .btn { width: auto; min-width: 220px; }
+  .d-bar { padding: 0 24px; } .d-scroll { padding: 0 24px 24px; } .d-foot { padding: 14px 24px 20px; } .d-foot .btn { width: auto; min-width: 220px; }
   #dBody, .d-scroll h2, .d-auth { max-width: 680px; }
   .sheet { width: min(420px, 100vw); }
-  .find-bar .field, .find-bar .select, .sheet .select, #dBody textarea { font-size: 15px; }
+  .list-col > .field, #dBody textarea { font-size: 15px; }
 }
 @media (max-width: 1023px) {
   .cards, .tiles { gap: 10px; }
@@ -488,7 +506,6 @@ a { color: var(--link); }
         <button data-action="strip" data-quick="starred" data-sort="newest" data-view="starred">Saved</button>
       </nav>
       <div class="top-actions">
-        <button class="top-btn" id="findBtn" data-action="find" aria-label="Search and filter" aria-expanded="false" aria-controls="findBar"><span data-icon="search"></span></button>
         <button class="top-btn" id="menuBtn" data-action="menu" aria-label="Menu" aria-haspopup="dialog"><span data-icon="menu"></span><span class="menu-dot" id="menuDot" hidden></span></button>
       </div>
     </header>
@@ -510,18 +527,23 @@ a { color: var(--link); }
 
       <!-- OPPORTUNITIES -->
       <section id="tab-opps">
-        <div class="find-bar" id="findBar" hidden>
-          <label for="searchQ">Search</label>
-          <input class="field" type="search" id="searchQ" placeholder="Policy, MSME, trade…" autocomplete="off" enterkeyhint="search">
-          <div class="find-two">
-            <div><label for="areaFilter">Practice area</label><select class="select" id="areaFilter"></select></div>
-            <div><label for="stateFilter">State or UT</label><select class="select" id="stateFilter"></select></div>
+        <div class="list-wrap">
+          <aside class="rail" id="rail" aria-label="Filters"></aside>
+          <div class="list-col">
+            <input class="field" type="search" id="searchQ" aria-label="Search tenders" placeholder="Search by title or issuer" autocomplete="off" enterkeyhint="search">
+            <div class="f-bar" id="fBar"></div>
+            <div class="f-chips" id="fChips"></div>
+            <div class="list-head"><span id="resCount" aria-live="polite"></span>
+              <select class="select" id="sortBy" aria-label="Sort">
+                <option value="newest">Newest first</option>
+                <option value="deadline">Closing soonest</option>
+                <option value="rel">Best match</option>
+                <option value="rfp">With RFP first</option>
+              </select></div>
+            <div id="feed"><div class="skel"></div><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>
+            <button class="btn more-btn" id="moreBtn" data-action="more" hidden></button>
           </div>
-          <div class="find-foot"><span id="resCount" aria-live="polite"></span>
-            <button class="link-btn" id="filterBtn" data-action="filters" aria-haspopup="dialog">More filters<span id="filterCount"></span></button></div>
         </div>
-        <div id="feed"><div class="skel"></div><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>
-        <button class="btn more-btn" id="moreBtn" data-action="more" hidden></button>
       </section>
 
       <!-- STATES -->
@@ -705,25 +727,14 @@ a { color: var(--link); }
   </div>
 </aside>
 
-<!-- more filters: sort, other lists, documents and sources -->
+<!-- phone: one filter, or all of them on one page. A laptop has them in the column beside the list -->
 <aside class="drawer sheet filter-sheet" id="filterSheet" role="dialog" aria-modal="true" aria-labelledby="fTitle">
   <div class="handle"></div>
-  <div class="drawer-head" style="align-items:center;">
-    <h2 id="fTitle" style="flex:1;margin:0;">More filters</h2>
-    <button class="icon-btn sm" data-action="filters-close" aria-label="Close filters"><span data-icon="x" data-cls="sm"></span></button>
-  </div>
-  <div class="drawer-body">
-    <div class="f-sec"><label for="sortBy">Sort by</label><select class="select" id="sortBy" aria-label="Sort">
-      <option value="newest">Newest first</option>
-      <option value="deadline">Closing soonest</option>
-      <option value="rel">Best match</option>
-      <option value="rfp">With RFP first</option>
-    </select></div>
-    <div id="filterBody"></div>
-  </div>
+  <div class="drawer-head"><h2 id="fTitle">All filters</h2><button class="icon-btn sm" data-action="filters-close" aria-label="Close filters"><span data-icon="x" data-cls="sm"></span></button></div>
+  <div class="drawer-body" id="filterBody"></div>
   <div class="drawer-foot">
-    <button class="btn" data-action="reset">Reset</button>
-    <button class="btn primary" style="flex:1;" data-action="filters-close" id="filterDone">Show results</button>
+    <button class="btn" data-action="facet-clear">Clear</button>
+    <button class="btn primary" data-action="filters-close" id="filterDone">Show tenders</button>
   </div>
 </aside>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -804,7 +815,7 @@ const THEME_LABELS = {
 const HIDDEN_SOURCES = new Set(['Mailbox', 'Alert files']);   // not shown in the app
 const SOURCE_OPTIONS = ['GeM', 'World Bank', 'ADB'];           // always offered in the source filter
 const inSource = (o, name) => name === 'ADB' ? /\bADB\b|Asian Development/i.test(`${o.source} ${o.authority} ${o.title}`) : o.source === name;
-const S = { data: null, tab: 'opps', theme: 'all', quick: 'open', state: '', rfpOnly: false, sources: new Set(), limit: PAGE, sheet: null, portalGroup: 'all', pwa: null, healthAll: false, filters: false, menu: false, find: false, repick: false, count: 0, installed: false, soonDays: 7 };
+const S = { data: null, tab: 'opps', quick: 'open', f: { area: new Set(), due: new Set(), state: new Set(), source: new Set(), docs: new Set() }, base: [], facet: '', sec: 'area', shut: new Set(['other']), longList: new Set(), limit: PAGE, sheet: null, portalGroup: 'all', pwa: null, healthAll: false, filters: false, menu: false, repick: false, count: 0, installed: false, soonDays: 7 };
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // Scraped links are untrusted: only absolute http(s) URLs become links (FE-14); anything else gives ''
@@ -937,7 +948,7 @@ function closesText(o) {
   const n = daysUntil(o.deadline);
   if (n === null) return 'Closing date not given';
   if (!isOpen(o) || n < 0) return n < 0 ? `Closed ${fmtDate(o.deadline, true)}` : o.status === 'open' ? `Closes ${fmtDate(o.deadline, true)}` : `No longer open (${o.status})`;
-  return n === 0 ? 'Closes today' : n === 1 ? 'Closes tomorrow' : `Closes in ${n} days`;
+  return n === 0 ? 'Closes today' : n === 1 ? 'Closes tomorrow' : `${n} days left`;
 }
 const closesNow = o => { const n = daysUntil(o.deadline); return isOpen(o) && (n === 0 || n === 1); };
 const FLAG = { cancellation: ['b-bad', 'Cancellation notice'], cancelled: ['b-bad', 'Cancelled'], cancel_notice: ['b-bad', 'Cancellation notice linked'],
@@ -1086,17 +1097,11 @@ function render() {
   // installed app: the same count on its home-screen icon
   if ('setAppBadge' in navigator) (counts.new ? navigator.setAppBadge(counts.new) : navigator.clearAppBadge()).catch(() => {});
 
-  fillSelect('stateFilter', 'All states', d.regions || [], S.state);
   document.querySelectorAll('[data-auth-only]').forEach(el => el.hidden = !d.auth_required);
-  renderAreas(); renderFeed(); renderDocs(); renderStates(); renderPortals(); renderAutomation(); renderHealth();
+  renderFeed(); renderDocs(); renderStates(); renderPortals(); renderAutomation(); renderHealth();
   renderNotif(); updateNotifBadge();
 }
 function setBadge(id, n) { const el = $(id); el.hidden = !n; el.textContent = n > 99 ? '99+' : n; }
-function fillSelect(id, label, values, cur) {
-  const sel = $(id), html = `<option value="">${esc(label)}</option>` + values.map(v => `<option value="${esc(v)}">${esc(v)}</option>`).join('');
-  if (sel.dataset.sig !== html) { sel.innerHTML = html; sel.dataset.sig = html; }
-  sel.value = cur;
-}
 function searchText() { return $('searchQ').value.toLowerCase().trim(); }
 // Search (FE-18): every term must match. A plain word matches the start of a word ("consult" finds consultancy),
 // "a quoted phrase" matches as written, source:gem and ref:2026 match those fields only. Themes, kind, eligibility,
@@ -1122,11 +1127,9 @@ function matchQuery(o, q) {
     : t.phrase !== undefined ? hay.includes(t.phrase) : t.word.test(hay));
 }
 const hasRfp = o => !!parseDocs(o).rfp;
-function baseFilter(o) {
+// the list that is open (New, Closing soon, Saved…) and the search words; the filters come on top, in passes()
+function baseFilter(o, words = true) {
   if (!relOK(o)) return false;
-  if (S.rfpOnly && !hasRfp(o)) return false;
-  if (S.state && o.location !== S.state) return false;
-  if (S.sources.size && ![...S.sources].some(n => inSource(o, n))) return false;
   switch (S.quick) {
     case 'open': if (!isOpen(o)) return false; break;
     case 'latest': if (!isOpen(o) || !isRecent(o)) return false; break;
@@ -1139,19 +1142,37 @@ function baseFilter(o) {
     case 'corrigenda': if (!o.notice_type || o.status !== 'open') return false; break;
     case 'stale': if (o.status !== 'stale') return false; break;
   }
-  const q = searchText();
+  const q = words ? searchText() : '';
   if (q && !matchQuery(o, q)) return false;
   return true;
 }
-function renderAreas() {
-  const base = (S.data.opps || []).filter(baseFilter), sel = $('areaFilter');
-  const html = `<option value="all">All areas (${base.length})</option>` + Object.keys(THEME_LABELS).map(a =>
-    `<option value="${esc(a)}">${esc(THEME_LABELS[a])} (${base.filter(o => (o.themes || []).includes(a)).length})</option>`).join('');
-  if (sel.dataset.sig !== html) { sel.innerHTML = html; sel.dataset.sig = html; }
-  sel.value = S.theme;
+/* ── filters: several choices in one filter widen the list, different filters narrow it ── */
+const FACETS = [
+  { k: 'area', label: 'Practice area', short: 'Area', opts: () => Object.keys(THEME_LABELS), name: v => THEME_LABELS[v] || v, has: (o, v) => (o.themes || []).includes(v) },
+  { k: 'due', label: 'Closing date', short: 'Closing', one: true, opts: () => ['3', '7', '14', '30'], name: v => `Within ${v} days`, has: (o, v) => closesIn(o, +v) },
+  { k: 'state', label: 'State', short: 'State', long: true, opts: () => S.data.regions || [], name: v => v, has: (o, v) => o.location === v },
+  { k: 'source', label: 'Source', long: true, opts: () => sourceNames(S.data.opps || []), name: v => v, has: inSource },
+  { k: 'docs', label: 'Documents', opts: () => ['rfp', 'none'], name: v => v === 'rfp' ? 'RFP available' : 'No RFP yet', has: (o, v) => hasRfp(o) === (v === 'rfp') }];
+const facet = k => FACETS.find(f => f.k === k);
+// `skip`: a filter left out, for the numbers beside its own choices; `off`: one choice taken away
+function passes(o, skip = '', off = null) {
+  return FACETS.every(f => {
+    if (f.k === skip || !S.f[f.k].size) return true;
+    const on = [...S.f[f.k]].filter(v => !(off && off.k === f.k && off.v === v));
+    return !on.length || on.some(v => f.has(o, v));
+  });
 }
+const chosen = () => FACETS.flatMap(f => [...S.f[f.k]].map(v => ({ k: f.k, v, name: f.name(v) })));
+const nTenders = n => `${n} tender${n === 1 ? '' : 's'}`;
+function saveFilters() { store.set('filters', JSON.stringify(Object.fromEntries(FACETS.map(f => [f.k, [...S.f[f.k]]])))); }
+function loadFilters() {  // this device's last choice
+  try { const x = JSON.parse(store.get('filters', '{}')) || {}; for (const f of FACETS) if (Array.isArray(x[f.k])) S.f[f.k] = new Set(x[f.k].filter(v => typeof v === 'string').slice(0, f.one ? 1 : 60)); } catch (e) {}
+}
+function clearFilters(k = '') { for (const f of FACETS) if (!k || f.k === k) S.f[f.k].clear(); if (!k && !VIEWS[S.quick]) { S.quick = 'open'; $('sortBy').value = userSort(); } }
+function filtersChanged() { saveFilters(); S.limit = PAGE; S.repick = true; if (S.data) renderFeed(); }
 function filtered() {
-  let list = (S.data.opps || []).filter(o => baseFilter(o) && (S.theme === 'all' || (o.themes || []).includes(S.theme)));
+  S.base = (S.data.opps || []).filter(o => baseFilter(o));
+  let list = S.base.filter(o => passes(o));
   const dl = o => o.deadline || '9999', by = $('sortBy').value;
   if (by === 'rel') list.sort((a, b) => (b.relevance - a.relevance) || dl(a).localeCompare(dl(b)));          // best match, high to low
   else if (by === 'rfp') list.sort((a, b) => ((hasRfp(b) ? 1 : 0) - (hasRfp(a) ? 1 : 0)) || (b.relevance - a.relevance) || dl(a).localeCompare(dl(b)));
@@ -1181,13 +1202,24 @@ function dayGroup(o) {
   return !(n < 7) ? 'Earlier' : n < 1 ? 'Today' : n < 2 ? 'Yesterday' : 'This week';
 }
 function rowHTML(o) {
-  const on = isWide() && S.sheet && S.sheet.id === o.id;
-  return `<button class="row ${on ? 'on' : ''}" data-action="open" data-id="${esc(o.id)}" ${on ? 'aria-current="true"' : ''} title="${esc(o.title)}">
-    <b>${esc(listTitle(o))}</b><span>${esc(o.authority || o.source || '')}</span><span class="${closesNow(o) ? 'red' : ''}">${esc(closesText(o))}</span></button>`;
+  const on = isWide() && S.sheet && S.sheet.id === o.id, id = esc(o.id);
+  const areas = (o.themes || []).map(a => THEME_LABELS[a] || a).join(', ') || o.source || '';
+  return `<article class="row ${on ? 'on' : ''}" data-id="${id}">
+    <button class="row-main" data-action="open" data-id="${id}" ${on ? 'aria-current="true"' : ''} title="${esc(o.title)}">
+      <span class="row-top"><span>${esc(areas)}</span><span class="${closesNow(o) ? 'red' : ''}">${esc(closesText(o))}</span></span>
+      <b>${esc(listTitle(o))}</b><span class="row-sub">${esc([o.authority || o.source, o.location].filter(Boolean).join(', '))}</span></button>
+    <div class="row-acts"><button class="row-star ${o.starred ? 'on' : ''}" data-action="star" data-id="${id}" aria-pressed="${!!o.starred}">${icon('star', 'sm')}${o.starred ? 'Saved' : 'Save'}</button>${openLink(o, 'row-link')}</div></article>`;
 }
 function emptyList() {
-  if (searchText() || activeFilters() || S.theme !== 'all' || S.state) return emptyHTML('search', 'Nothing matches', 'Try another word, or clear the search and filters.', '<button class="btn" data-action="reset">Clear all</button>');
-  if (S.quick === 'starred') return emptyHTML('star', 'Nothing saved yet', 'Open a tender and tap Save to keep it here.');
+  const picks = chosen(), q = searchText();
+  if (picks.length || q) {
+    // say which single thing to take away, and how many tenders that brings back
+    const ways = picks.map(c => [`“${c.name}”`, S.base.filter(o => passes(o, '', c)).length, `data-action="facet-off" data-k="${c.k}" data-v="${esc(c.v)}"`]);
+    if (q) ways.push([`the words “${q}”`, S.data.opps.filter(o => baseFilter(o, false) && passes(o)).length, 'data-action="words-off"']);
+    const h = ways.filter(w => w[1]).map(([name, n, at]) => `<button class="way" ${at}><span>Remove ${esc(name)}</span><span>${nTenders(n)}</span></button>`).join('');
+    return `<div class="none"><h3>No tenders match</h3><p>${h ? 'One of these brings tenders back:' : 'Clear the filters to see tenders again.'}</p>${h}<button class="btn" data-action="reset">Clear all</button></div>`;
+  }
+  if (S.quick === 'starred') return emptyHTML('star', 'Nothing saved yet', 'Tap Save on a tender to keep it here.');
   if (S.quick === 'soon') return emptyHTML('clock', 'Nothing closes soon', `None of your tenders closes in the next ${S.soonDays} days.`);
   return emptyHTML('list', 'No tenders here', 'New ones appear after the next update.');
 }
@@ -1195,7 +1227,7 @@ function renderFeed() {
   markTabs();
   const list = filtered();
   S.count = list.length; renderFilterUI();
-  const focused = document.activeElement && document.activeElement.closest('#feed .row') ? document.activeElement.dataset.id : '';
+  const a = document.activeElement, focused = a && a.closest('#feed') && a.dataset.id ? { ...a.dataset } : null;
   pickForLaptop(list);
   if (!list.length) { $('feed').innerHTML = emptyList(); $('moreBtn').hidden = true; return; }
   const byDay = S.quick === 'open' && $('sortBy').value === 'newest';
@@ -1205,7 +1237,7 @@ function renderFeed() {
     h += rowHTML(o);
   }
   $('feed').innerHTML = h;
-  if (focused) { const el = [...document.querySelectorAll('#feed .row')].find(x => x.dataset.id === focused); if (el) el.focus({ preventScroll: true }); }
+  if (focused) { const el = [...document.querySelectorAll('#feed button[data-id]')].find(x => x.dataset.id === focused.id && x.dataset.action === focused.action); if (el) el.focus({ preventScroll: true }); }
   const rest = list.length - S.limit;
   $('moreBtn').hidden = rest <= 0;
   $('moreBtn').textContent = `Show ${Math.min(rest, PAGE)} more`;
@@ -1220,25 +1252,47 @@ function pickForLaptop(list) {
 }
 /* source filter (nothing ticked = all sources) */
 const sourceNames = opps => [...new Set([...SOURCE_OPTIONS, ...opps.map(o => o.source).filter(x => x && !HIDDEN_SOURCES.has(x))])];
-const sourceCount = (opps, name) => opps.filter(o => isOpen(o) && relOK(o) && inSource(o, name)).length;
-/* ── more filters: sort, other lists, documents, sources ── */
-const activeFilters = () => S.sources.size + (S.rfpOnly ? 1 : 0) + (VIEWS[S.quick] ? 0 : 1);
+// written only when it changed, keeping the focus and the scroll position
+function setHTML(el, html) {
+  if (el._html === html) return;
+  const a = document.activeElement, id = a && el.contains(a) ? a.id : '', top = el.scrollTop;
+  el._html = html; el.innerHTML = html; el.scrollTop = top;
+  if (id && $(id)) $(id).focus({ preventScroll: true });
+}
+function facetHTML(f, where) {
+  const pool = S.base.filter(o => passes(o, f.k)), sel = S.f[f.k];
+  const line = (v, name, n, i) => `<label class="opt ${n || sel.has(v) ? '' : 'zero'}"><input type="${f.one ? 'radio' : 'checkbox'}" id="${where}-${f.k}-${i}" name="${where}-${f.k}" data-action="facet" data-k="${f.k}" data-v="${esc(v)}" ${v ? sel.has(v) ? 'checked' : '' : sel.size ? '' : 'checked'}><span>${esc(name)}</span><span class="n">${n}</span></label>`;
+  let list = [...new Set([...f.opts(), ...sel])].map((v, i) => [v, f.name(v), pool.filter(o => f.has(o, v)).length, i + 1]);
+  // states and sources: those with tenders, the rest one tap away
+  const all = list.length; if (f.long && !S.longList.has(f.k)) list = list.filter(x => x[2] || sel.has(x[0]));
+  return (f.one ? line('', 'Any date', pool.length, 0) : '') + list.map(x => line(...x)).join('')
+    + (f.long && !list.length ? `<p class="opt-none">None of these tenders names a ${f.label.toLowerCase()}.</p>` : '')
+    + (f.long && all > list.length ? `<button class="link-btn" id="${where}-${f.k}-more" data-action="facet-more" data-k="${f.k}">Show all ${all}</button>` : '');
+}
+function sectionsHTML(where) {
+  const wide = where === 'r', open = k => wide ? !S.shut.has(k) : S.sec === k;
+  const sec = (k, label, value, body) => `<div class="sec"><button class="sec-h" id="${where}-h-${k}" data-action="facet-sec" data-k="${k}" aria-expanded="${open(k)}"><span>${label}</span><span class="sec-v">${esc(value)}</span>${icon('chevron', 'sm')}</button>${open(k) ? `<div class="sec-b">${body()}</div>` : ''}</div>`;
+  const other = OTHER_VIEWS.find(v => v[0] === S.quick);
+  return FACETS.map(f => { const on = [...S.f[f.k]]; return sec(f.k, f.label, on.length > 1 || (on.length && wide) ? `${on.length} chosen` : on.length ? f.name(on[0]) : wide ? '' : 'Any', () => facetHTML(f, where)); }).join('')
+    + sec('other', 'Other lists', other ? other[1] : '', () => OTHER_VIEWS.map(([v, l], i) => `<label class="opt"><input type="checkbox" id="${where}-other-${i}" data-action="other-view" data-quick="${v}" ${S.quick === v ? 'checked' : ''}><span>${esc(l)}</span></label>`).join(''));
+}
 function renderFilterUI() {
-  const n = activeFilters(), results = `${S.count} tender${S.count === 1 ? '' : 's'}`;
-  $('filterCount').textContent = n ? ` (${n})` : '';
-  $('resCount').textContent = results;
-  $('filterDone').textContent = `Show ${results}`;
-  $('findBar').hidden = !S.find; $('findBtn').setAttribute('aria-expanded', String(S.find));
+  const picks = chosen(), other = OTHER_VIEWS.find(v => v[0] === S.quick), n = picks.length + (other ? 1 : 0);
+  const btn = (k, label, on) => `<button class="${on ? 'on' : ''}" id="b-${k}" data-action="facet-open" data-k="${k}" aria-haspopup="dialog">${label}${on ? ` (${on})` : ''}${k === 'all' || on ? '' : icon('chevron', 'xs')}</button>`;
+  setHTML($('fBar'), FACETS.filter(f => f.short).map(f => btn(f.k, f.short, S.f[f.k].size)).join('') + btn('all', n ? 'Filters' : 'All filters', n));
+  const x = icon('x', 'xs');
+  setHTML($('fChips'), picks.map((c, i) => `<button id="c-${i}" data-action="facet-off" data-k="${c.k}" data-v="${esc(c.v)}" aria-label="Remove ${esc(c.name)}">${esc(c.name)}${x}</button>`).join('')
+    + (other ? `<button id="c-other" data-action="other-view" data-quick="${other[0]}" aria-label="Remove ${esc(other[1])}">${esc(other[1])}${x}</button>` : '') + (n ? '<button class="plain" id="c-all" data-action="facet-clear" data-k="all">Clear all</button>' : ''));
+  $('resCount').textContent = nTenders(S.count);
+  if (isWide()) setHTML($('rail'), `<h2>Filters</h2>${sectionsHTML('r')}`);
   if (S.filters) renderFilterSheet();
 }
 function renderFilterSheet() {
-  const d = S.data; if (!d) return;
-  const opps = d.opps || [];
-  $('filterBody').innerHTML = `
-    <div class="f-sec"><h3>Documents</h3><label class="msel-opt"><input type="checkbox" data-action="rfp-only" ${S.rfpOnly ? 'checked' : ''}><span>Only tenders with an RFP</span></label></div>
-    <div class="f-sec"><h3>Sources</h3><label class="msel-opt"><input type="checkbox" data-action="src-all" ${S.sources.size ? '' : 'checked'}><span>All sources</span></label>${sourceNames(opps).map(x =>
-      `<label class="msel-opt"><input type="checkbox" data-action="src-toggle" data-src="${esc(x)}" ${S.sources.has(x) ? 'checked' : ''}><span>${esc(x)}</span><span class="n">${sourceCount(opps, x)}</span></label>`).join('')}</div>
-    <div class="f-sec"><h3>Other lists</h3>${OTHER_VIEWS.map(([v, l]) => `<label class="msel-opt"><input type="checkbox" data-action="other-view" data-quick="${v}" ${S.quick === v ? 'checked' : ''}><span>${esc(l)}</span></label>`).join('')}</div>`;
+  if (!S.data) return;
+  const f = facet(S.facet);
+  $('fTitle').textContent = f ? f.label : 'All filters';
+  setHTML($('filterBody'), f ? facetHTML(f, 's') : sectionsHTML('s'));
+  $('filterDone').textContent = S.count ? `Show ${nTenders(S.count)}` : 'No tenders match';
 }
 const SHEETS = { filters: 'filterSheet', menu: 'menuSheet' };
 function openSheet(name) {
@@ -1247,8 +1301,9 @@ function openSheet(name) {
   S[name] = true;
 }
 function overlayClosed() { if (!anySheet()) { $('scrim').classList.remove('open'); document.body.style.overflow = ''; } sheetClosed(); }
-function openFilters() {
-  if (!S.data) return;
+function openFilters(k = 'all') {
+  if (!S.data || isWide()) return;
+  S.facet = k;
   closeDrawer(); closeNotif(); closeMenu();
   S.filters = true; renderFilterSheet(); openSheet('filters');
   sheetOpened();
@@ -1257,6 +1312,7 @@ function closeFilters() {
   if (!S.filters) return;
   S.filters = false; $('filterSheet').classList.remove('open');
   overlayClosed();
+  const b = $('b-' + S.facet); if (b) b.focus({ preventScroll: true });
 }
 function openMenu() {
   closeDrawer(); closeNotif(); closeFilters();
@@ -1578,7 +1634,7 @@ function openDrawer(id, auto = false) {
   $('drawer').classList.add('open');
   // on a laptop it is part of the page; on a phone it covers the page
   $('drawer').setAttribute('role', wide ? 'region' : 'dialog'); $('drawer').toggleAttribute('aria-modal', !wide); if (!wide) $('drawer').setAttribute('aria-modal', 'true');
-  if (wide) document.querySelectorAll('#feed .row').forEach(b => { const on = b.dataset.id === id; b.classList.toggle('on', on); on ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current'); });
+  if (wide) document.querySelectorAll('#feed .row').forEach(x => { const on = x.dataset.id === id, b = x.querySelector('.row-main'); x.classList.toggle('on', on); on ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current'); });
   else { document.body.style.overflow = 'hidden'; $('dBack').focus({ preventScroll: true }); }
   if (auto) return;
   if (isNew(o) || isUpdated(o)) { o.reviewed_at = Date.now() / 1000 + 1; queueReview(o.id); }
@@ -1590,7 +1646,7 @@ function closeDrawer(force = false) {
   const id = S.sheet.id; S.sheet = null;
   $('drawer').classList.remove('open');
   overlayClosed();
-  const el = [...document.querySelectorAll('#feed .row')].find(x => x.dataset.id === id); if (el && !isWide()) el.focus({ preventScroll: true });
+  const el = [...document.querySelectorAll('#feed .row-main')].find(x => x.dataset.id === id); if (el && !isWide()) el.focus({ preventScroll: true });
 }
 function paintStar() {
   const on = !!(S.sheet && S.sheet.starred), b = $('dStar');
@@ -1607,7 +1663,7 @@ async function saveNotes() {
 }
 matchMedia('(min-width: 1024px)').addEventListener('change', () => {   // window resized or tablet turned
   const id = S.sheet && S.sheet.id; if (!S.data) return;
-  closeDrawer(true); renderFeed(); if (id && isWide()) openDrawer(id, true);
+  closeFilters(); closeDrawer(true); renderFeed(); if (id && isWide()) openDrawer(id, true);
 });
 /* swipe down on a sheet's handle / header to close it (tender, inbox, filters) */
 (() => {
@@ -1717,27 +1773,32 @@ function renderInstall() {
 
 const ACTIONS = {
   tab: el => { closeMenu(); navigateTab(el.dataset.tab); if (S.data) renderFeed(); },
-  'other-view': el => { S.quick = S.quick === el.dataset.quick ? 'open' : el.dataset.quick; $('sortBy').value = userSort(); S.limit = PAGE; S.repick = true; render(); },
-  find: () => { if (S.tab !== 'opps') { S.find = false; navigateTab('opps'); } S.find = !S.find; if (S.data && !S.find) return ACTIONS.reset(); renderFilterUI(); if (S.find) { window.scrollTo({ top: 0 }); $('searchQ').focus(); } },
+  facet: el => { const f = facet(el.dataset.k), sel = S.f[f.k], v = el.dataset.v, had = sel.has(v);
+    if (f.one) sel.clear();
+    if (v && !had) sel.add(v); else sel.delete(v);
+    filtersChanged(); },
+  'facet-open': el => openFilters(el.dataset.k),
+  'facet-sec': el => { const k = el.dataset.k; if (isWide()) S.shut.has(k) ? S.shut.delete(k) : S.shut.add(k); else S.sec = S.sec === k ? '' : k; renderFilterUI(); },
+  'facet-more': el => { S.longList.add(el.dataset.k); renderFilterUI(); },
+  'facet-off': el => { S.f[el.dataset.k].delete(el.dataset.v); filtersChanged(); },
+  'facet-clear': el => { const k = el.dataset.k || S.facet; clearFilters(k === 'all' ? '' : k); filtersChanged(); },
+  'words-off': () => { $('searchQ').value = ''; filtersChanged(); },
+  'other-view': el => { S.quick = S.quick === el.dataset.quick ? 'open' : el.dataset.quick; $('sortBy').value = userSort(); S.limit = PAGE; S.repick = true; renderFeed(); },
   menu: openMenu,
   'menu-close': closeMenu,
   'health-all': () => { S.healthAll = !S.healthAll; renderHealth(); },
-  reset: () => { $('searchQ').value = ''; S.theme = 'all'; if (!VIEWS[S.quick]) S.quick = 'open'; S.state = ''; S.rfpOnly = false; S.sources.clear(); S.limit = PAGE; render(); },
-  'rfp-only': () => { S.rfpOnly = !S.rfpOnly; S.limit = PAGE; render(); },
+  reset: () => { $('searchQ').value = ''; clearFilters(); filtersChanged(); },
   more: () => { S.limit += PAGE; renderFeed(); },
-  'src-all': () => { S.sources.clear(); S.limit = PAGE; render(); },
-  'src-toggle': el => { const x = el.dataset.src; S.sources.has(x) ? S.sources.delete(x) : S.sources.add(x); S.limit = PAGE; render(); },
   open: el => { closeNotif(); openDrawer(el.dataset.id); },
   close: () => { closeDrawer(); closeNotif(); closeFilters(); closeMenu(); },
-  filters: openFilters,
   'filters-close': closeFilters,
   notif: openNotif,
   'notif-close': closeNotif,
-  star: () => S.sheet && toggleStar(S.sheet.id),
+  star: el => { const id = el.dataset.id || S.sheet?.id; if (id) toggleStar(id); },
   share: () => S.sheet && share(S.sheet.id),
   'copy-summary': () => S.sheet && copyText(summary(S.sheet), 'Summary copied'),
   copy: el => copyText(el.dataset.ref, 'Reference copied'),
-  state: el => { S.state = el.dataset.region; S.quick = 'open'; S.find = true; S.repick = true; S.limit = PAGE; navigateTab('opps'); render(); },
+  state: el => { clearFilters(); S.f.state.add(el.dataset.region); saveFilters(); S.quick = 'open'; $('sortBy').value = userSort(); S.repick = true; S.limit = PAGE; navigateTab('opps'); render(); },
   'portal-group': el => { S.portalGroup = el.dataset.group; renderPortals(); },
   'check-portal': async el => { try { await api('/api/portal_check', { method: 'POST', json: { name: el.dataset.name } }); toast('Marked as checked today'); loadData(); } catch (e) { toast('Could not save: ' + e.message); } },
   'strip': el => { closeNotif(); closeMenu(); S.repick = true; S.quick = el.dataset.quick || 'open'; $('sortBy').value = el.dataset.sort || userSort(); S.limit = PAGE; navigateTab('opps'); if (S.data) render(); },
@@ -1872,17 +1933,15 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && S.menu) closeMenu();
   if (e.key === 'Escape' && $('notifDrawer').classList.contains('open')) closeNotif();
   const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
-  if (e.key === '/' && !typing) { e.preventDefault(); S.find && S.tab === 'opps' ? $('searchQ').focus() : ACTIONS.find(); }
+  if (e.key === '/' && !typing) { e.preventDefault(); if (S.tab !== 'opps') { navigateTab('opps'); if (S.data) renderFeed(); } $('searchQ').focus(); }
   if ((e.key === 'Enter' || e.key === ' ') && !typing && e.target.matches('[data-action][tabindex]')) { e.preventDefault(); ACTIONS[e.target.dataset.action](e.target); }
 });
 let searchT;
-$('searchQ').addEventListener('input', () => { clearTimeout(searchT); searchT = setTimeout(() => { S.limit = PAGE; S.repick = true; if (S.data) { renderAreas(); renderFeed(); } }, 120); });
-$('areaFilter').addEventListener('change', e => { S.theme = e.target.value; S.limit = PAGE; S.repick = true; if (S.data) renderFeed(); });
+$('searchQ').addEventListener('input', () => { clearTimeout(searchT); searchT = setTimeout(() => { S.limit = PAGE; S.repick = true; if (S.data) renderFeed(); }, 120); });
 document.addEventListener('change', e => { if (e.target.id === 'notesBox') saveNotes(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) saveNotes(); });
 $('stateSearch').addEventListener('input', () => S.data && renderStates());
 $('portalSearch').addEventListener('input', () => S.data && renderPortals());
-$('stateFilter').addEventListener('change', e => { S.state = e.target.value; S.limit = PAGE; S.repick = true; render(); });
 $('sortBy').addEventListener('change', e => { store.set('sort', e.target.value); renderFeed(); });
 $('relevantOnly').addEventListener('change', e => { store.set('rel_only', e.target.checked ? '1' : '0'); S.limit = PAGE; render(); });
 $('relEverywhere').addEventListener('change', e => { store.set('rel_everywhere', e.target.checked ? '1' : '0'); render(); });
@@ -1910,7 +1969,7 @@ window.addEventListener('appinstalled', () => { S.pwa = null; S.installed = true
   }
   $('relevantOnly').checked = store.get('rel_only', '1') === '1';
   $('relEverywhere').checked = store.get('rel_everywhere', '1') === '1';
-  $('sortBy').value = userSort();
+  $('sortBy').value = userSort(); loadFilters();
   renderInstall();
   // iPhone never offers an install prompt: the banner leads to the steps instead
   if (isIOS() && !isStandalone() && !store.get('pwa_dismissed')) { $('pwaInstallBtn').textContent = 'How'; $('pwaBanner').hidden = false; }

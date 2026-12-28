@@ -5,6 +5,26 @@ it back.
 
 ---
 
+## 2026-12-28 (late night): Professional filters
+
+**Instruction.** Owner, after using design 11 on a phone ("too simple and a bit confusing") and three rounds of drawings:
+"i need better and professional filters", then "Build it", deploy to both addresses.
+
+**Done (`dashboard.html`; the server is unchanged).**
+- Five filters: practice area, closing date, state, source, documents. Several choices in one filter widen the list,
+  different filters narrow it. Each choice shows how many tenders it would give (`FACETS`, `passes`).
+- Phone: Area, Closing and State buttons plus "All filters"; the button at the bottom counts live. Laptop: a filter column
+  left of the list. Chosen filters stay above the list and go with one tap.
+- An empty list names the filter to remove and how many tenders that brings back.
+- The filters are remembered per device (`filters` in local storage). Search is always visible; its icon is gone.
+- Each row again has "Save" and "Open tender", with the practice area and days left above the title. Navy accent.
+- Corrigenda, overseas and the other lists are under "Other lists". Service worker `tender-radar-v15`.
+
+**Evidence.** Full suite: 708 passed, 1 skipped; one test runs the page's own filter code in Node. In the browser on made-up
+data at 360, 375, 1024 and 1280 px, no script errors.
+
+**Roll back.** Revert the commit and deploy both addresses.
+
 ## 2026-12-28 (night): Design 11, a new page for phone and laptop
 
 **Instruction.** Owner, after 12 drawings and a clickable prototype: "do 11", then "Build number 11", deploy to both
