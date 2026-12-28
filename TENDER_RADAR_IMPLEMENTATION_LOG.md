@@ -5,6 +5,20 @@ it back.
 
 ---
 
+## 2026-12-28 (late night): A bar that offers a new version
+
+**Instruction.** Owner: "Add the update bar", deploy to both addresses. An installed app gets the new page when it opens; one
+left open or paused for days did not know there was one.
+
+**Done.** `dashboard.html` compares its `PAGE_VERSION` with the number in the live `sw.js` when the person comes back to the
+app, when the connection returns and every 15 minutes (at most once in 10 minutes). A higher number shows "New version
+available"; Update saves a note being typed and reloads, the cross hides the bar for that version.
+
+**With every page change:** raise `PAGE_VERSION` and `CACHE_NAME` together and put the new page fingerprint in `sw.js`;
+`tests/test_update_bar.py` fails until that is done and prints the fingerprint. Service worker `tender-radar-v16`.
+
+**Roll back.** Revert the commit, but give the page a higher number than the live one, then deploy both addresses.
+
 ## 2026-12-28 (late night): Professional filters
 
 **Instruction.** Owner, after using design 11 on a phone ("too simple and a bit confusing") and three rounds of drawings:

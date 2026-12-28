@@ -393,6 +393,13 @@ a { color: var(--link); }
 .bn-item svg.i { width: 22px; height: 22px; }
 .bn-item.active { color: var(--text); font-weight: 600; }
 
+/* a new version: above the phone's bottom bar, under an open sheet or tender */
+.update-bar { position: fixed; left: 12px; right: 12px; bottom: calc(var(--safe-bottom) + 72px); z-index: 80; display: flex; align-items: center; gap: 4px; max-width: 420px; margin: 0 auto; padding: 6px 6px 6px 16px; border-radius: 10px; background: var(--primary); color: #fff; font-size: 15px; box-shadow: 0 6px 20px rgba(20, 30, 45, .22); }
+.update-bar[hidden] { display: none; } .update-bar > span { flex: 1; }
+.update-bar button { min-width: 44px; height: 44px; border: none; border-radius: 8px; background: none; color: #fff; cursor: pointer; }
+.update-bar .go { padding: 0 16px; background: #fff; color: var(--primary); font-size: 15px; font-weight: 600; }
+.update-bar .later { display: grid; place-items: center; }
+.has-update .toast { bottom: calc(var(--safe-bottom) + 140px); }
 /* search and filters */
 .list-col > .field { width: 100%; height: 44px; font-size: 16px; border-color: var(--border-strong); border-radius: 8px; }
 .f-bar { display: flex; gap: 6px; margin-top: 10px; }
@@ -469,6 +476,7 @@ a { color: var(--link); }
   .top-tabs button:hover { color: var(--text); } .top-tabs button.active { color: var(--text); font-weight: 600; border-bottom-color: var(--text); }
   .sub-title { display: block; margin: 28px 0 18px; }
   .bottom-nav { display: none; }
+  .update-bar { bottom: 24px; right: 38%; left: 236px; } .has-update .toast { bottom: 24px; }
   .content { padding: 0 32px 48px; max-width: 1180px; margin: 0 auto; }
   body[data-tab="opps"] .content { width: 62%; max-width: none; margin: 0; padding: 0; }
   .list-wrap { display: grid; grid-template-columns: 236px minmax(0, 1fr); }
@@ -737,6 +745,11 @@ a { color: var(--link); }
     <button class="btn primary" data-action="filters-close" id="filterDone">Show tenders</button>
   </div>
 </aside>
+<div class="update-bar" id="updateBar" role="status" aria-live="polite" hidden>
+  <span>New version available</span>
+  <button class="go" id="updateBtn" data-action="update-app">Update</button>
+  <button class="later" data-action="update-later" aria-label="Not now"><span data-icon="x" data-cls="sm"></span></button>
+</div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div class="doc-note" id="docNote" role="alert" hidden>
   <span data-icon="alert"></span>
@@ -1784,6 +1797,8 @@ const ACTIONS = {
   'facet-clear': el => { const k = el.dataset.k || S.facet; clearFilters(k === 'all' ? '' : k); filtersChanged(); },
   'words-off': () => { $('searchQ').value = ''; filtersChanged(); },
   'other-view': el => { S.quick = S.quick === el.dataset.quick ? 'open' : el.dataset.quick; $('sortBy').value = userSort(); S.limit = PAGE; S.repick = true; renderFeed(); },
+  'update-app': updateApp,
+  'update-later': () => { UPDATE.later = UPDATE.live; $('updateBar').hidden = true; document.body.classList.remove('has-update'); },
   menu: openMenu,
   'menu-close': closeMenu,
   'health-all': () => { S.healthAll = !S.healthAll; renderHealth(); },
@@ -1959,6 +1974,30 @@ window.addEventListener('hashchange', routeHash);
 window.addEventListener('online', loadData);
 
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+
+/* ── a new version of the page, for an app that stays open or paused for days ──
+   PAGE_VERSION is the number in sw.js; tests/test_update_bar.py fails when the page changes and the number does not */
+const PAGE_VERSION = 16;
+const UPDATE = { at: Date.now(), later: 0, live: 0 };
+async function checkVersion() {
+  if (document.hidden || !navigator.onLine || Date.now() - UPDATE.at < 10 * 60e3) return;  // at most once in 10 minutes
+  UPDATE.at = Date.now();
+  try {
+    const r = await fetch('/sw.js', { cache: 'no-store' });
+    const m = r.ok && (await r.text()).match(/tender-radar-v(\d+)/);
+    UPDATE.live = m ? +m[1] : 0;
+    $('updateBar').hidden = !(UPDATE.live > PAGE_VERSION && UPDATE.live !== UPDATE.later);
+    document.body.classList.toggle('has-update', !$('updateBar').hidden);
+  } catch (e) {}  // no connection: asked again later
+}
+async function updateApp() {
+  $('updateBtn').disabled = true; $('updateBtn').textContent = 'Updating…';
+  await Promise.race([Promise.resolve(saveNotes()).catch(() => {}), new Promise(r => setTimeout(r, 3000))]);  // a note being typed is kept
+  location.reload();
+}
+document.addEventListener('visibilitychange', checkVersion);
+window.addEventListener('online', checkVersion);
+setInterval(checkVersion, 15 * 60e3);
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); S.pwa = e; $('installBtn').hidden = false; if (!store.get('pwa_dismissed')) $('pwaBanner').hidden = false; renderInstall(); });
 window.addEventListener('appinstalled', () => { S.pwa = null; S.installed = true; $('installBtn').hidden = true; $('pwaBanner').hidden = true; renderInstall(); toast('Tender Radar is installed'); });
 

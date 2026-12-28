@@ -1,5 +1,6 @@
 /* Tender Radar PWA Service Worker */
-const CACHE_NAME = 'tender-radar-v15';  // v15: professional filters, a filter column on a laptop
+const CACHE_NAME = 'tender-radar-v16';  // v16: the bar that offers a new version
+// page 490c8034098b  (raise the number here and PAGE_VERSION in dashboard.html with every page change: installed apps go by it)
 const STATIC_ASSETS = [
   '/',
   '/manifest.json',
