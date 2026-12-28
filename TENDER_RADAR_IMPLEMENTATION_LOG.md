@@ -5,6 +5,30 @@ it back.
 
 ---
 
+## 2026-12-28 (later): A Cloudflare address, https://tender-radar-india.pages.dev
+
+**Instruction.** Owner: "make it on cloudflare as IT option is a no"; Vercel does not open on the company laptop.
+
+**Done (9aaf58e).** New Pages project `tender-radar-india`. Cloudflare serves the page and forwards only `/api/*` and
+`/favicon.ico` to Vercel; the browser never contacts Vercel. Files restored from before b1ffa7d, new name, the retired
+address still forbidden by a test, `deploy_live.ps1` deploys Vercel then Cloudflare. Vercel was not redeployed.
+
+**Why Python stays on Vercel.** Workers Free allows 10 ms of computing per request and per cron run, and 50 outgoing
+requests; a refresh needs minutes. Containers need the $5 a month plan.
+
+**Free databases compared (official pages, 2026-12-28).** Cloudflare D1 (SQLite; 500 MB per database, 100,000 rows
+written a day, 7 days of restore; same account), Supabase (PostgreSQL; 500 MB, Mumbai, paused after a week unused, no
+backups), Neon (PostgreSQL; 1 GB, 100 compute hours, nearest region Singapore), Turso (SQLite; 5 GB, 10 million rows
+written a month). None adopted: moving about 200 database calls is only worth it if OPS-4 and OPS-5 are not enough.
+
+**Evidence.** 683 passed, 1 skipped. The real worker run locally over the safe preview: page, data and a save. Live: page
+equals `dashboard.html`, service worker v12, health equals Vercel's, `/api/data`, `/api/notify/preview`, `/api/cron` and
+`/api/doc` 401, `/docs` and `//example.com/` 404. Not tested: the company laptop, and a signed-in session at this address.
+
+**Roll back.** Delete the Pages project `tender-radar-india` and revert 9aaf58e. No data lives there.
+
+---
+
 ## 2026-12-28: Only tenders of the six practice areas
 
 **Instruction.** Owner, with a slide of six solution workstreams: "we need tenders of only these nothing else ... we only

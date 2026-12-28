@@ -211,8 +211,8 @@ Line numbers refer to the code as of 2026-11-28 17:57.
   which runs a full refresh (portals, then a push to production) whenever the last refresh is older than
   `refresh_hours`. Use `python -B tools/preview_safe.py`: a throwaway database, outbound connections blocked.
 - **`CF-Connecting-IP` is client-controlled on Vercel.** Anyone can call the Vercel origin directly and set it, so the
-  login limiter keys on the first `X-Forwarded-For` hop, which Vercel sets. (SEC-17, one shared key for visitors
-  of the Cloudflare copy, closed when that copy was retired.)
+  login limiter keys on the first `X-Forwarded-For` hop, which Vercel sets. (SEC-17: visitors of the
+  Cloudflare address share one key, open again since 2026-12-28.)
 - **Fakes of `requests` errors must carry the response:** `requests.HTTPError(..., response=self)`, as the real
   `raise_for_status()` does. Code that reads `e.response.status_code` silently takes the wrong branch otherwise.
 - **`python -m py_compile` writes a `.pyc` even with `-B`.** Delete it afterwards, or check syntax with
@@ -347,16 +347,14 @@ Line numbers refer to the code as of 2026-11-28 17:57.
   - Every part after the steps needs a time bound: the rescore works in slices, the links can wait.
   - Test a cloud run end to end after any change to refresh().
 - **The cloud page must never wait for `/api/refresh`.** The run takes minutes and outlasts connections (the
-  retired Cloudflare copy cut them at about 100 s); the page watches for the new results instead.
-- **The Cloudflare copy is retired** (owner, 2026-12-24: "Retire it. Delete the Pages project and remove its
-  folder, tests and deploy steps"). The Pages project `tender-radar` is deleted; `tender_dashboard/cloudflare/`,
-  `tests/worker/` and `tests/test_worker_node.py` are gone; a deploy is the Vercel deploy alone.
-  - `tender-radar-3lq.pages.dev` is no longer ours and can be registered by someone else. Never link to it, and do
-    not use it in tests or smoke checks.
-  - A device still signed in at that address keeps its cookie until the session is revoked or expires. Changing the
-    password or `TENDER_SESSION_EPOCH` (the owner's to do) signs every device out and ends that.
-  - Do not set the copy up again without the owner asking. The same account still hosts the Manufacturing Atlas
-    Pages projects: `wrangler pages project list` shows them; never delete or deploy to those from here.
+  Cloudflare address cuts them at about 100 s); the page watches for the new results instead.
+- **The page has a second address on Cloudflare** (owner, 2026-12-28: "make it on cloudflare"; Vercel does not open on the
+  company laptop): `https://tender-radar-india.pages.dev`, Pages project `tender-radar-india`. Page and icons come from
+  Cloudflare, `/api/*` is forwarded to Vercel, so a page change needs both deploys and an API change only Vercel's.
+  - `tender-radar-3lq.pages.dev` was the first copy (retired 2026-12-24). It is no longer ours and can be registered by
+    someone else. Never link to it, and do not use it in tests or smoke checks.
+  - The whole app cannot run on Cloudflare's free plan: 10 ms of computing per request or cron run.
+  - The same account hosts the Manufacturing Atlas Pages projects. Never touch those from here.
 - **Start the PC app outside the tools.** The user double-clicks `RUN_TENDER_RADAR.cmd`, or the tools use a one-off
   scheduled task (Register-ScheduledTask + Start-ScheduledTask, then Unregister). Anything started from the tools'
   shell dies with it, even through explorer.exe.

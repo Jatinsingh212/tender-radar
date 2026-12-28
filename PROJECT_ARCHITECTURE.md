@@ -34,7 +34,7 @@ through a mobile-friendly PWA.
         │ https
         ▼
  Vercel  tender-radar-tau.vercel.app  (region bom1, app.py, maxDuration 300 s; serves the page and its files too.
-        │                              A Cloudflare Pages copy in front of it was retired on 2026-12-24.)
+        │                              tender-radar-india.pages.dev serves the same page and forwards /api/* here.)
         │  /tmp/tenders.db   <── restore at cold start, upload after writes ──>  Vercel Blob (private)
         │                                                                       tender-radar/tenders.db
         ▲  GET /api/cron  (Authorization: Bearer CRON_SECRET)  ← Vercel Cron 02:30 and 14:30 UTC
