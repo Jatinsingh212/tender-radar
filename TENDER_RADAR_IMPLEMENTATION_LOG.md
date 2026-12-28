@@ -5,6 +5,35 @@ it back.
 
 ---
 
+## 2026-12-28: Only tenders of the six practice areas
+
+**Instruction.** Owner, with a slide of six solution workstreams: "we need tenders of only these nothing else ... we only
+need the link ... new bids on top of the list ... closing soon as a new component on side bar".
+
+**Why the list was wrong.** v2 gave any title with "consultancy" 55 points, whatever the subject. In the copy of
+2026-12-05, 136 of 1,763 open tenders passed; most were architects, soil tests, NABL, accounting, HR, IT or shop leases.
+
+**Done (92b5c43).**
+- `practice.py`, scorer v3, the default: the subject must be in one of the six areas and the work advisory. 26 of the
+  1,763 pass. v1 and v2 are still computed. Judged by eye on that copy (no labelled set yet).
+- GeM search words follow the areas: 21 requests per cloud run, every word covered in 4 runs. CPPP rows of an area are
+  kept whatever the keyword list says. No change to anything behind a CAPTCHA.
+- Alerts follow the same rules. Rows not rescored yet are judged when read and when alerting.
+- Page: the areas as filters, "Open tender" on every card, "Closing soon" in the sidebar and the phone bar (7 days, or
+  14 when fewer than four close in 7), newest first reset once per device; service worker v12.
+- `tests/test_practice.py` (69 tests, one title per line of the slide). Full suite: 681 passed, 1 skipped.
+
+**Deployed.** 2026-12-28 06:27 UTC: `tender-radar-auief7qy1-jatin-singhs-projects-e696f950.vercel.app`. Smoke tests without
+cookies: health ok, page equals `dashboard.html`, service worker v12, `/api/data`, `/api/notify/preview`, `/api/cron` and
+`/api/relevance/shadow` 401. Not seen yet: the first refresh with the new searches, and the signed-in page with live data.
+
+**Limits before it.** Not blocked. Since 2026-12-26 16:45 UTC: Blob advanced operations 142 to 572 of 2,000, Fast Origin
+Transfer 180 to 829 MB of 10 GB. See OPS-4 and OPS-5.
+
+**Roll back.** `[relevance] scorer = "v2"` in `config.toml` and deploy, or promote the deployment before it.
+
+---
+
 ## 2026-12-26 (evening): The saved data now lives in jatinsingh212 too
 
 **Instruction.** Owner: "Copy the data store ... the password stays as it is".
