@@ -5,7 +5,7 @@ it back.
 
 ---
 
-## 2026-12-28 (evening): Saving to Turso row by row, built and not switched on
+## 2026-12-28 (evening): Saving to Turso row by row, live
 
 **Instruction.** Owner: "use turso or neon". Turso: SQLite like the app, 10 million rows written a month free, nearest
 region Mumbai by its own check.
@@ -17,9 +17,17 @@ each cron run. The first save after connecting copies everything from the Blob s
 
 **Evidence.** `tests/test_rowstore.py`: 16 tests against a stand-in for Turso's HTTP API (round trip, one-row saves,
 deletes, two servers, big saves, lost replies, outage, new column, move from Blob). On a made-up 25 MB database: load
-1.5 s, one star 0.5 s and one row. **Not tested against the real Turso yet.**
+1.5 s, one star 0.5 s and one row. Full suite: 703 passed, 1 skipped.
 
-**Left.** The owner connects a Turso database to the Vercel project; then deploy, check, and watch the first save.
+**Connected and deployed (a24a944, 8ad86a0).** On the owner's word ("you do it") the free Starter plan was installed from the
+Vercel Marketplace in the owner's Chrome, which accepted Turso's terms: database `tender-radar`, Mumbai, connected to the
+project for Production only, both settings hidden. Deployed with `--skip-domain` first; that copy read the empty Turso and
+loaded the real data, then it was promoted: `tender-radar-7jqag1di7-…`. Both addresses pass the smoke tests.
+Limits before it: not blocked, Fast Origin Transfer 1.05 of 10 GB.
+
+**The move itself happens with the first real save** (a star, an opened tender, or the 14:30 UTC run). It copies everything,
+reads it back and compares every row; on any failure it keeps saving to the Blob store. The Vercel log then says
+`moved to Turso: N rows` or `not moved to Turso`. **Neither has been seen yet**, so real saving to Turso is unproven.
 
 ---
 
