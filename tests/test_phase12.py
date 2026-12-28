@@ -20,7 +20,7 @@ NODE = shutil.which("node") or (r"C:\Program Files\nodejs\node.exe" if os.path.e
 
 
 def test_offline_copy_is_dated_and_covers_server_errors():
-    assert "const CACHE_NAME = 'tender-radar-v11'" in SW
+    assert "const CACHE_NAME = 'tender-radar-v12'" in SW
     assert "headers.set('X-Cached-At'" in SW and "response.status >= 500" in SW
     assert "function showOffline(cachedAt)" in PAGE and "Offline copy from" in PAGE
 
@@ -39,7 +39,7 @@ def test_fresh_tenders_first_by_default():
     assert "$('sortBy').value = userSort();" in PAGE and "|| 'rel'" not in PAGE and ": 'rel';" not in PAGE
     # once per device, the old defaults (best match first, every open tender at the top) give way to the new ones
     init = PAGE[PAGE.index("(function init() {"):]
-    assert init.index("store.get('prefs_v', '') !== '2'") < init.index("$('relEverywhere').checked")
+    assert init.index("store.get('prefs_v', '') !== '3'") < init.index("$('relEverywhere').checked")
     assert "store.set('sort', 'newest'); store.set('rel_only', '1'); store.set('rel_everywhere', '1');" in init
 
 

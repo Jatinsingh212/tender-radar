@@ -27,7 +27,8 @@ def _row(**kw):
     (_row(title="Matched-keyword row", scope="Matched keyword: consultancy", relevance=0),
      {"P1": True, "P2": False, "P3": False, "P4": False, "P5": False}),
 ])
-def test_policy_eligible(row, expected):
+def test_policy_eligible(row, expected, monkeypatch):
+    monkeypatch.setattr(T, "scorer_version", lambda: "v2")  # P5 with the practice rules: tests/test_practice.py
     assert {p: T.policy_eligible(row, p, 25) for p in T.POLICIES} == expected
 
 

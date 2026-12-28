@@ -32,7 +32,7 @@ Indian government procurement is fragmented across hundreds of disparate website
 **Tender Radar** provides an end-to-end automated platform that:
 1. **Continuously monitors** public procurement notices, consulting assignments, studies, and RFPs.
 2. **Standardizes opportunity metadata** into a uniform schema (Title, Authority, Bid Ref, Scope, Location, Commercials, Pre-bid, Deadlines, Eligibility, JV provisions, and Official Links).
-3. **Applies domain-specific NLP relevance scoring** against 10 critical developmental and economic themes.
+3. **Keeps only the team's own work**: advisory tenders in its six practice areas (`tender_dashboard/practice.py`).
 4. **Detects and logs material changes** (deadline extensions, corrigenda, cancellations, eligibility amendments).
 5. **Solves image CAPTCHAs** via a trained deep-learning ensemble (CRNN + ResCRNN) running on ONNX Runtime.
 6. **Delivers a mobile-first PWA experience** with offline caching, 1-tap WhatsApp/Slack sharing, and automated cloud scheduling via **Vercel Cron**.
@@ -124,13 +124,17 @@ Every State and UT is cataloged with its official e-procurement portal URL:
 
 ## 🎯 Relevance Scoring & Change Intelligence
 
-### Scoring Formula
-Every opportunity is evaluated through an algorithmic scoring model (0–100%):
-$$\text{Score} = \min(100, \max(0, 25 \times N_{\text{themes}} + 20 \times \text{Consulting} + 15 \times \text{CS} - 30 \times \text{Negative}))$$
-- **Themes ($+25$ per hit):** Matches against the 10 developmental categories.
-- **Consulting Booster ($+20$):** Matches terms like *RFP, EOI, advisory, technical assistance, knowledge partner, empanelment, transaction advisor, capacity building*.
-- **Multilateral CS Group ($+15$):** Official World Bank "Consultant Services" group notices.
-- **Negative Penalty ($-30$):** Filters out physical goods and works (*civil construction, repair, plumbing, catering, housekeeping, security*).
+### Which tenders are kept (`practice.py`, in force since 2026-12-28)
+A tender is kept (25 or more of 100) only when both answers are yes:
+1. **Subject:** its title or scope names something from one of the six practice areas: Global Economic Competitiveness,
+   Business Enabling Environment, Entrepreneurship Ecosystem, Industrial Development, Investment Attraction, Global
+   Trade & Tax.
+2. **Work:** it is advisory (*consultancy, study, strategy, evaluation, PMU, transaction advice ...*).
+
+Goods, works, architects, soil tests, certificates, audits, recruitment, software and revenue contracts are never kept.
+A GeM consultancy whose title names no subject goes by its buyer (an industries or MSME department, for example) with a
+low score. The same rules decide the list, the counts and the alerts, and the areas also decide what GeM and CPPP are
+searched for. `[relevance] scorer = "v2"` in `config.toml` brings back the rules before them (any consulting work).
 
 ### Change Intelligence Engine
 When a tender is re-scraped, the system compares tracked fields:

@@ -36,6 +36,7 @@ import lifecycle  # plan Phase 5
 from lifecycle import today_ist
 import docversions  # plan Phase 7
 import identity  # plan Phase 8
+import practice  # the six practice areas (owner, 2026-12-28)
 import relevance_v2  # plan Phase 9
 import dates  # plan Phase 3 item 3
 
@@ -138,17 +139,18 @@ _SCORER = {}
 
 
 def scorer_version():
-    """[relevance] scorer: "v2" (the reviewed rules, the default since the owner's instruction of 2026-12-05) or "v1"
-    (the old rules, which passed furniture, gloves and lab supplies as relevant; set it to roll back). Both are always
-    computed: score_v2 holds v2 and score_detail["v1"] holds v1; this only says which one is `relevance`."""
+    """[relevance] scorer: "v3" (practice.py: only the six areas the team works in, the default since the owner's
+    instruction of 2026-12-28), "v2" (the reviewed rules of 2026-12-05: any consulting work) or "v1" (the old rules,
+    which passed furniture, gloves and lab supplies). Set one of the last two to roll back. All three are always
+    computed: score_v2 holds v2, score_detail holds "v1" and "v3"; this only says which one is `relevance`."""
     try:
         key = (CONFIG, os.path.getmtime(CONFIG))
     except OSError:
         key = (CONFIG, None)
     if key not in _SCORER:
-        v = str((load_config().get("relevance", {}) or {}).get("scorer", "v2")).strip().lower()
+        v = str((load_config().get("relevance", {}) or {}).get("scorer", "v3")).strip().lower()
         _SCORER.clear()
-        _SCORER[key] = v if v in ("v1", "v2") else "v2"
+        _SCORER[key] = v if v in ("v1", "v2", "v3") else "v3"
     return _SCORER[key]
 
 
@@ -159,9 +161,9 @@ def score_both(title, scope, authority, kind, docs, source):
     rel = _rfp_boost(rel, docs or "")
     v2, v2_themes, bd = relevance_v2.score_v2(title or "", scope or "", authority or "", kind or "", docs or "", source or "")
     det = relevance_v2.detail(v2, bd, kind)
-    det["v1"] = rel
-    if scorer_version() == "v2":
-        rel, themes = v2, v2_themes
+    v3, areas, why = practice.judge(title or "", scope or "", authority or "", kind or "", docs or "", source or "", bd)
+    det.update(why, v1=rel)
+    rel, themes = {"v3": (v3, areas), "v2": (v2, v2_themes)}.get(scorer_version(), (rel, themes))
     return rel, themes, v2, json.dumps(det), det["ptype"]
 
 
@@ -527,10 +529,10 @@ def upsert(con, item, now=None):
     score_v2, v2_themes, _bd = relevance_v2.score_v2(_m("title"), _m("scope"), _m("authority"), _m("kind"),
                                                      _m("docs"), _m("source"))
     _det = relevance_v2.detail(score_v2, _bd, _m("kind"))
-    _det["v1"] = rel
+    v3, areas, _why = practice.judge(_m("title"), _m("scope"), _m("authority"), _m("kind"), _m("docs"), _m("source"), _bd)
+    _det.update(_why, v1=rel)
     score_detail, ptype = json.dumps(_det), _det["ptype"]
-    if scorer_version() == "v2":  # after the manager's sign-off only (plan Phase 9 item 3)
-        rel, themes = score_v2, v2_themes
+    rel, themes = {"v3": (v3, areas), "v2": (score_v2, v2_themes)}.get(scorer_version(), (rel, themes))
     if old is None:
         con.execute(f"INSERT INTO opp (id,{','.join(FIELDS)},relevance,themes,flags,changes,first_seen,last_seen,last_changed,"
                     f"notice_type,score_v2,score_detail,ptype) VALUES (?,{','.join('?' * len(FIELDS))},?,?,?,?,?,?,?,?,?,?,?)",
@@ -733,11 +735,11 @@ def _rfp_boost(rel, docs_json):
 
 
 def rules_hash():
-    """What the stored scores depend on: this module (word lists, score(), region detection), the v2 scorer, the
-    lifecycle rules (deadline reasons) and which scorer is in force. A refresh rescores every row only when it changes;
+    """What the stored scores depend on: this module (word lists, score(), region detection), the v2 and practice-area
+    scorers, the lifecycle rules (deadline reasons) and which scorer is in force. A refresh rescores every row only when it changes;
     upsert() already scores every row it writes."""
     h = hashlib.sha256(scorer_version().encode())
-    for mod in (__file__, relevance_v2.__file__, lifecycle.__file__):
+    for mod in (__file__, relevance_v2.__file__, practice.__file__, lifecycle.__file__):
         with open(mod, "rb") as f:
             h.update(f.read())
     return h.hexdigest()
@@ -798,47 +800,62 @@ def _rescore_pass(con, after="", deadline=None):
 def _v2_of(r):
     """score_v2 and its detail for a row; computed on the fly for a row the rescore has not reached yet."""
     if r["score_v2"] is not None and r["score_detail"]:
-        return r["score_v2"], json.loads(r["score_detail"])
-    v2, _, bd = relevance_v2.score_v2(r["title"] or "", r["scope"] or "", r["authority"] or "", r["kind"] or "",
-                                      r["docs"] or "", r["source"] or "")
-    return v2, relevance_v2.detail(v2, bd, r["kind"])
+        det = json.loads(r["score_detail"])
+        if "v3" in det:
+            return r["score_v2"], det
+    else:
+        det = {}
+    _, _, v2, now, _ = score_both(r["title"], r["scope"], r["authority"], r["kind"], r["docs"], r["source"])
+    return v2, {**json.loads(now), **det}
+
+
+def by_practice(row):
+    """(relevance, areas) of a stored row the practice rules have not scored yet, or None. The first refresh after a
+    change of rules rescores everything; until then the page would still show what the old rules let through."""
+    if scorer_version() != "v3" or '"v3"' in (row.get("score_detail") or ""):
+        return None
+    return practice.score_v3(*(row.get(k) or "" for k in ("title", "scope", "authority", "kind", "docs", "source")))[:2]
 
 
 def relevance_shadow(con, threshold=25, limit=60):
-    """v1 against v2 (plan Phase 9 item 3): how many rows each lets through (all and open), by source, the open rows
-    whose decision would change, and GeM keyword yield. Read-only."""
+    """The rules in force (v3) against the ones before them (v2); with [relevance] scorer v1 or v2, v1 against v2 as
+    at the sign-off (plan Phase 9 item 3): how many rows each lets through (all and open), by source, the open rows
+    whose decision changes, and GeM keyword yield. out["from"] and out["to"] name the two. Read-only."""
+    now_v3 = scorer_version() == "v3"
+    a, b = ("v2", "v3") if now_v3 else ("v1", "v2")
     rows = con.execute("SELECT id, title, scope, authority, kind, docs, source, status, deadline, relevance, score_v2, "
                        "score_detail, matched_kw FROM opp").fetchall()
-    out = {"scorer": scorer_version(), "threshold": threshold, "all": {"v1": 0, "v2": 0}, "open": {"v1": 0, "v2": 0},
-           "by_source": {}, "newly_pass": [], "newly_fail": [], "gem_keywords": {}}
+    out = {"scorer": scorer_version(), "from": a, "to": b, "threshold": threshold, "all": {a: 0, b: 0},
+           "open": {a: 0, b: 0}, "by_source": {}, "newly_pass": [], "newly_fail": [], "gem_keywords": {}}
     for r in rows:
         v2, det = _v2_of(r)
         v1 = int(det["v1"] if det.get("v1") is not None else (r["relevance"] or 0))  # relevance is v2 once in force
         is_open = (r["status"] or "") == "open"
-        src = out["by_source"].setdefault(r["source"] or "", {"v1": 0, "v2": 0, "open_v1": 0, "open_v2": 0})
-        for key, val in (("v1", v1), ("v2", v2)):
+        old, new = (v2, int(det.get("v3") or 0)) if now_v3 else (v1, v2)
+        src = out["by_source"].setdefault(r["source"] or "", {a: 0, b: 0, "open_" + a: 0, "open_" + b: 0})
+        for key, val in ((a, old), (b, new)):
             if val >= threshold:
                 out["all"][key] += 1
                 src[key] += 1
                 if is_open:
                     out["open"][key] += 1
                     src["open_" + key] += 1
-        if is_open and (v1 >= threshold) != (v2 >= threshold):
-            out["newly_pass" if v2 >= threshold else "newly_fail"].append(
-                {"id": r["id"], "title": r["title"], "source": r["source"], "deadline": r["deadline"], "v1": v1, "v2": v2,
-                 "why": det.get("drivers", ""), "ptype": det.get("ptype", "")})
+        if is_open and (old >= threshold) != (new >= threshold):
+            out["newly_pass" if new >= threshold else "newly_fail"].append(
+                {"id": r["id"], "title": r["title"], "source": r["source"], "deadline": r["deadline"], a: old, b: new,
+                 "why": det.get("why" if now_v3 else "drivers", ""), "ptype": det.get("ptype", "")})
         if r["source"] == "GeM" and r["matched_kw"]:
-            k = out["gem_keywords"].setdefault(r["matched_kw"], {"rows": 0, "open": 0, "v1": 0, "v2": 0})
+            k = out["gem_keywords"].setdefault(r["matched_kw"], {"rows": 0, "open": 0, a: 0, b: 0})
             k["rows"] += 1
             k["open"] += is_open
-            k["v1"] += v1 >= threshold
-            k["v2"] += v2 >= threshold
-    out["newly_pass"].sort(key=lambda x: -x["v2"])
-    out["newly_fail"].sort(key=lambda x: -x["v1"])
+            k[a] += old >= threshold
+            k[b] += new >= threshold
+    out["newly_pass"].sort(key=lambda x: -x[b])
+    out["newly_fail"].sort(key=lambda x: -x[a])
     out["counts"] = {"newly_pass": len(out["newly_pass"]), "newly_fail": len(out["newly_fail"])}
     out["newly_pass"], out["newly_fail"] = out["newly_pass"][:limit], out["newly_fail"][:limit]
-    out["by_source"] = sorted(({"source": k, **v} for k, v in out["by_source"].items() if v["v1"] or v["v2"]),
-                              key=lambda x: -(x["v1"] + x["v2"]))
+    out["by_source"] = sorted(({"source": k, **v} for k, v in out["by_source"].items() if v[a] or v[b]),
+                              key=lambda x: -(x[a] + x[b]))
     return out
 
 # ---------------------------------------------------------------- source: World Bank (official API)
@@ -1219,6 +1236,7 @@ def fetch_gem(progress, cfg):
         "value chain", "logistics", "standards", "quality infrastructure",
     ])
     pages_per_kw = int(gem_cfg.get("pages_per_keyword", 2))
+    pages_of = {k: int((gem_cfg.get("pages") or {}).get(k) or pages_per_kw) for k in kws}  # gem_plan() may set some
     attempts = max(1, int(gem_cfg.get("search_attempts", 2 if SERVERLESS else 3)))
     waits = GEM_RETRY_WAITS
     out, seen = [], set()
@@ -1250,8 +1268,8 @@ def fetch_gem(progress, cfg):
                                "GeM listing did not return a search token (site changed or check page shown) - skipped")
 
         for ki, kw in enumerate(kws):
-            for page in range(1, pages_per_kw + 1):
-                progress(f"GeM: {kw} (p{page})", (ki * pages_per_kw + page) / (len(kws) * pages_per_kw))
+            for page in range(1, pages_of[kw] + 1):
+                progress(f"GeM: {kw} (p{page})", (ki + page / pages_of[kw]) / len(kws))
                 payload = {
                     "page": page,
                     "param": {"searchBid": kw, "searchType": "fullText"},
@@ -1333,6 +1351,28 @@ def fetch_gem(progress, cfg):
             raise  # nothing fetched: report the failure
         failed.append(("run", failure_of(e)))  # keep what was fetched, and say why the run stopped early
     return run_result(out, searches_ok, failed, what="GeM searches")
+
+
+def gem_plan(cfg, start=0):
+    """(cfg with this run's GeM searches, where the next run starts). With the practice rules in force the words are
+    practice.py's: they follow the six areas, and a cloud run takes a slice of them ([gem] cloud_slice) because of its
+    time budget. [gem] keywords applies only after a roll-back to scorer v1 or v2."""
+    if scorer_version() != "v3":
+        return cfg, None
+    g = dict((cfg or {}).get("gem", {}) or {})
+    words, nxt = practice.gem_searches(int(g.get("cloud_slice", practice.CLOUD_SLICE)) if SERVERLESS else None, start)
+    g.update(keywords=list(words), pages={k: n for k, n in words.items() if n},
+             pages_per_keyword=1 if SERVERLESS else int(g.get("pages_per_keyword", 2)))
+    return {**(cfg or {}), "gem": g}, nxt
+
+
+def fetch_gem_step(progress, cfg, cursor=None):
+    """fetch_gem with this run's searches; cursor["next"] moves on only when GeM answered."""
+    plan, nxt = gem_plan(cfg, (cursor or {}).get("start", 0))
+    out = fetch_gem(progress, plan)
+    if cursor is not None and nxt is not None:
+        cursor["next"] = nxt
+    return out
 
 
 def fetch_gem_docs_public(progress=lambda m, f: None, cfg=None):
@@ -2236,6 +2276,11 @@ def policy_eligible(row, policy, min_rel=25):
     p2 = int(r.get("relevance") or 0) >= int(min_rel)
     if policy == "P2":
         return p2
+    if policy == "P5" and scorer_version() == "v3":
+        # what the page shows, no more. Judged again here: right after a change of rules a row may still carry the old
+        # score, because a cloud run rescores the store in slices
+        return p2 and practice.score_v3(*(r.get(k) or "" for k in ("title", "scope", "authority", "kind", "docs",
+                                                                   "source")))[0] >= int(min_rel)
     text = scored_text(r.get("title"), r.get("scope"), r.get("authority")).lower()
     neg = _has(text, NEGATIVE)
     if policy == "P3":
@@ -2263,6 +2308,8 @@ def alert_policy(cfg, what="reminders"):
 
 def policy_text(cfg, what="reminders"):
     policy, min_rel = alert_policy(cfg, what)
+    if policy == "P5" and scorer_version() == "v3":
+        return f"tenders in the six practice areas (scoring {min_rel} or more)"
     return POLICY_TEXT[policy].format(min=min_rel)
 
 
@@ -2858,7 +2905,7 @@ def save_health(con, rows):
 # a row and then not for weeks. Now each run starts where the previous one stopped: meta "rotation" keeps one cursor
 # per group, and a fetcher that rotates reports where the next run should start (cursor["next"]).
 ROTATION_KEY = "rotation"
-ROTATION_GROUPS = {"Static portals": "static", "State portals (GeP)": "gep", "CPPP": "cppp"}
+ROTATION_GROUPS = {"Static portals": "static", "State portals (GeP)": "gep", "CPPP": "cppp", "GeM": "gem"}
 
 
 def load_rotation(con):
@@ -2887,6 +2934,11 @@ def cppp_detailed_ids():
         con.close()
 
 
+def cppp_ours(item):
+    """Whether a row of CPPP's public lists is for one of the six areas (its keywords would miss some of them)."""
+    return practice.score_v3(item.get("title") or "", "", item.get("authority") or "", "", "", "CPPP")[0] >= 25
+
+
 def refresh_steps(cfg, cursors=None):
     """The refresh steps as (name, enabled, fn) tuples. Names are unique: they are keys in meta.last_refresh and
     source_health. fn(progress) returns opportunity dicts (a list or outcomes.Partial), or an int for steps that update
@@ -2901,7 +2953,7 @@ def refresh_steps(cfg, cursors=None):
         ("World Bank", True, lambda p: fetch_worldbank(p, days=int(cfg.get("worldbank_days", 60)))),
         ("ADB", True, lambda p: fetch_adb(p, cfg)),
         ("UNDP", True, lambda p: fetch_undp(p, cfg)),
-        ("GeM", gem_on, lambda p: fetch_gem(p, cfg)),
+        ("GeM", gem_on, lambda p: fetch_gem_step(p, cfg, cursors.get("gem"))),
         ("GeM documents", gem_on, lambda p: fetch_gem_docs_public(p, cfg)),
         ("Static portals", cfg.get("static", {}).get("enabled", True),
          lambda p: __import__("fetch_static").fetch_static_all(
@@ -2912,7 +2964,7 @@ def refresh_steps(cfg, cursors=None):
         ("CPPP", cfg.get("cppp", {}).get("enabled", True),
          lambda p: __import__("fetch_cppp2").fetch_cppp_public(
              p, cfg, deadline_ts=min(time.time() + cppp_budget, RUN_END or float("inf")) if SERVERLESS else None,
-             known=cppp_detailed_ids())),
+             known=cppp_detailed_ids(), **({"ours": cppp_ours} if scorer_version() == "v3" else {}))),
     ]
     if not SERVERLESS:
         # NIC GeP state portals: headless-browser + captcha-solver worker (local machine only)

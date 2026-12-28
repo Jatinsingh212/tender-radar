@@ -33,7 +33,7 @@ def fake_sources(monkeypatch, tmp_db):
         raise AssertionError("a CAPTCHA portal was searched while automation is off")
     monkeypatch.setattr(T, "fetch_cppp", must_not_run)  # the retired fetcher for the old search page
     import fetch_cppp2
-    monkeypatch.setattr(fetch_cppp2, "fetch_cppp_public", lambda p, cfg, deadline_ts=None, known=(): [])
+    monkeypatch.setattr(fetch_cppp2, "fetch_cppp_public", lambda p, cfg, deadline_ts=None, known=(), ours=None: [])
     import fetch_stategep
     monkeypatch.setattr(fetch_stategep, "fetch_portal", must_not_run)
     monkeypatch.setattr(fetch_stategep, "fetch_portal_serverless", must_not_run)

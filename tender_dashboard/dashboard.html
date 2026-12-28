@@ -424,6 +424,22 @@ details.more > summary::-webkit-details-marker { display: none; }
 .sidebar { overflow: hidden; }
 .side-scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; margin: 0 -8px; padding: 0 8px 10px; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
 .side-scroll > * { flex-shrink: 0; }
+/* sidebar: the tenders that close first, each with its official link */
+.side-soon { margin: 2px 2px 6px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface-2, var(--surface)); overflow: hidden; }
+.side-soon .ss-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; font-size: 11.5px; font-weight: 700; color: var(--muted); border-bottom: 1px solid var(--border); }
+.ss-row { display: flex; gap: 9px; padding: 9px 10px; border-bottom: 1px solid var(--border); }
+.ss-row:last-child { border-bottom: none; }
+.ss-days { flex: 0 0 38px; height: 38px; border-radius: 9px; display: flex; flex-direction: column; align-items: center; justify-content: center; background: var(--surface-3); color: var(--muted); font-size: 9px; font-weight: 700; line-height: 1.1; }
+.ss-days b { font-size: 14px; color: inherit; font-variant-numeric: tabular-nums; }
+.ss-days.warm { background: var(--warn-weak); color: var(--warn-text); } .ss-days.hot { background: var(--bad-weak); color: var(--bad-text); }
+.ss-main { min-width: 0; flex: 1; }
+.ss-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; width: 100%; padding: 0; border: none; background: none; text-align: left; cursor: pointer; font-size: 12px; font-weight: 600; line-height: 1.35; color: var(--text); overflow-wrap: anywhere; }
+.ss-title:hover { color: var(--primary); }
+.open-link { white-space: nowrap; }
+a.text-link { display: inline-flex; align-items: center; gap: 4px; margin-top: 3px; font-size: 11.5px; font-weight: 600; color: var(--primary); text-decoration: none; }
+a.text-link:hover { text-decoration: underline; }
+.ss-empty { padding: 10px; font-size: 12px; color: var(--dim); }
+@media (min-width: 1024px) { .bid-strip.soon-strip { display: none; } }  /* the sidebar shows them there */
 /* multi-select dropdown (sources) */
 .msel { position: relative; }
 .msel-btn { min-width: 150px; max-width: 220px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -580,6 +596,8 @@ details.more > summary::-webkit-details-marker { display: none; }
     <div class="side-scroll">
     <div class="nav-label">Monitor</div>
     <button class="nav-item" data-action="tab" data-tab="opps"><span data-icon="list"></span>Opportunities<span class="nav-count" id="navOpps">–</span></button>
+    <button class="nav-item" id="navSoonBtn" data-action="strip" data-quick="soon" data-sort="deadline"><span data-icon="clock"></span>Closing soon<span class="nav-count warn" id="navSoon">–</span></button>
+    <div class="side-soon" id="sideSoon" aria-label="Closing soon"></div>
     <button class="nav-item" data-action="tab" data-tab="docs"><span data-icon="download"></span>Bid docs & RFPs<span class="nav-count" id="navDocs">–</span></button>
     <button class="nav-item" data-action="tab" data-tab="regions"><span data-icon="map"></span>States & UTs</button>
     <div class="nav-label">Coverage</div>
@@ -650,7 +668,7 @@ details.more > summary::-webkit-details-marker { display: none; }
                 <option value="deadline">Closing soonest</option>
               </select>
             </div>
-            <div class="chips" id="themeChips" role="toolbar" aria-label="Themes"></div>
+            <div class="chips" id="themeChips" role="toolbar" aria-label="Practice areas"></div>
             <div class="chips" id="quickChips" role="toolbar" aria-label="Views"></div>
             <div class="stat-strip" id="statStrip" aria-live="polite"></div>
             <div class="results-bar">
@@ -706,12 +724,12 @@ details.more > summary::-webkit-details-marker { display: none; }
             </div>
             <div class="panel">
               <div class="panel-head"><h3>Alert preview</h3><button class="btn sm" data-action="alert-preview">Preview</button></div>
-              <p class="desc">Who would be alerted under each rule, from the data on this server. Nothing is sent from here. The rule in force is P5 (relevant tenders only); <span class="mono">config.toml</span> <span class="mono">[notify] policy = "P1"</span> would send every open tender again.</p>
+              <p class="desc">Who would be alerted under each rule, from the data on this server. Nothing is sent from here. The rule in force is P5 (only tenders of the six practice areas); <span class="mono">config.toml</span> <span class="mono">[notify] policy = "P1"</span> would send every open tender again.</p>
               <div id="alertPreview"></div>
             </div>
             <div class="panel">
-              <div class="panel-head"><h3>Relevance rules: review</h3><button class="btn sm" data-action="relevance-shadow">Compare</button></div>
-              <p class="desc">Scores and alerts follow the reviewed rules (v2), which leave out goods and works such as furniture, gloves and lab supplies. The old rules (v1) are still computed next to them; <span class="mono">config.toml</span> <span class="mono">[relevance] scorer = "v1"</span> would bring them back.</p>
+              <div class="panel-head"><h3>Which tenders are ours</h3><button class="btn sm" data-action="relevance-shadow">Compare</button></div>
+              <p class="desc">The list and the alerts keep only advisory work in the six practice areas: economic competitiveness, business environment, entrepreneurship, industrial development, investment attraction, trade and tax. “Compare” shows what these rules leave out and add against the rules before them, which let any consultancy through. <span class="mono">config.toml</span> <span class="mono">[relevance] scorer = "v2"</span> would bring those back.</p>
               <div id="relevanceShadow"></div>
             </div>
             <div class="panel">
@@ -792,6 +810,7 @@ details.more > summary::-webkit-details-marker { display: none; }
 <!-- mobile bottom navigation -->
 <nav class="bottom-nav" aria-label="Sections">
   <button class="bn-item" data-action="tab" data-tab="opps"><span data-icon="list"></span>Tenders<span class="bn-badge" id="bnNew" hidden></span></button>
+  <button class="bn-item" id="bnSoonBtn" data-action="strip" data-quick="soon" data-sort="deadline"><span data-icon="clock"></span>Closing<span class="bn-badge warn" id="bnSoon" hidden></span></button>
   <button class="bn-item" data-action="tab" data-tab="docs"><span data-icon="download"></span>Docs</button>
   <button class="bn-item" data-action="tab" data-tab="regions"><span data-icon="map"></span>States</button>
   <button class="bn-item" data-action="tab" data-tab="coverage"><span data-icon="shield"></span>Portals<span class="bn-badge warn" id="bnPortals" hidden></span></button>
@@ -919,20 +938,21 @@ const icon = (n, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hi
 function paintIcons(root = document) { root.querySelectorAll('[data-icon]').forEach(el => { if (!el.dataset.done) { el.outerHTML = icon(el.dataset.icon, el.dataset.cls || ''); } }); }
 
 /* ── state ─────────────────────────────────────────────── */
-const TABS = { opps: ['Opportunities', 'Open tenders, RFPs and EOIs ranked by fit with your themes'],
+const TABS = { opps: ['Opportunities', 'Open tenders, RFPs and EOIs in your six practice areas, newest first'],
   docs: ['Downloads', 'Bid documents and RFPs captured server-side during refresh - one tap to download'],
   regions: ['States & Union Territories', 'Open opportunities by state, with each state e-procurement portal'],
   coverage: ['Portal checklist', 'How each portal is covered, and which ones need a manual check'],
   automation: ['Settings', 'Display, sources, schedule, notifications and export'] };
 const REL_MIN = 25, PAGE = 30;
+// the team's six solution workstreams (owner, 2026-12-28): the names practice.py stores, in the slide's order
 const THEME_LABELS = {
-  'Consultancy': 'Consultancy (Big 4 type)', 'Studies & research': 'Studies & research', 'MSME & clusters': 'MSME & clusters', 'Industrial development & manufacturing': 'Industrial & manufacturing',
-  'Logistics': 'Logistics', 'Value chains': 'Value chains', 'Investment promotion': 'Investment promotion', 'Exports & trade': 'Exports & trade',
-  'PMU & programme management': 'PMU & programme mgmt', 'Standards & quality infrastructure': 'Standards & quality', 'Programme evaluation': 'Evaluation & M&E' };
+  'Global Economic Competitiveness': 'Economic competitiveness', 'Business Enabling Environment': 'Business environment',
+  'Entrepreneurship Ecosystem': 'Entrepreneurship', 'Industrial Development': 'Industrial development',
+  'Investment Attraction': 'Investment attraction', 'Global Trade & Tax': 'Trade & tax' };
 const HIDDEN_SOURCES = new Set(['Mailbox', 'Alert files']);   // not shown in the app
 const SOURCE_OPTIONS = ['GeM', 'World Bank', 'ADB'];           // always offered in the source filter
 const inSource = (o, name) => name === 'ADB' ? /\bADB\b|Asian Development/i.test(`${o.source} ${o.authority} ${o.title}`) : o.source === name;
-const S = { data: null, tab: 'opps', theme: 'all', quick: 'open', state: '', rfpOnly: false, sources: new Set(), srcOpen: false, limit: PAGE, sheet: null, portalGroup: 'all', pwa: null, healthAll: false, filters: false, count: 0, installed: false };
+const S = { data: null, tab: 'opps', theme: 'all', quick: 'open', state: '', rfpOnly: false, sources: new Set(), srcOpen: false, limit: PAGE, sheet: null, portalGroup: 'all', pwa: null, healthAll: false, filters: false, count: 0, installed: false, soonDays: 7 };
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // Scraped links are untrusted: only absolute http(s) URLs become links (FE-14); anything else gives ''
@@ -1033,6 +1053,11 @@ const postedDay = o => { const seen = o.first_seen ? localDay(o.first_seen) : ''
 // Latest first: newest posting day, then newest arrival within that day. Arrival time alone is not enough: one
 // refresh stores hundreds of bids milliseconds apart, and a source's first run brings in its older notices too.
 const byLatest = (a, b) => postedDay(b).localeCompare(postedDay(a)) || (b.first_seen || 0) - (a.first_seen || 0);
+// "Closing soon" is the next 7 days, or 14 when fewer than four of our tenders close in 7. One window for the sidebar,
+// the counts, the strip, the inbox and the list behind them, so they always agree.
+const closesIn = (o, days) => { const n = daysUntil(o.deadline); return n !== null && n >= 0 && n <= days; };
+function soonDays() { const open = ((S.data && S.data.opps) || []).filter(o => isOpen(o) && relOK(o)); return open.filter(o => closesIn(o, 7)).length >= 4 ? 7 : 14; }
+const bySoonest = (a, b) => daysUntil(a.deadline) - daysUntil(b.deadline) || (b.relevance - a.relevance);
 const notExpired = o => !o.deadline || o.deadline >= todayStr();
 const isNew = o => !o.reviewed_at || o.first_seen > o.reviewed_at;
 const isUpdated = o => !isNew(o) && (o.changes || []).length > 0 && o.last_changed > o.reviewed_at;
@@ -1146,7 +1171,7 @@ function renderDocs() {
       <div class="card-actions">
         ${d.rfp ? docBtn(o.id, 'rfp', 'RFP') : ''}
         ${d.bid ? docBtn(o.id, 'bid', 'Bid document') : ''}
-        ${safeUrl(o.link) ? `<a class="icon-btn sm" href="${esc(safeUrl(o.link))}" target="_blank" rel="noopener" title="Open official notice" aria-label="Open official notice">${icon('external', 'sm')}</a>` : ''}
+        ${openLink(o)}
       </div>
     </div>`).join('') + `</div>`;
 }
@@ -1196,6 +1221,7 @@ async function openDoc(a, retried = false) {
 }
 
 function render() {
+  S.soonDays = soonDays();
   const d = S.data, opps = d.opps || [], lr = d.last_refresh;
   const open = opps.filter(o => isOpen(o) && relOK(o));
   const errs = (lr && lr.errors) || [];
@@ -1209,11 +1235,14 @@ function render() {
   const counts = {
     open: open.length,
     new: open.filter(o => isNew(o) || isUpdated(o)).length,
-    soon: open.filter(o => { const n = daysUntil(o.deadline); return n !== null && n >= 0 && n <= 7; }).length,
+    soon: open.filter(o => closesIn(o, S.soonDays)).length,
     corrigendum: open.filter(o => (o.flags || []).length).length,
     starred: opps.filter(o => o.starred).length };
   const urgent = open.filter(o => { const n = daysUntil(o.deadline); return n !== null && n >= 0 && n <= 3; }).length;
   $('navOpps').textContent = counts.open;
+  $('navSoon').textContent = counts.soon; $('navSoon').hidden = !counts.soon;
+  setBadge('bnSoon', counts.soon);
+  renderSideSoon(open);
   setBadge('bnNew', counts.new);
   // installed app: the same count on its home-screen icon
   if ('setAppBadge' in navigator) (counts.new ? navigator.setAppBadge(counts.new) : navigator.clearAppBadge()).catch(() => {});
@@ -1263,12 +1292,11 @@ function baseFilter(o) {
   if (S.rfpOnly && !hasRfp(o)) return false;
   if (S.state && o.location !== S.state) return false;
   if (S.sources.size && ![...S.sources].some(n => inSource(o, n))) return false;
-  const n = daysUntil(o.deadline);
   switch (S.quick) {
     case 'open': if (!isOpen(o)) return false; break;
     case 'latest': if (!isOpen(o) || !isRecent(o)) return false; break;
     case 'new': if (!isOpen(o) || !(isNew(o) || isUpdated(o))) return false; break;
-    case 'soon': if (!isOpen(o) || n === null || n < 0 || n > 7) return false; break;
+    case 'soon': if (!isOpen(o) || !closesIn(o, S.soonDays)) return false; break;
     case 'corrigendum': if (!isOpen(o) || !(o.flags || []).length) return false; break;
     case 'starred': if (!o.starred) return false; break;
     case 'overseas': if (!o.overseas || o.status !== 'open' || o.non_tender) return false; break;
@@ -1284,7 +1312,7 @@ function renderChips() {
   const base = (S.data.opps || []).filter(baseFilter);
   const count = t => t === 'all' ? base.length : base.filter(o => (o.themes || []).includes(t)).length;
   $('themeChips').innerHTML = ['all', ...Object.keys(THEME_LABELS)].map(t =>
-    `<button class="chip ${S.theme === t ? 'on' : ''}" data-action="theme-filter" data-theme="${esc(t)}" aria-pressed="${S.theme === t}">${esc(t === 'all' ? 'All themes' : THEME_LABELS[t])}<span class="n">${count(t)}</span></button>`).join('');
+    `<button class="chip ${S.theme === t ? 'on' : ''}" data-action="theme-filter" data-theme="${esc(t)}" aria-pressed="${S.theme === t}">${esc(t === 'all' ? 'All areas' : THEME_LABELS[t])}<span class="n">${count(t)}</span></button>`).join('');
   $('stateChip').innerHTML = S.state ? `<span class="pill-filter">${icon('pin', 'xs')}${esc(S.state)}<button data-action="clear-state" aria-label="Clear state filter">${icon('x', 'xs')}</button></span>` : '';
   renderRfpChip();
 }
@@ -1336,11 +1364,11 @@ function renderStats() {
   if (!el || !S.data) return;
   const opps = S.data.opps || [];
   const open = opps.filter(o => isOpen(o) && relEverywhere(o));  // every live bid unless "also for the strips" is on
-  const soon = open.filter(o => { const d = daysLeft(o); return d !== null && d >= 0 && d <= 7; }).length;
+  const soon = open.filter(o => closesIn(o, S.soonDays)).length;
   const fresh = open.filter(o => isRecent(o)).length;
   const rfp = open.filter(o => hasRfp(o)).length;
   el.innerHTML = `<button type="button" class="stat-card accent" data-action="stat" data-view="open"><b>${open.length}</b><span>Open now</span></button>` +
-    `<button type="button" class="stat-card warn" data-action="stat" data-view="soon"><b>${soon}</b><span>Closing in 7 days</span></button>` +
+    `<button type="button" class="stat-card warn" data-action="stat" data-view="soon"><b>${soon}</b><span>Closing in ${S.soonDays} days</span></button>` +
     `<button type="button" class="stat-card new" data-action="stat" data-view="latest"><b>${fresh}</b><span>Added this week</span></button>` +
     `<button type="button" class="stat-card good" data-action="stat" data-view="rfp"><b>${rfp}</b><span>RFPs ready</span></button>`;
 }
@@ -1349,32 +1377,46 @@ function stripCard(o) {
   const due = d === null ? 'no date' : d === 0 ? 'Due today' : d === 1 ? 'Due in 1 day' : `Due in ${d} days`;
   return `<article class="bid-card" data-action="open" data-id="${esc(o.id)}" tabindex="0">
     <div class="c-top"><span class="badge b-src">${esc(o.source || 'Tender')}</span><span class="score ${scoreCls(o.relevance)}">${o.relevance}</span></div>
-    <h3 class="c-title">${esc(o.title)}</h3>
-    <div class="c-due"><span data-icon="calendar" data-cls="xs"></span><span>${esc(due)}</span></div>
+    <h3 class="c-title" title="${esc(o.title)}">${esc(listTitle(o))}</h3>
+    <div class="c-due"><span data-icon="calendar" data-cls="xs"></span><span>${esc(due)}</span><span style="margin-left:auto">${openLink(o, 'text-link')}</span></div>
   </article>`;
 }
+/* sidebar: what closes first, with the days left and the official link */
+function renderSideSoon(open) {
+  const list = open.filter(o => closesIn(o, S.soonDays)).sort(bySoonest);
+  $('sideSoon').innerHTML = `<div class="ss-head"><span>Next ${S.soonDays} days</span><span>${list.length}</span></div>` + (list.length ? list.slice(0, 5).map(o => {
+    const n = daysUntil(o.deadline);
+    return `<div class="ss-row"><span class="ss-days ${n <= 1 ? 'hot' : n <= 3 ? 'warm' : ''}" title="Closes ${esc(fmtDate(o.deadline))}">${n === 0 ? 'today' : `<b>${n}</b>${n === 1 ? 'day' : 'days'}`}</span>
+      <div class="ss-main"><button class="ss-title" data-action="open" data-id="${esc(o.id)}" title="${esc(o.title)}">${esc(listTitle(o))}</button>${openLink(o, 'text-link')}</div></div>`; }).join('')
+    : '<div class="ss-empty">None of your tenders closes in this time.</div>');
+}
+// GeM starts a title with its category ("Hiring of Consultants - Milestone/Deliverable Based - ..."), which filled the
+// short titles; lists show what follows it. The full title stays in the tooltip and in the tender's own sheet.
+const listTitle = o => { const t = o.title || ''; if (o.source !== 'GeM') return t;
+  const rest = t.replace(/^(hiring of consultan(ts?|cy services?)|custom bid for services)\s*-\s*(([a-z\/ ]+ )?based\s*-\s*)?/i, '');
+  return rest.length >= 12 ? rest.charAt(0).toUpperCase() + rest.slice(1) : t; };
+// the tender on its own portal, one tap from every list
+const openLink = (o, cls = 'btn sm primary open-link') => safeUrl(o.link) ? `<a class="${cls}" href="${esc(safeUrl(o.link))}" target="_blank" rel="noopener noreferrer" data-stop="1" title="Open the official notice on ${esc(o.source || 'the portal')}">Open tender${icon('external', 'xs')}</a>` : '';
 function renderBidStrips() {
   const el = $('bidStrips');
   if (!el || !S.data) return;
   const open = (S.data.opps || []).filter(o => isOpen(o) && relEverywhere(o));  // "Relevant only" here only when asked
   const latest = open.filter(notExpired).sort(byLatest).slice(0, 8);
   const week = open.filter(o => isRecent(o)).length;
-  let soonPool = open.filter(o => { const d = daysLeft(o); return d !== null && d >= 0 && d <= 7; });
-  if (soonPool.length < 4) soonPool = open.filter(o => { const d = daysLeft(o); return d !== null && d >= 0 && d <= 14; });
-  const soonWindow = soonPool.some(o => daysLeft(o) > 7) ? 14 : 7;
-  const soon = [...soonPool].sort((a, b) => daysLeft(a) - daysLeft(b) || (b.relevance - a.relevance)).slice(0, 8);
+  const soonPool = open.filter(o => closesIn(o, S.soonDays)).sort(bySoonest);
+  const soon = soonPool.slice(0, 8);
   let h = '';
   if (latest.length) {
     h += `<div class="bid-strip"><div class="strip-head"><span><b>Latest bids</b> <span class="dim">· ${week} added this week</span></span><a class="viewall" data-action="strip" data-quick="latest" data-sort="newest">View all &rarr;</a></div><div class="track">${latest.map(stripCard).join('')}</div></div>`;
   }
   if (soon.length) {
-    h += `<div class="bid-strip"><div class="strip-head"><span><b>Closing soon</b> <span class="dim">· ${soonPool.length} in ${soonWindow} days</span></span><a class="viewall" data-action="strip" data-quick="soon" data-sort="deadline">View all &rarr;</a></div><div class="track">${soon.map(stripCard).join('')}</div></div>`;
+    h += `<div class="bid-strip soon-strip"><div class="strip-head"><span><b>Closing soon</b> <span class="dim">· ${soonPool.length} in ${S.soonDays} days</span></span><a class="viewall" data-action="strip" data-quick="soon" data-sort="deadline">View all &rarr;</a></div><div class="track">${soon.map(stripCard).join('')}</div></div>`;
   }
   el.innerHTML = h;
   paintIcons(el);
 }
 function renderFeed() {
-  renderStats();
+  renderStats(); markSoon();
   const list = filtered();
   S.count = list.length; renderFilterUI();
   if (!list.length) {
@@ -1391,7 +1433,7 @@ function starBtn(o, cls = 'sm') { return `<button class="icon-btn ${cls} ${o.sta
 function cardHTML(o) {
   return `<article class="t-card ${isOpen(o) && isNew(o) ? 'unseen' : ''} ${o.starred ? 'starred' : ''}" data-action="open" data-id="${esc(o.id)}" tabindex="0">
     <div class="t-head"><span class="score ${scoreCls(o.relevance)}" title="Match score (0–100)">${o.relevance}</span><div class="t-meta">${metaHTML(o)}</div>${starBtn(o)}</div>
-    <h3 class="t-title">${esc(o.title)}</h3>
+    <h3 class="t-title" title="${esc(o.title)}">${esc(listTitle(o))}</h3>
     <div class="t-auth">${icon('building', 'xs')}<span>${esc(o.authority || '—')}</span></div>
     ${(o.themes || []).length ? `<div class="t-tags">${o.themes.slice(0, 3).map(t => `<span class="tag">${esc(THEME_LABELS[t] || t)}</span>`).join('')}</div>` : ''}
     <div class="t-foot">${dueHTML(o)}
@@ -1403,7 +1445,7 @@ function cardHTML(o) {
           const dl = 'download data-doc="1"';  // DOC-10: real file names
           return `${dg.rfp ? `<a class="icon-btn sm" href="${rfpUrl}" ${dl} data-stop="1" title="Download RFP" aria-label="Download RFP"><span style="font-size:9px;font-weight:800;">RFP</span></a>` : ''}${dg.bid ? `<a class="icon-btn sm" href="${bidUrl}" ${dl} data-stop="1" title="Download bid document" aria-label="Download bid document">${icon('download', 'sm')}</a>` : ''}`;
         })(parseDocs(o))}
-        ${safeUrl(o.link) ? `<a class="icon-btn sm" href="${esc(safeUrl(o.link))}" target="_blank" rel="noopener noreferrer" data-stop="1" title="Open official notice" aria-label="Open official notice">${icon('external', 'sm')}</a>` : ''}
+        ${openLink(o)}
       </div></div>
   </article>`;
 }
@@ -1447,7 +1489,7 @@ function renderFilterSheet() {
   const opps = d.opps || [], sort = $('sortBy').value;
   $('filterBody').innerHTML = `
     <div class="f-sec"><h4>Sort by</h4><div class="f-opts">${SORTS.map(([v, l]) => `<button type="button" class="f-opt ${sort === v ? 'on' : ''}" data-action="sort-pick" data-sort="${v}" aria-pressed="${sort === v}">${l}</button>`).join('')}</div></div>
-    <div class="f-sec"><h4>Theme</h4><div class="chips">${$('themeChips').innerHTML}</div></div>
+    <div class="f-sec"><h4>Practice area</h4><div class="chips">${$('themeChips').innerHTML}</div></div>
     <div class="f-sec"><h4>State or UT</h4><select class="select" id="stateFilterM" aria-label="State or UT"><option value="">All states</option>${(d.regions || []).map(r => `<option value="${esc(r)}" ${S.state === r ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></div>
     <div class="f-sec"><h4>Documents</h4><label class="msel-opt"><input type="checkbox" data-action="rfp-only" ${S.rfpOnly ? 'checked' : ''}><span>Only tenders with an RFP document</span><span class="n">${esc($('rfpCount').textContent)}</span></label></div>
     <div class="f-sec"><h4>Sources</h4><div><label class="msel-opt"><input type="checkbox" data-action="src-all" ${S.sources.size ? '' : 'checked'}><span>All sources</span></label>${sourceNames(opps).map(x =>
@@ -1604,15 +1646,15 @@ function notifHTML() {
   const opps = (S.data && S.data.opps) || [];
   const open = opps.filter(o => isOpen(o) && relEverywhere(o));
   const week = open.filter(o => isRecent(o));
-  const soon = open.filter(o => { const n = daysUntil(o.deadline); return n !== null && n >= 0 && n <= 7; });
+  const soon = open.filter(o => closesIn(o, S.soonDays));
   const latest = open.filter(notExpired).sort(byLatest).slice(0, 12);
-  const closing = [...soon].sort((a, b) => daysUntil(a.deadline) - daysUntil(b.deadline) || (b.relevance - a.relevance)).slice(0, 12);
+  const closing = [...soon].sort(bySoonest).slice(0, 12);
   const log = ((S.data && S.data.notifications) || []).slice(0, 12);
-  let h = `<div class="notif-summary"><span><b>${week.length}</b> added in 7 days</span><span><b>${soon.length}</b> closing in 7 days</span><span><b>${open.length}</b> open now</span></div>`;
+  let h = `<div class="notif-summary"><span><b>${week.length}</b> added in 7 days</span><span><b>${soon.length}</b> closing in ${S.soonDays} days</span><span><b>${open.length}</b> open now</span></div>`;
   h += `<div class="notif-group"><h4>Latest bids<button data-action="strip" data-quick="latest" data-sort="newest">View all</button></h4>`
     + (latest.length ? latest.map(o => notifRow(o, 'latest')).join('') : '<div class="notif-empty">No open bids yet.</div>') + '</div>';
   h += `<div class="notif-group"><h4>Closing soon<button data-action="strip" data-quick="soon" data-sort="deadline">View all</button></h4>`
-    + (closing.length ? closing.map(o => notifRow(o, 'soon')).join('') : '<div class="notif-empty">Nothing closes in the next 7 days.</div>') + '</div>';
+    + (closing.length ? closing.map(o => notifRow(o, 'soon')).join('') : `<div class="notif-empty">Nothing closes in the next ${S.soonDays} days.</div>`) + '</div>';
   h += `<div class="notif-group"><h4>Recent alerts</h4>`
     + (log.length ? `<div class="notif-log">${log.map(n => `<div class="log-item"><span class="log-time">${esc(ago(n.at))}</span><div><div class="log-title">${n.ok ? '' : '⚠ '}${esc(n.title)}</div><div class="log-body">${esc((n.body || '').slice(0, 220))}</div></div></div>`).join('')}</div>`
       : '<div class="notif-empty">No alerts sent yet. Every refresh writes new bids and deadline reminders here, and “Send test” checks the external channels.</div>') + '</div>';
@@ -1763,7 +1805,7 @@ function openDrawer(id) {
   const replacedNote = o.doc_replaced ? `<div class="small warn-text" style="margin-bottom:8px">Document replaced ${esc(fmtDate(localDay(o.doc_replaced)))}: the buttons give the newest file.</div>` : '';
   h += `<div class="section"><h4>Documents</h4>${replacedNote}${docsSection}
     <div style="margin-top:8px"><button class="btn sm ghost" data-action="show-versions">Versions</button></div><div id="versionBox"></div></div>`;
-  h += `<div class="section"><h4>Why it matched</h4>${(o.themes || []).length ? `<div class="t-tags">${o.themes.map(t => `<span class="tag">${esc(THEME_LABELS[t] || t)}</span>`).join('')}</div>` : '<div class="small dim">No theme matched.</div>'}
+  h += `<div class="section"><h4>Why it matched</h4>${(o.themes || []).length ? `<div class="t-tags">${o.themes.map(t => `<span class="tag">${esc(THEME_LABELS[t] || t)}</span>`).join('')}</div>` : '<div class="small dim">No practice area matched.</div>'}
     <div style="margin-top:8px"><button class="btn sm ghost" data-action="show-score">Explain the score</button></div><div id="scoreBox"></div></div>`;
   if ((o.changes || []).length) h += `<div class="section"><h4>Change history</h4><div class="timeline">${o.changes.slice().reverse().map(changeRow).join('')}</div></div>`;
   if (o.deadline_candidate) {
@@ -1806,12 +1848,19 @@ function closeDrawer() { $('scrim').classList.remove('open'); $('drawer').classL
 })();
 
 /* ── actions ───────────────────────────────────────────── */
+// "Closing soon" is a view of the Opportunities tab with its own entry: only one of the two is marked as current
+function markSoon() {
+  const on = S.tab === 'opps' && S.quick === 'soon', mark = (b, v) => { b.classList.toggle('active', v); b.setAttribute('aria-current', v ? 'page' : 'false'); };
+  document.querySelectorAll('#navSoonBtn, #bnSoonBtn').forEach(b => mark(b, on));
+  document.querySelectorAll('.nav-item[data-tab="opps"], .bn-item[data-tab="opps"]').forEach(b => mark(b, S.tab === 'opps' && !on));
+}
 function navigateTab(tab, push = true) {
   if (!TABS[tab]) tab = 'opps';
   S.tab = tab;
   Object.keys(TABS).forEach(t => $('tab-' + t).hidden = t !== tab);
   document.querySelectorAll('[data-action="tab"][data-tab]').forEach(b => { if (b.classList.contains('nav-item') || b.classList.contains('bn-item')) { b.classList.toggle('active', b.dataset.tab === tab); b.setAttribute('aria-current', b.dataset.tab === tab ? 'page' : 'false'); } });
   $('pageTitle').textContent = TABS[tab][0];
+  markSoon();
   if (push && location.hash !== '#' + tab) history.replaceState(null, '', '#' + tab);
   window.scrollTo({ top: 0 });
 }
@@ -1896,7 +1945,8 @@ function renderInstall() {
 }
 
 const ACTIONS = {
-  tab: el => navigateTab(el.dataset.tab),
+  tab: el => { if (el.dataset.tab === 'opps' && S.quick === 'soon') { S.quick = 'open'; $('sortBy').value = userSort(); S.limit = PAGE; if (S.data) render(); }
+    navigateTab(el.dataset.tab); },
   quick: el => { const q = el.dataset.quick;
     S.quick = S.quick === q ? 'all' : q;
     if (S.quick === 'latest') $('sortBy').value = 'newest';
@@ -2009,20 +2059,21 @@ const ACTIONS = {
       toast('Tender added'); await loadData(); } catch (e) { toast('Could not add: ' + e.message); } },
   'show-score': async () => { const o = S.sheet; if (!o) return;
     try { const r = await api(`/api/opp/${encodeURIComponent(o.id)}/score`); const d = r.detail || {};
-      $('scoreBox').innerHTML = `<div class="small" style="margin-top:8px">Score in use: <b>${esc(String(r.relevance))}</b> (${r.scorer === 'v2' ? 'reviewed rules' : 'old rules'}).</div>
-        <div class="small" style="margin-top:4px">Reviewed rules (v2${r.scorer === 'v2' ? '' : ', not in use yet'}): <b>${esc(String(r.v2))}</b>${d.ptype ? ` · type: ${esc(d.ptype)}` : ''}</div>
+      $('scoreBox').innerHTML = `<div class="small" style="margin-top:8px">Score in use: <b>${esc(String(r.relevance))}</b> (${r.scorer === 'v3' ? 'six practice areas' : 'earlier rules, ' + esc(r.scorer)}).</div>
+        <div class="small mono dim" style="margin-top:4px;word-break:break-word">${esc(d.why || '')}</div>
+        <div class="small" style="margin-top:4px">Rules before them (any consulting work): <b>${esc(String(r.v2))}</b>${d.ptype ? ` · type: ${esc(d.ptype)}` : ''}</div>
         <div class="small mono dim" style="margin-top:4px;word-break:break-word">${esc(d.drivers || '')}</div>
         ${r.matched_kw ? `<div class="small dim" style="margin-top:4px">Found by the GeM search for “${esc(r.matched_kw)}”.</div>` : ''}`;
     } catch (e) { toast('Could not explain the score: ' + e.message); } },
   'relevance-shadow': async () => {
     $('relevanceShadow').innerHTML = '<div class="small dim">Loading…</div>';
     try { const r = await api('/api/relevance/shadow');
-      const row = x => `<tr><td class="small"><a href="#" data-action="open" data-id="${esc(x.id)}">${esc((x.title || '').slice(0, 80))}</a><div class="dim mono" style="word-break:break-word">${esc(x.why || '')}</div></td><td class="small">${esc(x.source || '')}</td><td class="small">${x.v1} → <b>${x.v2}</b></td></tr>`;
+      const row = x => `<tr><td class="small"><a href="#" data-action="open" data-id="${esc(x.id)}">${esc((x.title || '').slice(0, 80))}</a><div class="dim mono" style="word-break:break-word">${esc(x.why || '')}</div></td><td class="small">${esc(x.source || '')}</td><td class="small">${x[r.from]} → <b>${x[r.to]}</b></td></tr>`;
       const table = (title, n, xs) => `<div class="small" style="margin-top:10px"><b>${esc(title)}</b> (${n})</div>` + (xs.length ? `<div style="overflow-x:auto"><table class="simple">${xs.map(row).join('')}</table></div>` : '');
-      $('relevanceShadow').innerHTML = `<div class="small" style="margin-top:6px">Scoring ${r.threshold}+: all rows ${r.all.v1} old rules → ${r.all.v2} reviewed; open ${r.open.v1} → <b>${r.open.v2}</b>.</div>
-        <div class="small dim">Rules in use: ${r.scorer === 'v2' ? 'reviewed (v2)' : 'old (v1)'}.</div>`
-        + table(r.scorer === 'v2' ? 'Open tenders the reviewed rules add' : 'Open tenders the reviewed rules would add', r.counts.newly_pass, r.newly_pass)
-        + table(r.scorer === 'v2' ? 'Open tenders the reviewed rules leave out' : 'Open tenders the reviewed rules would drop', r.counts.newly_fail, r.newly_fail);
+      $('relevanceShadow').innerHTML = `<div class="small" style="margin-top:6px">Open tenders shown: ${r.open[r.from]} with rules ${esc(r.from)} → <b>${r.open[r.to]}</b> with ${esc(r.to)}. All stored rows: ${r.all[r.from]} → ${r.all[r.to]}.</div>
+        <div class="small dim">Rules in use: ${esc(r.scorer)}.</div>`
+        + table(`Open tenders only ${r.to} shows`, r.counts.newly_pass, r.newly_pass)
+        + table(`Open tenders ${r.to} leaves out`, r.counts.newly_fail, r.newly_fail);
     } catch (e) { $('relevanceShadow').innerHTML = ''; toast('Could not compare: ' + e.message); } },
   'alert-preview': async () => {
     $('alertPreview').innerHTML = '<div class="small dim">Loading…</div>';
@@ -2105,8 +2156,8 @@ window.addEventListener('appinstalled', () => { S.pwa = null; S.installed = true
 (function init() {
   paintIcons();
   setTheme(document.documentElement.dataset.theme || 'dark');
-  if (store.get('prefs_v', '') !== '2') {  // once per device: fresh tenders first, relevant ones only at the top too
-    store.set('sort', 'newest'); store.set('rel_only', '1'); store.set('rel_everywhere', '1'); store.set('prefs_v', '2');
+  if (store.get('prefs_v', '') !== '3') {  // once per device: newest tenders first, only the six practice areas
+    store.set('sort', 'newest'); store.set('rel_only', '1'); store.set('rel_everywhere', '1'); store.set('prefs_v', '3');
   }
   $('relevantOnly').checked = store.get('rel_only', '1') === '1';
   $('relEverywhere').checked = store.get('rel_everywhere', '1') === '1';

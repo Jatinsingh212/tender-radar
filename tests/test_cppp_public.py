@@ -176,7 +176,8 @@ def test_a_sealed_answer_arrives_as_bare_text(fake_http, monkeypatch):
 def test_refresh_step_uses_the_public_lists_and_is_not_captcha_gated(tmp_db, monkeypatch):
     seen = {}
 
-    def fake(progress, cfg, deadline_ts=None, known=()):
+    def fake(progress, cfg, deadline_ts=None, known=(), ours=None):
+        assert ours is T.cppp_ours  # tenders of the six practice areas are kept whatever the keywords say
         seen.update(known=set(known), deadline=deadline_ts)
         return [{"id": "CPPP:id-1", "source": "CPPP", "title": "Consultancy study for export promotion",
                  "authority": "Test Board", "reference": "R/1", "scope": "", "published": "2026-12-20",

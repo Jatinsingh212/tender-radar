@@ -20,7 +20,7 @@ def _row(con, oid):
 
 
 def _item(oid="t:1", **kw):
-    return {"id": oid, "source": "Test", "title": "RFP for an evaluation study", "status": "open", **kw}
+    return {"id": oid, "source": "Test", "title": "RFP for an MSME evaluation study", "status": "open", **kw}
 
 
 # ------------------------------------------------------------------ deadlines and status
@@ -54,7 +54,7 @@ def test_a_scrape_without_a_deadline_does_not_reopen_an_expired_tender(tmp_db):
 def test_expiry_never_replaces_an_award_or_a_cancellation(tmp_db):
     con = T.db()
     T.upsert(con, _item(deadline=_day(-3), status="awarded"))
-    T.upsert(con, {"id": "t:1", "title": "RFP for an evaluation study", "deadline": _day(-3)})  # no status sent
+    T.upsert(con, {"id": "t:1", "title": "RFP for an MSME evaluation study", "deadline": _day(-3)})  # no status sent
     assert _row(con, "t:1")["status"] == "awarded"
     con.close()
 

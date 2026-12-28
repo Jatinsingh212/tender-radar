@@ -1,5 +1,5 @@
 /* Tender Radar PWA Service Worker */
-const CACHE_NAME = 'tender-radar-v11';  // v11: the install details (name, colours, shortcuts) changed, so the saved copy of the old ones goes
+const CACHE_NAME = 'tender-radar-v12';  // v12: six practice areas, closing-soon list in the sidebar, open-tender links
 const STATIC_ASSETS = [
   '/',
   '/manifest.json',

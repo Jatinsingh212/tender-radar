@@ -304,7 +304,19 @@ Line numbers refer to the code as of 2026-11-28 17:57.
   sticky events. Write events through `identity.record_event` (`opp_change` is append-only).
 - **A one-line function in `dashboard.html` cannot take a trailing `//` comment.** It swallows the rest of the line
   and blanks the page. `tests/test_phase8.py::test_page_scripts_parse` runs `node --check` on every inline script.
-- **`relevance` is v2 by default since 2026-12-05** (owner's instruction; v1 passed furniture, tents and medical
+- **`relevance` is v3 (`practice.py`) by default since 2026-12-28.** Owner, with a slide of six solution workstreams:
+  "we need tenders of only these nothing else". `themes` then holds the area names; the page's `THEME_LABELS` must use
+  the same names in the same order (`tests/test_practice.py`). `score_detail` holds `v3`, `areas` and `why` next to v1/v2.
+  - Two questions, both yes: SUBJECT (CORE or BROAD words of an area) and WORK (advisory). `OFF_ALWAYS` beats everything;
+    `OFF_TOPIC` beats broad words; `THIN` words (PPP, smart city, MSME, industrial area) need real study wording.
+  - To let a missed tender through or keep a wrong one out: add its title to `tests/test_practice.py` first, then the
+    word. Any change to `practice.py` rescores the stored rows at the next refresh (`rules_hash`).
+  - Rows not rescored yet are judged when read (`by_practice`) and when alerting (`policy_eligible`), so the list is
+    right immediately after a deploy; rows the new rules ADD appear after the next refresh.
+  - GeM's search words come from `practice.SEARCH_ALWAYS` / `SEARCH_ROTATE`, not `[gem] keywords`: a cloud run takes
+    `CLOUD_SLICE` of the second list (rotation group `gem`), the PC all of it. CPPP rows of an area are kept whatever
+    `[cppp] keywords` say.
+- **v2 was the default from 2026-12-05 to 2026-12-28** (owner's instruction; v1 passed furniture, tents and medical
   goods as relevant because words like "study table" and "data export" hit its themes). `[relevance] scorer = "v1"`
   brings v1 back at the next refresh. v1 stays in `score_detail["v1"]`; read it from there, never from `relevance`.
   - v2 lives in `relevance_v2.py`, a port of the frozen prototype plus rule R10 (REL-16, signed off by the manager on

@@ -73,7 +73,8 @@ def test_the_labelled_set_scores_as_before():
     assert C.prf(records, "before") == C.prf(records, "after") and C.prf(records, "after")["precision"] >= 0.8
 
 
-def test_a_stored_goods_tender_no_longer_alerts_and_a_real_pmc_assignment_still_does(tmp_db):
+def test_a_stored_goods_tender_no_longer_alerts_and_a_real_pmc_assignment_still_does(tmp_db, monkeypatch):
+    monkeypatch.setattr(T, "scorer_version", lambda: "v2")  # the rules this change was made to
     con = T.db()
     T.upsert(con, {"id": "mhgep:pub-1", "source": "MH GeP", "title": MH_GOODS, "status": "open"})
     T.upsert(con, {"id": "mhgep:pub-2", "source": "MH GeP", "status": "open",
@@ -88,7 +89,8 @@ def test_a_stored_goods_tender_no_longer_alerts_and_a_real_pmc_assignment_still_
     assert pmc["relevance"] >= 25 and T.policy_eligible(pmc, "P5", 25)
 
 
-def test_the_comparison_tool_judges_alerts_as_the_app_does():
+def test_the_comparison_tool_judges_alerts_as_the_app_does(monkeypatch):
+    monkeypatch.setattr(T, "scorer_version", lambda: "v2")  # the tool compares two versions of the v2 rules
     pc = C.policy_constants()
     assert pc["DEFAULT_POLICY"] == T.DEFAULT_POLICY == "P5" and C.MIN_REL == 25
     rows = C.labelled_rows(HOLDOUT) + C.fixture_rows()

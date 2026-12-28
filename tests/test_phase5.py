@@ -215,7 +215,7 @@ def test_alerts_skip_overseas_and_sales(tmp_db, monkeypatch):
     con = T.db()
     soon = L.today_ist()
     T.upsert(con, _item("in", deadline=soon))
-    T.upsert(con, _item("ph", source="AIIB", title="Feasibility study for the Philippines", deadline=soon))
+    T.upsert(con, _item("ph", source="AIIB", title="Trade facilitation study for the Philippines", deadline=soon))
     T.upsert(con, _item("sale", title="Sale notice for movable assets", deadline=soon))
     con.commit()
     T.check_deadlines({"notify": {"deadlines": {"days_before": [3]}}}, con)

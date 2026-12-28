@@ -84,6 +84,23 @@ PREVIEW_ROWS = [
      "scope": "Preview row. Its notice link is a javascript: URL, which the page must not turn into a link.",
      "deadline": "2027-01-05", "link": "javascript:alert(document.cookie)", "status": "open", "docs": ""},
 ]
+# One row per practice area with near and far deadlines, and four the practice rules must keep off the list
+_day = lambda n: (__import__("datetime").date.today() + __import__("datetime").timedelta(days=n)).isoformat()  # noqa: E731
+PREVIEW_ROWS += [
+    {"id": f"preview:area{i}", "source": src, "authority": who, "reference": f"PREVIEW/2026/1{i:02d}", "title": title,
+     "published": _day(-i), "deadline": _day(due) if due is not None else "", "link": f"{NOTICE}1{i:02d}", "status": "open",
+     "docs": json.dumps({"bid": f"{NOTICE}1{i:02d}.pdf", "rfp": f"{NOTICE}1{i:02d}-rfp.pdf"}) if i % 3 == 0 else ""}
+    for i, (src, who, title, due) in enumerate([
+        ("GeM", "Department of Industries", "Hiring of Consultants - Milestone/Deliverable Based - Preparation of State Industrial Policy 2027; Policy expert; Yes; Onsite (GEM/2026/B/9000001)", 1),
+        ("DPIIT", "Department for Promotion of Industry and Internal Trade", "Selection of agency for third party evaluation of Ease of Doing Business reforms", 3),
+        ("Invest India", "Invest India", "RFP for engagement of a consultancy firm for investment promotion and facilitation", 6),
+        ("NSIC", "NSIC", "EOI for operation and management of an incubation centre for startups", 9),
+        ("DGFT", "Directorate General of Foreign Trade", "Study on Free Trade Agreement utilisation and non-tariff measures", 13),
+        ("World Bank", "Planning Department", "Consultancy for economic modelling and district competitiveness rankings", 25),
+        ("GeM", "Ministry of Defence", "Custom Bid for Services - Consultancy for structural audit of buildings (GEM/2026/B/9000002)", 2),
+        ("GeM", "NTPC", "Custom Bid for Services - Consultancy for NABL accreditation of laboratory (GEM/2026/B/9000003)", 4),
+        ("GeM", "Municipal Corporation", "Revenue Based Services - H1 Evaluation - Parking fee collection (GEM/2026/B/9000004)", 5),
+        ("SIDBI", "SIDBI", "Empanelment of HR Consultants for Recruitment Services", 6)])]
 # Source health as Phase 2 records it, so the Settings tables can be checked (fixed, invented preview values)
 _now = __import__("time").time()
 PREVIEW_HEALTH = [

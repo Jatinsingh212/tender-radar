@@ -551,6 +551,8 @@ def rows(con, where="", params=()):
         if d["id"] in lifecycle.RETIRED_IDS:
             continue  # a row kept in the database but no longer part of the app
         d["themes"], d["flags"], d["changes"] = (json.loads(d[k] or "[]") for k in ("themes", "flags", "changes"))
+        if (d["relevance"] or 0) >= 25 and d.get("status") == "open" and (judged := T.by_practice(d)):
+            d["relevance"], d["themes"] = judged  # not rescored since the rules changed: the next refresh does it
         # "documents" was once stored as a visible flag when docs were captured;
         # docs arriving is routine - keep it out of badges and the changed alert
         d["flags"] = [f for f in d["flags"] if f != "documents"]
@@ -567,6 +569,7 @@ def rows(con, where="", params=()):
         d["deadline_candidate"] = {k: cand[k] for k in ("value", "page", "evidence")} if cand else None
         d["notice_count"] = notices.get(d["id"], 0)  # notices linked to this tender (plan Phase 8)
         d.pop("event_flags", None)
+        d.pop("score_detail", None)  # /api/opp/{id}/score gives it for one tender; here it only made the page heavier
         out.append(d)
     return out
 
@@ -725,11 +728,13 @@ def _data_payload():
         desktop_ok = not T.SERVERLESS
     except ImportError:
         desktop_ok = False
-    return {"opps": opps, "portals": ports, "themes": list(T.THEMES), "regions": T.REGIONS,
+    return {"opps": opps, "portals": ports, "regions": T.REGIONS,
+            "themes": list(T.practice.AREAS if T.scorer_version() == "v3" else T.THEMES),
             "last_refresh": last, "progress": progress,
             "refresh_hours": CFG.get("refresh_hours", 6), "today": lifecycle.today_ist(), "now": time.time(),
             "schedules": schedules, "notifications": notifications, "next_run": next_run,
-            "gem_keywords": CFG.get("gem", {}).get("keywords", []),
+            "gem_keywords": list(T.practice.gem_searches()[0]) if T.scorer_version() == "v3"
+            else CFG.get("gem", {}).get("keywords", []),
             "channels": {"telegram": bool(tg_token and tg_chat), "desktop": desktop_ok,
                          "desktop_enabled": bool(CFG.get("notify", {}).get("desktop", True)),
                          "push": bool(T.VAPID_PUBLIC and T.VAPID_PRIVATE), "push_devices": push_devices},
@@ -1050,21 +1055,22 @@ def opp_cancellation(opp_id: str, body: dict = Body(...)):
 
 @app.get("/api/opp/{opp_id:path}/score", dependencies=[Depends(require_token)])
 def opp_score(opp_id: str):
-    """Why a tender scores what it does: the score in use, and the reviewed rules (v2) with the words that gave or
-    removed points (plan Phase 9 item 2). v2 is shown only, until the manager signs off the switch."""
+    """Why a tender scores what it does: the score in use, the practice-area rules (detail.v3, areas, why) and the
+    reviewed rules before them (v2) with the words that gave or removed points (plan Phase 9 item 2)."""
     with closing(T.db()) as con:
         r = con.execute("SELECT id, title, scope, authority, kind, docs, source, relevance, themes, score_v2, "
                         "score_detail, matched_kw FROM opp WHERE id=?", (opp_id,)).fetchone()
         if r is None:
             raise HTTPException(404, "no such tender")
         v2, det = T._v2_of(r)
-        return {"relevance": r["relevance"], "scorer": T.scorer_version(), "themes": json.loads(r["themes"] or "[]"),
+        in_use = det["v3"] if T.scorer_version() == "v3" else r["relevance"]  # also right before the first rescore
+        return {"relevance": in_use, "scorer": T.scorer_version(), "themes": json.loads(r["themes"] or "[]"),
                 "v2": v2, "detail": det, "matched_kw": r["matched_kw"] or ""}
 
 
 @app.get("/api/relevance/shadow", dependencies=[Depends(require_token)])
 def relevance_shadow(threshold: int = 25):
-    """The v1 / v2 comparison for the sign-off (plan Phase 9 item 3). Read-only."""
+    """The rules in force against the ones before them (plan Phase 9 item 3). Read-only."""
     with closing(T.db()) as con:
         return T.relevance_shadow(con, threshold=max(1, min(int(threshold), 100)))
 

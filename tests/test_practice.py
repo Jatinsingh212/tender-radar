@@ -1,0 +1,247 @@
+"""The practice-area rules (practice.py, scorer v3), in force since the owner's instruction of 2026-12-28: "we need
+tenders of only these nothing else", with a slide of six solution workstreams. One tender title per line of the slide
+must pass with the right area; the kinds of tenders the owner complained about must not; and the searches, the alerts,
+the stored rows and the page all follow the same rules."""
+import json
+import os
+import re
+
+import pytest
+
+import fetch_cppp2 as C2
+import practice as P
+import relevance_v2
+import tenders as T
+
+PAGE = open(os.path.join(T.HERE, "dashboard.html"), encoding="utf-8").read()
+HC = "Hiring of Consultants - Milestone/Deliverable Based - "
+
+
+def _s(title, source="CPPP", authority="", kind="", scope=""):
+    return P.score_v3(title, scope, authority, kind, "", source)
+
+
+# ------------------------------------------------------------------ the slide, line by line
+@pytest.mark.parametrize("area, title", [
+    (P.COMPETE, "Consultancy services for an economic growth strategy and district ranking framework"),
+    (P.COMPETE, "Selection of consultant for improving India's position in the Global Innovation Index"),
+    (P.COMPETE, "Advisory services for World Bank B-READY assessment"),
+    (P.COMPETE, "Study on economic diversification of the State"),
+    (P.COMPETE, "RFP for economic modelling and GSDP estimation study"),
+    (P.COMPETE, "Preparation of Vision 2047 document: engagement of consulting firm"),
+    (P.ENABLE, "Engagement of agency for ranking of districts under Ease of Doing Business reforms"),
+    (P.ENABLE, "Hiring of consultant for BRAP 2026 implementation support"),
+    (P.ENABLE, "Regulatory impact assessment of State Acts and Rules"),
+    (P.ENABLE, "Consultancy for policy formulation and drafting of the logistics and services sector policy"),
+    (P.ENABLE, "Consultant for institutional strengthening and capacity building of the department"),
+    (P.ENABLE, "Third party evaluation study of the capital subsidy scheme"),
+    (P.ENABLE, "Study of sectoral incentives for the electronics sector"),
+    (P.STARTUP, "Selection of agency for PMU of the State Startup Mission"),
+    (P.STARTUP, "RFP for appointment of Fund Manager for the State Venture Fund"),
+    (P.STARTUP, "Expression of Interest for operation and management of incubation centre"),
+    (P.STARTUP, "Consultancy to develop a Startup Digital Hub and national action plan"),
+    (P.STARTUP, "Study on preventing distress migration through job creation"),
+    (P.STARTUP, "Technical assistance to social enterprises programme"),
+    (P.INDUSTRY, "Value chain assessment of the spices sector"),
+    (P.INDUSTRY, "Consultant for preparation of DPR and master plan of Special Investment Region"),
+    (P.INDUSTRY, "Feasibility study for Special Economic Zone at Kandla"),
+    (P.INDUSTRY, "Appointment of Transaction Advisor for development of Multi Modal Logistics Park on PPP mode"),
+    (P.INDUSTRY, "Project Management Consultant for Smart City Mission projects"),
+    (P.INDUSTRY, "Diagnostic study of MSME clusters under the cluster development programme"),
+    (P.INVEST, "Engagement of consultancy firm for investment promotion and facilitation"),
+    (P.INVEST, "Selection of knowledge partner for Global Investors Summit"),
+    (P.INVEST, "Location assessment and advisory for foreign investors"),
+    (P.INVEST, "Consultant to strengthen the FDI outreach cell"),
+    (P.TRADE, "Consultancy for Time Release Study at Nhava Sheva"),
+    (P.TRADE, "Impact study of Free Trade Agreements on Indian exports"),
+    (P.TRADE, "Study on Non-Tariff Measures faced by marine exporters"),
+    (P.TRADE, "Preparation of State Export Promotion Strategy: selection of consultant"),
+    (P.TRADE, "Consultant for City Logistics Plan and State Logistics Policy"),
+    (P.TRADE, "Business Process Analysis of trade corridor interventions"),
+])
+def test_every_line_of_the_slide_passes(area, title):
+    score, areas, bd = _s(title)
+    assert score >= 25 and area in areas, (score, areas, bd["why_not"])
+
+
+@pytest.mark.parametrize("title, source", [
+    # advisory work of other firms: what the old rules let through
+    ("Hiring of Consultancy Services - Percentage based - Architect; Architect; Yes; Hybrid", "GeM"),
+    ("Custom Bid for Services - Hiring Consultancy services for obtaining NABL accreditation", "GeM"),
+    ("Custom Bid for Services - CONSULTANCY SERVICES FOR SOIL INVESTIGATION FOR OVERHEAD WATER RESERVOIR", "GeM"),
+    ("Consultancy work for Structural audit of Vintage Building", "GeM"),
+    ("Revenue Based Services - H1 Evaluation - LEASE SHOP NO C-43 BOMBAY MARKET RAIPUR", "GeM"),
+    (HC + "Selection of an Anchor Industry Partner (AIP) for Upgradation of Industrial Training Institute", "GeM"),
+    (HC + "Technology Consultants; IT Strategy (DPR, RFP etc.), Enterprise Architecture", "GeM"),
+    ("Hiring of Accounting Advisory Services including guidance relating to Ind AS", "Oil India"),
+    ("Request for Empanelment (RfE) of HR Consultants for Recruitment Services", "SIDBI"),
+    ("DPR, DE & PMC for Railway Siding Works including OHE and S&T for NABINAGAR STPP", "NTPC"),
+    ("RFP-127-IND-2026-Study for Human Wildlife Conflict in Dudhwa Tiger Reserve", "UNDP"),
+    ("Engagement of Consultancy Firm for implementation of the Digital Personal Data Protection Act", "CPPP"),
+    # goods, works and commercial bids that contain a word of the slide
+    ("Investment Casting Powder (GEM/2026/B/1)", "GeM"),
+    ("BOD Incubator (GEM/2026/B/2)", "GeM"),
+    ("Export of Crude Oil in barrels", "ONGC"),
+    ("Construction of CC road in industrial area Phase II", "RJ GeP"),
+    ("Supply of CCTV under Smart City Mission", "MP GeP"),
+    ("RFP for development of a hotel on PPP basis", "CPPP"),
+    ("RFP for selection of concessionaire for the industrial park on PPP mode", "CPPP"),
+    ("Providing street lights in industrial estate", "MH GeP"),
+    # documents, not tenders
+    ("StartUp- Policy 2026", "ONGC"),
+    ("Evaluation Impact Assessment Final Report 05 Oct 2023", "MPEDA"),
+])
+def test_everything_else_stays_out(title, source):
+    score, areas, bd = _s(title, source)
+    assert score < 25 and areas == [] and bd["why_not"], (score, areas)
+
+
+def test_a_consultancy_without_a_subject_goes_by_its_buyer():
+    vague = HC + "Management Consultants; Project Management; No; Onsite (GEM/2026/B/8313872)"
+    score, areas, bd = _s(vague, "GeM", "Department of Industries and Commerce Haryana")
+    assert score == P.BUYER_SCORE and areas == [P.INDUSTRY] and "from the buyer" in P.drivers(bd)
+    assert _s(vague, "GeM", "Ministry of Coal / COAL INDIA LIMITED")[0] < 25
+
+
+def test_boilerplate_in_the_scope_is_not_a_subject():
+    scope = "MSEs and Startups are exempt from EMD. Make in India preference applies."
+    assert _s("Consultancy for tank cleaning methodology", "CPPP", scope=scope)[0] < 25
+
+
+# ------------------------------------------------------------------ in force everywhere
+def test_v3_is_in_force_and_the_older_scores_stay_next_to_it(tmp_db):
+    assert T.scorer_version() == "v3" and P.VERSION == "rel-3"
+    con = T.db()
+    T.upsert(con, {"id": "u:1", "source": "UNDP", "title": "RFP for District Disaster Management Plans", "status": "open",
+                   "kind": "RFP - Request for proposal"})
+    T.upsert(con, {"id": "u:2", "source": "DPIIT", "title": "Impact Assessment Study of the Industrial Development Scheme",
+                   "status": "open"})
+    rows = {r["id"]: r for r in con.execute("SELECT * FROM opp")}
+    for r in rows.values():
+        det = json.loads(r["score_detail"])
+        assert r["relevance"] == det["v3"] and json.loads(r["themes"]) == det["areas"] and det["why"]
+        assert r["score_v2"] == det["score"] and "v1" in det
+    assert rows["u:1"]["relevance"] < 25 <= rows["u:1"]["score_v2"]
+    assert P.INDUSTRY in json.loads(rows["u:2"]["themes"])
+    con.execute("UPDATE opp SET relevance=99")
+    assert T.rescore(con) == 2 and T.rescore(con) == 0   # rescoring gives the same numbers as storing
+    con.close()
+
+
+def test_a_change_of_the_word_lists_rescores_the_stored_rows(tmp_path, monkeypatch):
+    before = T.rules_hash()
+    changed = tmp_path / "practice.py"
+    changed.write_text("# other rules\n", encoding="utf-8")
+    monkeypatch.setattr(T.practice, "__file__", str(changed))
+    assert T.rules_hash() != before
+
+
+def test_alerts_carry_what_the_page_shows_and_nothing_more():
+    rfp = {"title": "Care economy learning platform", "kind": "RFP - Request for proposal", "source": "UNDP"}
+    assert not T.policy_eligible({**rfp, "relevance": 10}, "P5", 25)     # the old rule let every UNDP RFP through
+    ours = {"title": "Selection of Agency for Evaluation Study of Public Procurement Policy for MSEs Order, 2012", "relevance": 70}
+    assert T.policy_eligible(ours, "P5", 25)
+    stale = {"title": "Consultancy for structural audit of a building", "source": "CPPP", "relevance": 80}
+    assert not T.policy_eligible(stale, "P5", 25)     # still has the old score: a cloud run rescores in slices
+    assert "six practice areas" in T.policy_text({}, "new")
+
+
+def test_rows_not_rescored_yet_are_judged_when_read(client):
+    c, _ = client
+    con = T.db()
+    old = json.dumps({"v": "rel-2", "score": 80, "drivers": "", "v1": 60})
+    for i, title in enumerate(["Consultancy for structural audit of a building", "Consultancy for investment promotion"]):
+        T.upsert(con, {"id": f"g:{i}", "source": "CPPP", "title": title, "status": "open", "deadline": "2099-01-01"})
+    con.execute("UPDATE opp SET relevance=80, themes='[\"Consultancy\"]', score_detail=?", (old,))
+    con.commit()
+    con.close()
+    data = c.get("/api/data").json()
+    opps = {o["id"]: o for o in data["opps"]}
+    assert opps["g:0"]["relevance"] < 25 and opps["g:0"]["themes"] == []
+    assert opps["g:1"]["relevance"] >= 25 and opps["g:1"]["themes"] == [P.INVEST]
+    assert data["themes"] == list(P.AREAS) and "score_detail" not in opps["g:0"]
+    r = c.get("/api/opp/g:0/score").json()
+    assert r["scorer"] == "v3" and r["relevance"] < 25 and "structural" in r["detail"]["why"]
+    s = c.get("/api/relevance/shadow").json()
+    assert (s["from"], s["to"]) == ("v2", "v3") and [x["id"] for x in s["newly_fail"]] == ["g:0"]
+
+
+# ------------------------------------------------------------------ the searches
+def test_gem_searches_cover_every_word_over_a_few_cloud_runs():
+    seen, start = set(), 0
+    for run in range(4):
+        words, start = P.gem_searches(P.CLOUD_SLICE, start)
+        assert set(P.SEARCH_ALWAYS) <= set(words) and len(words) == len(P.SEARCH_ALWAYS) + P.CLOUD_SLICE
+        assert sum(n or 1 for n in words.values()) <= 22   # about 4 s each: well inside the run's 190 s
+        seen |= set(words)
+    assert set(P.SEARCH_ROTATE) <= seen and len(set(P.SEARCH_ROTATE)) == len(P.SEARCH_ROTATE)
+    assert set(P.gem_searches()[0]) == set(P.SEARCH_ALWAYS) | set(P.SEARCH_ROTATE)   # the PC searches them all
+
+
+def test_the_gem_step_uses_them_and_moves_on_only_after_an_answer(monkeypatch):
+    calls = []
+    monkeypatch.setattr(T, "fetch_gem", lambda p, cfg: calls.append(cfg["gem"]) or [])
+    cfg = {"gem": {"enabled": True, "keywords": ["gloves"], "pages_per_keyword": 2}}
+    cur = {"start": 0}
+    T.fetch_gem_step(None, cfg, cur)
+    assert "gloves" not in calls[0]["keywords"] and calls[0]["pages"]["hiring of consultants"] == 4
+    assert calls[0]["pages_per_keyword"] == 2 and cur["next"] == 0 and cfg["gem"]["keywords"] == ["gloves"]
+    monkeypatch.setattr(T, "SERVERLESS", True)
+    T.fetch_gem_step(None, cfg, cur)
+    assert calls[1]["pages_per_keyword"] == 1 and cur["next"] == P.CLOUD_SLICE
+    monkeypatch.setattr(T, "fetch_gem", lambda p, cfg: (_ for _ in ()).throw(OSError("down")))
+    cur = {"start": 5}
+    with pytest.raises(OSError):
+        T.fetch_gem_step(None, cfg, cur)
+    assert "next" not in cur
+    monkeypatch.setattr(T, "scorer_version", lambda: "v2")   # rolled back: the words of config.toml again
+    assert T.gem_plan(cfg) == (cfg, None)
+    assert T.ROTATION_GROUPS["GeM"] == "gem"
+
+
+def test_cppp_keeps_a_tender_of_ours_whatever_the_keywords_say():
+    def row(i, title):
+        return {"id": f"CPPP:{i}", "_rid": "", "_state": False, "_match": title, "title": title, "authority": "X",
+                "published": "2026-12-20"}
+    built = {"a": row(1, "Advisory on Free Trade Agreement utilisation"), "b": row(2, "Supply of gel pens"),
+             "c": row(3, "GAIL compressor spares")}
+
+    class Client:
+        def __init__(self, **kw):
+            pass
+
+        def post(self, path, payload):
+            return [{"k": k} for k in built] if path == C2.CENTRAL_LIST else []
+
+    old = C2.Client, C2.row_item
+    C2.Client, C2.row_item = Client, lambda r, state: dict(built[r["k"]])
+    try:
+        cfg = {"cppp": {"keywords": ["GAIL"]}}
+        with_rules = C2.fetch_cppp_public(cfg=cfg, ours=T.cppp_ours)
+        without = C2.fetch_cppp_public(cfg=cfg)
+    finally:
+        C2.Client, C2.row_item = old
+    assert {i["id"] for i in with_rules} == {"CPPP:1", "CPPP:3"} and {i["id"] for i in without} == {"CPPP:3"}
+    assert all(not k.startswith("_") for i in with_rules for k in i)
+
+
+# ------------------------------------------------------------------ the page
+def test_the_page_lists_the_six_areas_in_the_slides_order():
+    block = PAGE[PAGE.index("const THEME_LABELS = {"):PAGE.index("};", PAGE.index("const THEME_LABELS = {"))]
+    assert re.findall(r"'([^']+)':", block) == list(P.AREAS)
+
+
+def test_v2_itself_is_unchanged():
+    assert relevance_v2.score_v2("Hiring of consultants for soil tests")[0] >= 25   # still there to roll back to
+
+
+def test_the_page_has_the_link_the_sidebar_list_and_one_window_for_closing_soon():
+    side = PAGE[PAGE.index('<aside class="sidebar"'):PAGE.index("</aside>")]
+    assert 'id="navSoonBtn"' in side and 'id="sideSoon"' in side            # "a new component on side bar"
+    bar = PAGE[PAGE.index('<nav class="bottom-nav"'):PAGE.index("</nav>", PAGE.index('<nav class="bottom-nav"'))]
+    assert 'id="bnSoonBtn"' in bar                                           # phones have no sidebar
+    card = PAGE[PAGE.index("function cardHTML(o) {"):PAGE.index("/* source filter")]
+    assert "${openLink(o)}" in card and ">Open tender${icon(" in PAGE        # the official link, in words
+    assert "safeUrl(o.link) ? `<a class=\"${cls}\"" in PAGE                  # never a javascript: address
+    assert "n <= 7;" not in PAGE and PAGE.count("closesIn(o, S.soonDays)") >= 5
+    assert "store.get('sort', 'newest')" in PAGE and "store.set('prefs_v', '3')" in PAGE   # newest first for everyone

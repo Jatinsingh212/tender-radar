@@ -239,13 +239,15 @@ def apply_detail(item, d):
     return item
 
 
-def fetch_cppp_public(progress=lambda m, f: None, cfg=None, deadline_ts=None, known=(), session=None, pause=None):
+def fetch_cppp_public(progress=lambda m, f: None, cfg=None, deadline_ts=None, known=(), session=None, pause=None,
+                      ours=None):
     """Central and state tenders from CPPP's public lists that match the [cppp] keywords, newest first.
 
     Returns the items, or outcomes.Partial when one of the two lists could not be read; raises OutcomeError (or the
     HTTP client's error) when neither could. known: ids that already have their detail (not asked for again).
     [cppp] detail_cap (default 15) limits detail requests per run; rows beyond it are stored from the list alone and
-    get their detail on a later run."""
+    get their detail on a later run. ours(item): the practice-area test; its rows are kept whatever the keywords say,
+    and get their detail first."""
     c = (cfg or {}).get("cppp", {}) or {}
     keywords = [k for k in (c.get("keywords") or []) if str(k).strip()]
     cap = int(c.get("detail_cap", 15))
@@ -275,7 +277,9 @@ def fetch_cppp_public(progress=lambda m, f: None, cfg=None, deadline_ts=None, kn
             errors.append((label, OutcomeError("PARSE_FAILURE", "", f"CPPP {label} list: {len(rows)} rows, none "
                                                                     "could be read (the fields changed)")))
             continue
-        kept = [it for it in built if not keywords or any(keyword_in(k, it["_match"]) for k in keywords)]
+        for it in built:
+            it["_ours"] = bool(ours and ours(it))
+        kept = [it for it in built if it["_ours"] or not keywords or any(keyword_in(k, it["_match"]) for k in keywords)]
         LAST_RUN[label] = {"rows": len(rows), "read": len(built), "matched": len(kept)}
         for it in kept:
             if it["id"] not in seen:
@@ -285,7 +289,7 @@ def fetch_cppp_public(progress=lambda m, f: None, cfg=None, deadline_ts=None, kn
         raise errors[0][1]
     items.sort(key=lambda it: it["published"], reverse=True)
     known, asked, detail_errors = set(known or ()), 0, 0
-    for it in items:
+    for it in sorted(items, key=lambda it: not it["_ours"]):
         if asked >= cap or detail_errors >= 3 or (deadline_ts and time.time() > deadline_ts - 8):
             break
         if it["id"] in known or not it["_rid"]:
@@ -301,7 +305,7 @@ def fetch_cppp_public(progress=lambda m, f: None, cfg=None, deadline_ts=None, kn
             detail_errors += 1  # the row is still stored from the list; its detail is asked for again next run
     LAST_RUN["details"] = {"asked": asked, "failed": detail_errors}
     for it in items:
-        for k in ("_rid", "_state", "_match"):
+        for k in ("_rid", "_state", "_match", "_ours"):
             it.pop(k, None)
     if errors:
         label, e = errors[0]

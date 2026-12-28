@@ -1,5 +1,5 @@
-"""Phase 9 (relevance): the v2 scorer, in force by default since the owner's instruction of 2026-12-05 ([relevance]
-scorer = "v1" brings the old rules back); the other score is always stored next to it with its explanation. The port equals the frozen prototype; on the blind holdout
+"""Phase 9 (relevance): the v2 scorer, in force from 2026-12-05 until the practice-area rules of 2026-12-28 (v3,
+tests/test_practice.py) and one [relevance] scorer = "v2" away; the tests here pin it. "v1" brings the old rules back; the other score is always stored next to it with its explanation. The port equals the frozen prototype; on the blind holdout
 (AI-labelled until the manager's labels, D12) v2 keeps precision >= 0.8 and recall >= v1's. Rescore keeps a stored
 location and writes only changed rows; GeM rows remember their search keyword; the endpoints and the page."""
 import importlib.util
@@ -10,6 +10,14 @@ import pytest
 
 import relevance_v2 as P
 import tenders as T
+
+READ_THE_CONFIG = T.scorer_version
+
+
+@pytest.fixture(autouse=True)
+def _v2_in_force(monkeypatch):
+    monkeypatch.setattr(T, "scorer_version", lambda: "v2")
+
 
 ROOT = os.path.dirname(T.HERE)
 FIX = os.path.join(ROOT, "tests", "fixtures", "relevance", "holdout_ai_labelled.jsonl")
@@ -117,16 +125,17 @@ def test_scorer_version_reads_the_config(tmp_path, monkeypatch):
     cfg = tmp_path / "config.toml"
     cfg.write_text('[relevance]\nscorer = "v2"\n', encoding="utf-8")
     monkeypatch.setattr(T, "CONFIG", str(cfg))
-    assert T.scorer_version() == "v2"
+    monkeypatch.setattr(T, "scorer_version", READ_THE_CONFIG)
+    assert T.scorer_version() == "v2"  # one step back
     cfg.write_text('[relevance]\nscorer = "v1"\n', encoding="utf-8")
     os.utime(cfg, (1, 1))
     assert T.scorer_version() == "v1"  # the rollback
     cfg.write_text('[relevance]\nscorer = "v9"\n', encoding="utf-8")
     os.utime(cfg, (2, 2))
-    assert T.scorer_version() == "v2"  # anything else means the reviewed rules
+    assert T.scorer_version() == "v3"  # anything else means the practice-area rules
     cfg.write_text('port = 1\n', encoding="utf-8")
     os.utime(cfg, (3, 3))
-    assert T.scorer_version() == "v2"  # the default
+    assert T.scorer_version() == "v3"  # the default
 
 
 def test_rescore_keeps_location_and_writes_only_changes(tmp_db):
