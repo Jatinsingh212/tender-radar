@@ -195,6 +195,8 @@ table.grid tbody tr:last-child td { border-bottom: none; }
 .banner { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: var(--radius); margin-bottom: 16px; font-size: 13px; border: 1px solid; }
 .banner b { display: block; margin-bottom: 1px; }
 .banner .grow { flex: 1; min-width: 0; }
+#unreadBanner { align-items: flex-start; flex-wrap: nowrap; margin: 12px 0 4px; }
+#unreadBanner .link { background: none; border: 0; padding: 8px 0 0; color: var(--primary); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
 .banner-bad { background: var(--bad-weak); border-color: color-mix(in srgb, var(--bad) 30%, transparent); }
 .banner-warn { background: var(--warn-weak); border-color: color-mix(in srgb, var(--warn) 30%, transparent); }
 .banner-info { background: var(--primary-weak); border-color: color-mix(in srgb, var(--primary) 30%, transparent); }
@@ -552,6 +554,8 @@ body:not([data-tab="opps"]) .search-band { display: none; }
           <div class="list-col">
             <div class="f-bar" id="fBar"></div>
             <div class="f-chips" id="fChips"></div>
+            <div class="banner banner-warn" id="unreadBanner" role="status" hidden><span data-icon="alert"></span><div class="grow"><b id="unreadTitle"></b><span class="muted" id="unreadText"></span>
+              <button class="link" style="display:block" data-action="tab" data-tab="automation">See details</button></div></div>
             <div class="list-head"><span id="resCount" aria-live="polite"></span>
               <select class="select" id="sortBy" aria-label="Sort">
                 <option value="newest">Newest first</option>
@@ -1103,14 +1107,40 @@ async function openDoc(a, retried = false) {
   } finally { delete a.dataset.busy; a.removeAttribute('aria-busy'); }
 }
 
+/* ── which sites the last update could not read, and when they are read again (owner, 2026-12-31) ── */
+const SITE_NAMES = { 'State portals (GeP)': 'State tender portals', 'Static portals': 'Department sites' };
+const clock = ms => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/:00(?=\s?[ap]m)/i, '');
+const dayWord = (ms, now) => { const n = Math.round((new Date(ms).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / 864e5);
+  return n === 0 ? '' : n === 1 ? 'tomorrow ' : n === -1 ? 'yesterday ' : `on ${new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} `; };
+// "between 10:30 AM and 11:30 AM": a scheduled job starts at any time within its hour. again: the catch-ups count too
+function nextUpdate(d, again, now = Date.now()) {
+  const p = d.update_plan, lr = d.last_refresh; if (!p) return '';
+  const done = lr ? Math.max(lr.at, (lr.caught_up || {}).at || 0) * 1000 : 0, day = Math.floor(now / 864e5) * 864e5;
+  const slots = [0, 1].flatMap(k => [...p.main, ...(again ? p.catchup : [])].map(m => day + k * 864e5 + m * 60e3));
+  const at = Math.min(...slots.filter(s => s + 3600e3 > now && s > done));
+  return isFinite(at) ? `${dayWord(at, now)}between ${clock(at)} and ${clock(at + 3600e3)}` : '';
+}
+const isLate = (lr, now = Date.now()) => !!lr && now / 1000 - lr.at > 13 * 3600;  // two updates a day: older than 13 h means one was missed
+function unreadMessage(d, now = Date.now()) {
+  const lr = d.last_refresh, u = d.unread || [], cap = t => t[0].toUpperCase() + t.slice(1);
+  if (isLate(lr, now)) { const n = nextUpdate(d, true, now); return ['The last update is late', `This list is from ${when(lr.at)}.${n ? ` Next try ${n}.` : ''}`]; }
+  if (!u.length) return null;
+  const names = u.map(x => SITE_NAMES[x.name] || x.name), again = u.some(x => x.again), n = nextUpdate(d, again, now), at = Math.max(...u.map(x => x.at)) * 1000;
+  const list = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0];
+  const day = u.length === 1 && u[0].last_ok ? dayWord(u[0].last_ok * 1000, now).replace(/^on /, '').trim() : '';
+  const since = u.length === 1 && u[0].last_ok ? ` since ${day && day + ', '}${clock(u[0].last_ok * 1000)}` : '';
+  return [`${cap(list)} could not be read ${dayWord(at, now)}at ${clock(at)}`, `New tenders may be missing${since}.${n ? ` ${again ? 'Trying again' : 'Next update'} ${n}.` : ''}`];
+}
+
 function render() {
   S.soonDays = soonDays();
   const d = S.data, opps = d.opps || [], lr = d.last_refresh;
   const open = opps.filter(o => isOpen(o) && relOK(o));
   const errs = (lr && lr.errors) || [];
-  const late = lr && Date.now() / 1000 - lr.at > 13 * 3600;  // two refreshes a day: older than 13 h means one was missed
+  const late = isLate(lr), msg = unreadMessage(d), next = nextUpdate(d, late || (d.unread || []).some(x => x.again));
+  $('unreadBanner').hidden = !msg; if (msg) { $('unreadTitle').textContent = msg[0]; $('unreadText').textContent = msg[1]; }
   $('syncText').textContent = lr ? `Updated ${ago(lr.at)}` : 'Not refreshed yet';
-  $('syncNext').textContent = (late ? 'The last update is late. ' : '') + (d.next_run ? `Next update ${new Date(d.next_run * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : '');
+  $('syncNext').textContent = (late ? 'The last update is late. ' : '') + (d.next_run ? `Next update ${new Date(d.next_run * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : next ? `Next update ${next}` : '');
   $('menuErr').hidden = !errs.length;
   $('menuErr').textContent = errs.length ? `${errs.length} tender site${errs.length > 1 ? 's' : ''} could not be read. See details` : '';
   $('openCount').textContent = nTenders(open.length).replace(' ', ' open ');
@@ -1396,14 +1426,14 @@ function renderPortals() {
 function renderAutomation() {
   const d = S.data, lr = d.last_refresh;
   $('serverlessBanner').hidden = !d.serverless;
-  $('autoSummary').innerHTML = lr ? `Last refresh <b>${esc(when(lr.at))}</b> (${esc(ago(lr.at))}): <b>${lr.summary.new}</b> new, <b>${lr.summary.updated}</b> changed, ${lr.summary.unchanged} unchanged.${d.next_run ? ` Next: <b>${esc(when(d.next_run))}</b>.` : ''}` : 'No refresh has run yet.';
+  $('autoSummary').innerHTML = lr ? `Last refresh <b>${esc(when(lr.at))}</b> (${esc(ago(lr.at))}): <b>${lr.summary.new}</b> new, <b>${lr.summary.updated}</b> changed, ${lr.summary.unchanged} unchanged.${lr.caught_up ? ` Read again ${esc(when(lr.caught_up.at))}: ${esc(lr.caught_up.names.filter(n => n !== 'GeM documents').join(', '))}.` : ''}${d.next_run ? ` Next: <b>${esc(when(d.next_run))}</b>.` : ''}` : 'No refresh has run yet.';
   const src = ((lr && lr.sources) || []).filter(x => !HIDDEN_SOURCES.has(x.name));
   $('sourceTable').innerHTML = src.length ? '<tr><th>Source</th><th>Status</th><th>Items</th><th>New</th><th>Time</th></tr>' + src.map(s => `<tr><td><b>${esc(s.name)}</b></td>
       <td>${stepStatusHTML(s)}</td>
       <td class="mono" data-l="Items">${s.enabled ? s.count : '—'}</td><td class="mono" data-l="New">${s.enabled ? s.new : '—'}</td><td class="mono" data-l="Time">${s.enabled ? s.secs + 's' : '—'}</td></tr>`).join('')
     : '<tr><td class="dim">Per-source status appears after the next refresh.</td></tr>';
   const sch = d.schedules || [];
-  $('scheduleHint').textContent = d.serverless ? 'In the cloud version Vercel runs a refresh twice a day; schedules below apply to the PC version.'
+  $('scheduleHint').textContent = d.serverless ? 'In the cloud version Vercel runs a refresh twice a day, and reads a site that failed again about 2 and 4 hours later; schedules below apply to the PC version.'
     : sch.length ? 'Refreshes run at these times while the app is running.' : `No schedules yet, so the app refreshes every ${d.refresh_hours || 6} hours while it runs.`;
   $('scheduleTable').innerHTML = sch.length ? '<tr><th>When</th><th>Next run</th><th></th></tr>' + sch.map(s => `<tr><td class="mono">${esc(s.cron)}</td><td>${s.enabled ? esc(when(s.next_run)) : '<span class="dim">Paused</span>'}</td>
       <td style="text-align:right;white-space:nowrap"><button class="btn sm" data-action="toggle-schedule" data-sid="${s.id}">${s.enabled ? 'Pause' : 'Resume'}</button> <button class="icon-btn sm" data-action="delete-schedule" data-sid="${s.id}" aria-label="Delete">${icon('x', 'xs')}</button></td></tr>`).join('') : '';
@@ -1989,7 +2019,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', () => navigato
 
 /* ── a new version of the page, for an app that stays open or paused for days ──
    PAGE_VERSION is the number in sw.js; tests/test_update_bar.py fails when the page changes and the number does not */
-const PAGE_VERSION = 18;
+const PAGE_VERSION = 19;
 const UPDATE = { at: Date.now(), later: 0, live: 0, touch: Date.now() };
 for (const ev of ['pointerdown', 'keydown', 'wheel', 'touchmove']) document.addEventListener(ev, () => { UPDATE.touch = Date.now(); }, { passive: true });
 // nothing would be lost by loading the page again: no sheet or sign-in open, nothing typed, no refresh running (the

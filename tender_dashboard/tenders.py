@@ -28,7 +28,7 @@ from docfetch import valid_doc_value  # module level: an import problem must fai
 from outcomes import (FAILURE_OUTCOMES, PORTAL_GROUPS, OutcomeError, ParseFailure, Partial,  # noqa: F401
                       aggregate_outcome, classify_exception, describe_exception, failure_of, health_view,
                       http_failure, http_outcome, next_health, ran_for, require_module, run_ran, run_result,
-                      step_role)
+                      is_passing, step_role)
 import outcomes  # is_maintenance, response_note (CPPP maintenance, 2026-12-05)
 from rotation import rotate_slice  # noqa: F401  (plan Phase 2 item 6)
 from captcha_image import answer_problem  # plan Phase 4 item 7
@@ -3078,8 +3078,57 @@ def record_attempt(con, now=None):
     return entry
 
 
-def refresh(progress=lambda msg, frac: None, notify_new=False):
+MESSAGE_ALWAYS = ("GeM", "CPPP")  # our main sources: the page names them whatever the failure was
+CATCHUP_FULL_HOURS = 8  # a catch-up finding no completed run this recent reads every site: the daily run was missed
+
+
+def unread_sources(last, health=None):
+    """The sites the last run (its meta last_refresh record) could not read, for the page's message and the catch-up
+    updates: [{name, at, last_ok, again}]. again: worth asking again in an hour or two (outcomes.is_passing, or the
+    run had no time left for it). A site that refuses this server every day (ADB) is left to the Settings page."""
+    out = []
+    for s in (last or {}).get("sources") or []:
+        if not s.get("enabled") or s.get("role") != "discovery":
+            continue
+        left_out = s.get("ran") is False and s.get("reason") == "budget"
+        if not left_out and s.get("outcome") not in FAILURE_OUTCOMES:
+            continue
+        again = left_out or is_passing(s.get("outcome"), s.get("reason"))
+        if again or s["name"] in MESSAGE_ALWAYS:
+            out.append({"name": s["name"], "at": s.get("at") or last.get("at"), "again": again,
+                        "last_ok": ((health or {}).get(s["name"]) or {}).get("last_successful") or 0})
+    return out
+
+
+def catchup_plan(con, now=None):
+    """What a catch-up update has to do: None (nothing), "all" (the daily run was missed) or the steps to read again."""
+    last = _meta_json(con, "last_refresh", {}) or {}
+    if (now or time.time()) - float(last.get("at") or 0) > CATCHUP_FULL_HOURS * 3600:
+        return "all"
+    names = [s["name"] for s in unread_sources(last) if s["again"]]
+    if "GeM" in names:
+        names.append("GeM documents")  # the files of the bids it brings
+    return names or None
+
+
+def merge_catchup(last, run, names):
+    """The daily run's record with a catch-up's results for `names` put in. "at" stays the daily run's time."""
+    redone = {s["name"]: s for s in run["sources"]}
+    a, b = last.get("summary") or {}, run["summary"]
+    summary = {k: int(a.get(k) or 0) + int(b.get(k) or 0) for k in ("new", "updated", "unchanged")}
+    summary["new_ids"] = list(dict.fromkeys((a.get("new_ids") or []) + b["new_ids"]))
+    not_run = [n for n in last.get("not_run") or [] if n not in names] + run["not_run"]
+    return {**last, "summary": summary,
+            "sources": [redone.get(s["name"], s) for s in last.get("sources") or []],
+            "errors": [e for e in last.get("errors") or [] if not e.startswith(tuple(f"{n}:" for n in names))] + run["errors"],
+            "not_run": not_run, "partial": bool(not_run), "caught_up": {"at": run["at"], "names": list(names)}}
+
+
+def refresh(progress=lambda msg, frac: None, notify_new=False, only=None, hold=False):
     """Fetch every automated source, store changes, re-score, close expired items and send reminders.
+
+    only: a catch-up of the last run reads just these steps and puts their results into that run's record; reminders
+    stay with the daily runs. hold: at night, new tenders are stored and their alert waits for the next daily run.
 
     Every enabled step, and every portal of a step that reports per portal, gets exactly one outcome (outcomes.py).
     meta.last_refresh.sources keeps one entry per step with name/enabled/ok/count/new/secs/error, plus outcome,
@@ -3088,7 +3137,8 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
     cfg = load_config()
     con = db()
     run_started = time.time()
-    record_attempt(con, run_started)
+    if not only:
+        record_attempt(con, run_started)
     budget = refresh_budget(cfg)
     budget_end = run_started + budget if budget else None
     wrap_end = run_started + WRAP_SECS if budget_end is not None else None
@@ -3101,7 +3151,7 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
     # [notify] reminders_first (plan Phase 6 item 6, after the manager's sign-off): deadline reminders go out before
     # the portals are read, so a long or timed-out run cannot delay or drop them
     reminders_first = bool((cfg.get("notify", {}) or {}).get("reminders_first", False))
-    if reminders_first:
+    if reminders_first and not only and not hold:
         try:
             check_deadlines(cfg, con)
         except Exception as e:
@@ -3110,6 +3160,8 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
     rotation = load_rotation(con)
     cursors = {group: {"start": rotation.get(group, 0)} for group in ROTATION_GROUPS.values()}
     steps = refresh_steps(cfg, cursors)
+    if only:
+        steps = [s for s in steps if s[0] in only]
     if budget_end is not None:
         # steps the budget left out last time go first this time (the late steps stay last), so a slow GeM or
         # static pass cannot keep CPPP and GeP from ever running in the cloud
@@ -3135,7 +3187,7 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
             errors.remove(gem_failed[1])
             health_rows.remove(gem_failed[2])
         rec = {"name": name, "enabled": bool(enabled), "ok": None, "count": 0, "new": 0, "error": "", "secs": 0.0,
-               "outcome": None, "reason": "", "ran": False, "role": step_role(name)}
+               "outcome": None, "reason": "", "ran": False, "role": step_role(name), "at": time.time()}
         sources.append(rec)
         if not enabled:
             # switched off in config.toml: no outcome, and no source_health write, so its row keeps the last real run
@@ -3210,7 +3262,7 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
         rec.update(outcome=outcome, reason=reason, ran=ran, ok=outcome not in FAILURE_OUTCOMES, error=error)
         health_rows.append((name, next_health(health.get(name), outcome, reason=reason, count=rec["count"],
                                               new=rec["new"], error=error, secs=rec["secs"], ran=ran)))
-        if name == "GeM" and raised and reason in ("connection", "timeout") and not gem_failed:
+        if name == "GeM" and raised and (reason == "connection" or outcome == "TIMEOUT") and not gem_failed:
             # GeM brings most of our tenders and drops connections for moments at a time: once more after the others
             gem_failed = (rec, errors[-1], health_rows[-1])
             steps.append((name, enabled, fn))
@@ -3259,7 +3311,7 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
     except Exception as e:
         errors.append(f"Alert shadow log: {type(e).__name__}: {e}"[:200])
     try:
-        if notify_new:
+        if notify_new and not hold:  # held: they stay in pending_new
             # every new bid the alert policy lets through, closing soonest first: this run's, and any that an
             # earlier, stopped run stored without alerting
             waiting = pending_new(con)
@@ -3279,7 +3331,7 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
                                desktop=False, telegram=False)
             clear_pending_new(con, pushed, "push")
             con.commit()
-        if not reminders_first:
+        if not reminders_first and not only and not hold:
             check_deadlines(cfg, con)
         if event_switches(cfg)["urgent_reduction"]:
             cut = reductions_since(con, run_started)
@@ -3289,11 +3341,12 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
                                con, ids=[r["id"] for r in cut])
     except Exception as e:
         errors.append(f"Notifications: {type(e).__name__}: {e}")
-    con.execute("INSERT OR REPLACE INTO meta VALUES ('last_refresh', ?)",
-                (json.dumps({"at": time.time(), "summary": {**summary, "new_ids": new_ids}, "errors": errors,
-                             "sources": sources, "partial": bool(over_budget), "not_run": over_budget,
-                             "deferred": deferred,
-                             "secs": round(time.time() - run_started, 1)}),))
+    record = {"at": time.time(), "summary": {**summary, "new_ids": new_ids}, "errors": errors,
+              "sources": sources, "partial": bool(over_budget), "not_run": over_budget, "deferred": deferred,
+              "secs": round(time.time() - run_started, 1)}
+    if only:
+        record = merge_catchup(_meta_json(con, "last_refresh", {}) or {}, record, only)
+    con.execute("INSERT OR REPLACE INTO meta VALUES ('last_refresh', ?)", (json.dumps(record),))
     con.commit()
     con.close()
     progress("done", 1.0)

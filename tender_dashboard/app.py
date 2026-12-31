@@ -196,7 +196,7 @@ def _trusted(request):
         return (not T.SERVERLESS) or ALLOW_OPEN  # serverless without sign-in fails closed: no Blob traffic either
     path = request.url.path
     secret = os.environ.get("CRON_SECRET", "")
-    if path in ("/api/cron", "/api/push/test") and secret and hmac.compare_digest(
+    if (path in CRON_PATHS or path == "/api/push/test") and secret and hmac.compare_digest(
             request.headers.get("authorization", "").encode(), f"Bearer {secret}".encode()):
         return True
     key = os.environ.get("TENDER_PUSH_KEY", "")
@@ -235,7 +235,7 @@ async def cloud_sync(request, call_next):
     await run_in_threadpool(T.get_db_path)  # a cold start restores the saved copy, off the event loop (SYNC-17)
     if not _trusted(request):
         return await call_next(request)  # no Blob traffic for unauthenticated callers
-    changed = request.method in ("POST", "DELETE", "PATCH") or path == "/api/cron"
+    changed = request.method in ("POST", "DELETE", "PATCH") or path in CRON_PATHS
     saving = changed and path not in NO_SAVE
     heavy = path in HEAVY_WRITERS
     # a change always starts from the newest saved copy, so two instances can't overwrite each other's work
@@ -249,7 +249,7 @@ async def cloud_sync(request, call_next):
     if saving and T.DB_ORIGIN != "blob":
         # a copy that did not come from the store: try a direct download on every change (GAP3-10); the cron, which
         # cannot be retried by a person, tries three times over about 15 s
-        attempts = 3 if path == "/api/cron" else 1
+        attempts = 3 if path in CRON_PATHS else 1
         for attempt in range(attempts):
             try:
                 found = await run_in_threadpool(cloudsync.download, T.get_db_path())
@@ -268,7 +268,7 @@ async def cloud_sync(request, call_next):
         if heavy and not verified and SEED_GUARD:
             print(f"{path} not run: the saved copy could not be checked (check={status})")
             return JSONResponse({"detail": "Cloud storage could not be checked, so this run was skipped. Try again later."},
-                                status_code=503 if path == "/api/cron" else 502)
+                                status_code=503 if path in CRON_PATHS else 502)
         if T.DB_ORIGIN == "blob":
             await run_in_threadpool(cloudsync.backup_daily, T.get_db_path())
         cloudsync.writer_started()
@@ -299,7 +299,13 @@ async def cloud_sync(request, call_next):
             cloudsync.writer_finished()
 
 
-HEAVY_WRITERS = {"/api/cron", "/api/push_tenders", "/api/push_health"}  # never run on a copy that was not checked
+CRON_PATHS = {"/api/cron", "/api/cron/catchup"}
+# vercel.json's schedule (UTC hour, minute; Vercel starts a job at any time within the hour that follows). The page
+# says from it when a site is read again; tests/test_catchup.py keeps the two the same.
+CRON_MAIN = ((2, 30), (14, 30))
+CRON_CATCHUP = ((5, 0), (7, 0), (17, 0), (19, 0))
+QUIET_HOURS = (22, 7)  # India time: a catch-up between these does not ring phones; the morning run sends its alerts
+HEAVY_WRITERS = {*CRON_PATHS, "/api/push_tenders", "/api/push_health"}  # never run on a copy that was not checked
 PUSH_PATHS = {"/api/push_tenders", "/api/push_health"}  # machine-to-machine, authenticated with X-Push-Key
 
 
@@ -339,7 +345,7 @@ if not T.SERVERLESS:
         refresh, clear the 'new' markers, send test alerts). API changes, and /api/cron, are refused when the browser
         reports a cross-site request or a foreign Origin. Scripts and curl send neither header and keep working."""
         p = request.url.path
-        if p.startswith("/api/") and (request.method not in ("GET", "HEAD") or p == "/api/cron"):
+        if p.startswith("/api/") and (request.method not in ("GET", "HEAD") or p in CRON_PATHS):
             origin = request.headers.get("origin", "")
             foreign = bool(origin) and (urllib.parse.urlsplit(origin).hostname or "") not in _origin_hosts
             if request.headers.get("sec-fetch-site", "") == "cross-site" or foreign:
@@ -436,10 +442,10 @@ def push_unsubscribe(endpoint: str = Body(..., embed=True)):
 LEASE_TTL = 330  # seconds: longer than a serverless run (300 s), so a lease left by a crash expires by the next run
 
 
-def _do_refresh(notify, leased=False):
+def _do_refresh(notify, leased=False, **how):
     try:
         progress.update(running=True, msg="starting", frac=0.0, started=time.time(), errors=[], summary=None)
-        s, e = T.refresh(lambda m, f: progress.update(msg=m, frac=f), notify_new=notify)
+        s, e = T.refresh(lambda m, f: progress.update(msg=m, frac=f), notify_new=notify, **how)
         progress.update(summary=s, errors=e)
     except Exception as ex:
         progress["errors"] = [f"{type(ex).__name__}: {ex}"]
@@ -458,8 +464,9 @@ def _do_refresh(notify, leased=False):
         lock.release()
 
 
-def run_refresh(notify=True, wait=False):
-    """Start a refresh unless one is running. wait=True runs it in the caller (serverless: no background threads)."""
+def run_refresh(notify=True, wait=False, **how):
+    """Start a refresh unless one is running. wait=True runs it in the caller (serverless: no background threads).
+    how: tenders.refresh's only and hold, for a catch-up."""
     if not lock.acquire(blocking=False):
         return False
     leased = SYNC  # serverless: one refresh at a time across every instance (cron, Refresh now; SYNC-12)
@@ -467,9 +474,9 @@ def run_refresh(notify=True, wait=False):
         lock.release()
         return False
     if wait:
-        _do_refresh(notify, leased)
+        _do_refresh(notify, leased, **how)
     else:
-        threading.Thread(target=_do_refresh, args=(notify, leased), daemon=True).start()
+        threading.Thread(target=_do_refresh, args=(notify, leased), kwargs=how, daemon=True).start()
     return True
 
 
@@ -643,9 +650,8 @@ def get_favicon():
     return Response(read_bytes(p) if os.path.exists(p) else b"", media_type="image/png")
 
 
-@app.get("/api/cron")
-def vercel_cron(request: Request, authorization: str = Header(default="")):
-    """Vercel Cron entry point. Vercel sends 'Authorization: Bearer <CRON_SECRET>' when CRON_SECRET is set."""
+def _check_cron(request, authorization):
+    """Vercel sends 'Authorization: Bearer <CRON_SECRET>' when CRON_SECRET is set."""
     secret = os.environ.get("CRON_SECRET", "")
     if T.SERVERLESS and not secret:
         raise HTTPException(503, "set CRON_SECRET in the Vercel project to enable scheduled refreshes")
@@ -653,6 +659,31 @@ def vercel_cron(request: Request, authorization: str = Header(default="")):
         raise HTTPException(401, "unauthorized")
     if not T.SERVERLESS and request.headers.get("sec-fetch-site", "") == "cross-site":
         raise HTTPException(403, "refresh can't be started from another website")  # local app, no secret (SEC-11)
+
+
+def quiet_now(now=None):
+    h = datetime.fromtimestamp(now or time.time(), lifecycle.IST).hour
+    return h >= QUIET_HOURS[0] or h < QUIET_HOURS[1]
+
+
+@app.get("/api/cron/catchup")
+def cron_catchup(request: Request, authorization: str = Header(default="")):
+    """2 and 4 hours after each daily run: reads again only the sites that run could not read, or everything when the
+    run itself was missed. With nothing to catch up it asks no site and saves nothing (owner, 2026-12-31)."""
+    _check_cron(request, authorization)
+    with closing(T.db()) as con:
+        plan = T.catchup_plan(con)
+    if not plan:
+        return {"status": "ok", "refresh_started": False, "read_again": []}
+    how = {"hold": quiet_now(), **({} if plan == "all" else {"only": plan})}
+    return {"status": "ok", "refresh_started": run_refresh(notify=True, wait=T.SERVERLESS, **how), "read_again": plan,
+            "summary": progress.get("summary"), "errors": progress.get("errors")}
+
+
+@app.get("/api/cron")
+def vercel_cron(request: Request, authorization: str = Header(default="")):
+    """The daily runs (vercel.json)."""
+    _check_cron(request, authorization)
     started = run_refresh(notify=True, wait=T.SERVERLESS)  # serverless: finish before responding
     sources = None
     try:
@@ -716,6 +747,7 @@ def _data_payload():
         notifications = [dict(r) for r in con.execute("SELECT * FROM notify_log ORDER BY at DESC LIMIT 30")]
         push_devices = [dict(r) for r in con.execute("SELECT endpoint, device, created FROM push_sub ORDER BY created")]
         health = _health_block(con)
+        last_ok = {r["name"]: dict(r) for r in con.execute("SELECT name, last_successful FROM source_health")}
     ports = T.portals(CFG)
     for p in ports:
         p["checked_at"] = checks.get(p["name"])
@@ -732,7 +764,9 @@ def _data_payload():
         desktop_ok = False
     return {"opps": opps, "portals": ports, "regions": T.REGIONS,
             "themes": list(T.practice.AREAS if T.scorer_version() == "v3" else T.THEMES),
-            "last_refresh": last, "progress": progress,
+            "last_refresh": last, "progress": progress, "unread": T.unread_sources(last, last_ok),
+            "update_plan": {k: [h * 60 + m for h, m in v] for k, v in (("main", CRON_MAIN), ("catchup", CRON_CATCHUP))}
+            if T.SERVERLESS else None,
             "refresh_hours": CFG.get("refresh_hours", 6), "today": lifecycle.today_ist(), "now": time.time(),
             "schedules": schedules, "notifications": notifications, "next_run": next_run,
             "gem_keywords": list(T.practice.gem_searches()[0]) if T.scorer_version() == "v3"

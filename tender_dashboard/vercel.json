@@ -15,6 +15,22 @@
     {
       "path": "/api/cron",
       "schedule": "30 14 * * *"
+    },
+    {
+      "path": "/api/cron/catchup",
+      "schedule": "0 5 * * *"
+    },
+    {
+      "path": "/api/cron/catchup",
+      "schedule": "0 7 * * *"
+    },
+    {
+      "path": "/api/cron/catchup",
+      "schedule": "0 17 * * *"
+    },
+    {
+      "path": "/api/cron/catchup",
+      "schedule": "0 19 * * *"
     }
   ]
 }

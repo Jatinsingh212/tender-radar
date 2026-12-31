@@ -208,13 +208,20 @@ Configured in [`tender_dashboard/vercel.json`](tender_dashboard/vercel.json):
 {
   "crons": [
     { "path": "/api/cron", "schedule": "30 2 * * *" },
-    { "path": "/api/cron", "schedule": "30 14 * * *" }
+    { "path": "/api/cron", "schedule": "30 14 * * *" },
+    { "path": "/api/cron/catchup", "schedule": "0 5 * * *" },
+    { "path": "/api/cron/catchup", "schedule": "0 7 * * *" },
+    { "path": "/api/cron/catchup", "schedule": "0 17 * * *" },
+    { "path": "/api/cron/catchup", "schedule": "0 19 * * *" }
   ]
 }
 ```
 Vercel calls `/api/cron` twice a day, at 02:30 and 14:30 UTC (08:00 and 20:00 IST), with the `CRON_SECRET` bearer
 token. Each run refreshes the reachable sources, evaluates deadlines and sends the alerts, without keeping a computer
-powered on. CPPP and the NIC-GeP portals are searched with the automated CAPTCHA solver. Deploying,
+powered on. Vercel starts a job at any time within the hour. `/api/cron/catchup` follows about 2 and 4 hours later: it
+reads again only the sites that failed for the moment (dropped connection, timeout, overload, maintenance), or all of
+them when the daily run was missed, and otherwise does nothing. Between 22:00 and 07:00 IST it does not ring phones; the
+morning run sends those alerts. CPPP and the NIC-GeP portals are searched with the automated CAPTCHA solver. Deploying,
 verifying and rolling back are described in [`DEPLOYMENT_GUIDE.md`](DEPLOYMENT_GUIDE.md).
 
 ---
@@ -282,6 +289,7 @@ The FastAPI web server exposes a comprehensive RESTful API:
 | `GET` | `/sw.js` | Service Worker script for offline caching |
 | `GET` | `/icons/{filename}`| High-resolution PWA icons (192px, 512px, maskable) |
 | `GET` | `/api/cron` | Vercel Cron invocation route |
+| `GET` | `/api/cron/catchup` | Reads the sites that failed again (Vercel Cron) |
 | `GET` | `/api/export.csv` | Downloads filtered opportunities as UTF-8 CSV |
 | `GET` | `/api/export.xlsx` | Downloads filtered opportunities as formatted Excel (.xlsx) |
 

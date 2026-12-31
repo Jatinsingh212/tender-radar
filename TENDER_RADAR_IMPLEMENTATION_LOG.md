@@ -5,6 +5,30 @@ it back.
 
 ---
 
+## 2026-12-31 (evening): Catch-up updates, and a message when a site could not be read
+
+**Instruction.** Owner: "why this problem is coming up everytime", then "Build both": a site that failed was not read again
+for 12 hours, and the list did not say so.
+
+**Done.**
+- `/api/cron/catchup` (four new daily jobs in `vercel.json`: 05:00, 07:00, 17:00, 19:00 UTC, each starting within its hour),
+  same bearer check and save rules as `/api/cron`. `tenders.catchup_plan()` picks the steps that failed for the moment
+  (`outcomes.is_passing`: dropped connection, timeout, HTTP 5xx or 429, maintenance) or had no time left; all steps when no
+  run was completed in the last 8 hours; otherwise nothing is read or saved. A refusal (ADB, HTTP 403) is not asked again.
+- `refresh(only=..., hold=...)`: a catch-up's results are put into the daily run's record (`merge_catchup`, `caught_up`);
+  "at" stays the daily run's time. Closing reminders stay with the daily runs. Between 22:00 and 07:00 IST new tenders are
+  stored and their alert goes out with the morning run.
+- Page: a message above the list names the site, since when tenders may be missing and when it is read again; it goes away by
+  itself. The menu shows the next update's time in the cloud too. Page and service worker version 19.
+- **Correction to the entry below:** GeM's second try in a run started only after a dropped connection, not after a
+  timeout (a timeout has no reason text). Fixed, with a test.
+
+**Evidence.** Full suite: 734 passed, 1 skipped (new: `tests/test_catchup.py`); after a last change of wording and spacing the
+465 page and catch-up tests again. In the browser on made-up data, laptop and phone.
+
+**Roll back.** Remove the four jobs from `vercel.json` to stop the catch-ups alone. For the page: revert, but with a higher
+number than the live one, and deploy both addresses.
+
 ## 2026-12-31: GeM is tried again, and a new version loads by itself
 
 **Report.** Owner: "the app is not updating automatically".

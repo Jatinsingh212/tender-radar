@@ -233,6 +233,14 @@ def describe_exception(exc):
     return (str(exc) if isinstance(exc, OutcomeError) else f"{type(exc).__name__}: {exc}")[:300]
 
 
+def is_passing(outcome, reason):
+    """Whether a failure may be gone in an hour or two (the site dropped the connection, was too slow, overloaded or
+    under maintenance), so asking again helps. A refusal, a moved page or a CAPTCHA is not."""
+    reason = str(reason or "")
+    return (outcome == "TIMEOUT" or (outcome == "NETWORK_FAILURE" and reason == "connection")
+            or reason in ("maintenance", "http_429") or reason.startswith("http_5"))
+
+
 def failure_of(exc):
     """(outcome, reason, message) for an exception: classify_exception() plus describe_exception()."""
     return classify_exception(exc) + (describe_exception(exc),)

@@ -1,6 +1,6 @@
 /* Tender Radar PWA Service Worker */
-const CACHE_NAME = 'tender-radar-v18';  // v18: a new version loads by itself when the app is not in use
-// page b39232f4580e  (raise the number here and PAGE_VERSION in dashboard.html with every page change: installed apps go by it)
+const CACHE_NAME = 'tender-radar-v19';  // v19: the list says which site could not be read and when it is read again
+// page 0962a15be556  (raise the number here and PAGE_VERSION in dashboard.html with every page change: installed apps go by it)
 const STATIC_ASSETS = [
   '/',
   '/manifest.json',
