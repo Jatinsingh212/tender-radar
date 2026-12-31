@@ -1230,6 +1230,7 @@ def _gem_docs(data):
     return docs if isinstance(docs, list) else None
 
 
+GEM_START_WAITS = (0.0, 2.0, 5.0, 10.0)  # the same for GeM's first page: without it the whole run has no GeM (2026-12-31)
 GEM_RETRY_WAITS = (0.0, 1.5, 4.0)  # seconds before the 1st, 2nd and 3rd try of a GeM request
 
 
@@ -1263,14 +1264,16 @@ def fetch_gem(progress, cfg):
     searches_ok, failed = 0, []  # failed: (search, (outcome, reason, message))
 
     def listing_page():
-        """GeM's all-bids page (it carries the search token), tried `attempts` times when the connection drops."""
-        for attempt in range(attempts):
+        """GeM's all-bids page (it carries the search token), tried again with growing pauses when the connection
+        drops: every search needs it. No new try after 40 s, so a slow GeM cannot use up a cloud run."""
+        began = time.time()
+        for attempt, wait in enumerate(GEM_START_WAITS):
             if attempt:
-                time.sleep(waits[min(attempt, len(waits) - 1)])
+                time.sleep(wait)
             try:
                 return s.get(f"{GEM}/all-bids", timeout=30)
             except (requests.ConnectionError, requests.Timeout):
-                if attempt == attempts - 1:
+                if attempt == len(GEM_START_WAITS) - 1 or time.time() - began > 40:
                     raise
 
     try:
@@ -3049,6 +3052,7 @@ LATE_STEPS = ("Document enrichment", "Money fields")  # left out first when time
 RUN_END = None  # during a budgeted refresh: when its steps must be done (CPPP and the cloud GeP pass stop there)
 WRAP_SECS = 250  # serverless: the wrap-up (rescore, links) stops by run start + this, leaving time for alerts and the save
 LATE_RESERVE = 60  # seconds a late step needs before the budget's end
+AGAIN_RESERVE = 75  # seconds GeM's second try of a run needs before the budget's end
 
 
 def refresh_budget(cfg):
@@ -3122,7 +3126,14 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
         health = {}
     health_rows = []  # (name, record) persisted below: one per step that took part, plus one per portal
 
-    for i, (name, enabled, fn) in enumerate(steps):
+    gem_failed = None  # GeM's failed first try of this run: (its source record, its error line, its health row)
+    for i, (name, enabled, fn) in enumerate(steps):  # GeM may be added once more at the end, see below
+        if name == "GeM" and gem_failed:
+            if budget_end is not None and budget_end - time.time() < AGAIN_RESERVE:
+                continue  # no time left: the first try's failure stays recorded
+            sources.remove(gem_failed[0])
+            errors.remove(gem_failed[1])
+            health_rows.remove(gem_failed[2])
         rec = {"name": name, "enabled": bool(enabled), "ok": None, "count": 0, "new": 0, "error": "", "secs": 0.0,
                "outcome": None, "reason": "", "ran": False, "role": step_role(name)}
         sources.append(rec)
@@ -3199,6 +3210,10 @@ def refresh(progress=lambda msg, frac: None, notify_new=False):
         rec.update(outcome=outcome, reason=reason, ran=ran, ok=outcome not in FAILURE_OUTCOMES, error=error)
         health_rows.append((name, next_health(health.get(name), outcome, reason=reason, count=rec["count"],
                                               new=rec["new"], error=error, secs=rec["secs"], ran=ran)))
+        if name == "GeM" and raised and reason in ("connection", "timeout") and not gem_failed:
+            # GeM brings most of our tenders and drops connections for moments at a time: once more after the others
+            gem_failed = (rec, errors[-1], health_rows[-1])
+            steps.append((name, enabled, fn))
         rgroup = ROTATION_GROUPS.get(name)
         if rgroup and "next" in cursors[rgroup]:  # the fetcher rotated: the next run continues after this slice
             rotation[rgroup] = int(cursors[rgroup]["next"])

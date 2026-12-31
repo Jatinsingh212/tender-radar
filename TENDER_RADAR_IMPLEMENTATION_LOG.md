@@ -5,6 +5,30 @@ it back.
 
 ---
 
+## 2026-12-31: GeM is tried again, and a new version loads by itself
+
+**Report.** Owner: "the app is not updating automatically".
+
+**Found (read only, on the live app).** The two daily runs do take place (last ones 30 Dec 14:45 and 31 Dec 03:28 UTC). GeM, the
+source of most of our tenders, failed in both: this morning it dropped the connection on its first page, the run gave up
+after 1.5 s and had no GeM at all, while the next step reached GeM seconds later. The last new tender of the six areas
+came on 30 Dec 03:28. Apart from that, a new version of the page only showed a bar and waited for a tap.
+
+**Done.**
+- `fetch_gem`: the first page is tried 4 times, with pauses of 2, 5 and 10 s, no new try after 40 s (`GEM_START_WAITS`).
+- `refresh`: when GeM still drops the connection or times out, it is read once more after the other sites, if 75 s of the
+  run are left (`AGAIN_RESERVE`). One record per run; a refusal (HTTP 403) is not asked again.
+- Page: a newer version loads by itself when the app comes back to the screen, or after 2 minutes without a touch. Not with
+  a sheet or a phone's tender open, something typed or a refresh running: then the bar asks, as before. Once per version, so
+  no reload loop. On a laptop the tender being read opens again.
+- Page and service worker version 18.
+
+**Evidence.** Full suite: 727 passed, 1 skipped (new: `tests/test_gem_again.py`). In the browser on made-up data, laptop and phone.
+
+**Not changed.** ADB refuses the cloud server (HTTP 403), and several small sites fail on certificates.
+
+**Roll back.** Revert the commit, but give the page a higher number than the live one, then deploy both addresses.
+
 ## 2026-12-28 (late night): Name and logo on top, the logo's colours, and the missing state
 
 **Instruction.** Owner, with a phone screenshot: "app looks very boring and stale and app name and logo must be shown on

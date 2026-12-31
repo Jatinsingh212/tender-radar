@@ -1989,10 +1989,18 @@ if ('serviceWorker' in navigator) window.addEventListener('load', () => navigato
 
 /* ── a new version of the page, for an app that stays open or paused for days ──
    PAGE_VERSION is the number in sw.js; tests/test_update_bar.py fails when the page changes and the number does not */
-const PAGE_VERSION = 17;
-const UPDATE = { at: Date.now(), later: 0, live: 0 };
-async function checkVersion() {
-  if (document.hidden || !navigator.onLine || Date.now() - UPDATE.at < 10 * 60e3) return;  // at most once in 10 minutes
+const PAGE_VERSION = 18;
+const UPDATE = { at: Date.now(), later: 0, live: 0, touch: Date.now() };
+for (const ev of ['pointerdown', 'keydown', 'wheel', 'touchmove']) document.addEventListener(ev, () => { UPDATE.touch = Date.now(); }, { passive: true });
+// nothing would be lost by loading the page again: no sheet or sign-in open, nothing typed, no refresh running (the
+// tender beside a laptop's list does not count: it is opened again)
+const pageIsFree = () => !signingIn && !pollT && !anySheet()
+  && ![...document.querySelectorAll('input:not([type=checkbox]):not([type=radio]), textarea')].some(e => !e.closest('#loginGate') && e.value !== e.defaultValue);
+// once per version: if the server still hands out the old page, the bar stays instead of a reload loop
+function firstTry(v) { try { if (sessionStorage.getItem('auto_update') === String(v)) return false; sessionStorage.setItem('auto_update', v); return true; } catch (e) { return false; } }
+async function checkVersion(ev) {
+  const back = !!ev;  // the app came back to the screen or online; without it, the timer
+  if (document.hidden || !navigator.onLine || Date.now() - UPDATE.at < (back ? 1 : 10) * 60e3) return;
   UPDATE.at = Date.now();
   try {
     const r = await fetch('/sw.js', { cache: 'no-store' });
@@ -2000,6 +2008,11 @@ async function checkVersion() {
     UPDATE.live = m ? +m[1] : 0;
     $('updateBar').hidden = !(UPDATE.live > PAGE_VERSION && UPDATE.live !== UPDATE.later);
     document.body.classList.toggle('has-update', !$('updateBar').hidden);
+    // loads the new version by itself when the app is not being used; otherwise the bar asks
+    if (!$('updateBar').hidden && (back || Date.now() - UPDATE.touch > 2 * 60e3) && pageIsFree() && firstTry(UPDATE.live)) {
+      if (S.sheet && !isNew(S.sheet) && !isUpdated(S.sheet)) history.replaceState(null, '', '#opp=' + encodeURIComponent(S.sheet.id));
+      location.reload();
+    }
   } catch (e) {}  // no connection: asked again later
 }
 async function updateApp() {
@@ -2009,7 +2022,7 @@ async function updateApp() {
 }
 document.addEventListener('visibilitychange', checkVersion);
 window.addEventListener('online', checkVersion);
-setInterval(checkVersion, 15 * 60e3);
+setInterval(() => checkVersion(), 15 * 60e3);
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); S.pwa = e; $('installBtn').hidden = false; if (!store.get('pwa_dismissed')) $('pwaBanner').hidden = false; renderInstall(); });
 window.addEventListener('appinstalled', () => { S.pwa = null; S.installed = true; $('installBtn').hidden = true; $('pwaBanner').hidden = true; renderInstall(); toast('Tender Radar is installed'); });
 

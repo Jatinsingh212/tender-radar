@@ -227,7 +227,7 @@ def test_settings_tables_stack_on_a_phone():
 
 
 def test_saved_install_details_are_dropped_with_the_old_cache():
-    assert "const CACHE_NAME = 'tender-radar-v17'" in SW
+    assert "const CACHE_NAME = 'tender-radar-v18'" in SW
     assert "'/manifest.json'" in SW
 
 
