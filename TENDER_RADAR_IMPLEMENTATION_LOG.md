@@ -23,7 +23,10 @@ Notifications panel of the menu, which showed plain text. `tenders.notify` ends 
 `[tender: <id>]`; older alerts and lists are matched by title and closing date, and left out when two tenders fit. No schema change.
 `/api/data` carries 150 log rows instead of 30. Page and service worker version 21.
 
-**Evidence.** `tests/test_one_alert_each.py` (real alert text to page). In the browser on made-up data, phone and laptop.
+**Evidence.** Full suite: 745 passed, 1 skipped (`tests/test_one_alert_each.py`: real alert text to page). In the browser on
+made-up data, phone and laptop. Deployed 2027-01-01 (`cf9edcc`) to both addresses after the limits check (softBlock None; Fast
+Origin Transfer 1.77 of 10 GB): page `7b6aec5961e2`, `tender-radar-v21` on both. Live, read only: 27 tenders, 18 of them without a
+closing date, all with a link; 14 tenders under Alerts.
 
 **Roll back.** Revert, with a page number higher than the live one, and deploy both addresses.
 
