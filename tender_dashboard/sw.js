@@ -1,6 +1,6 @@
 /* Tender Radar PWA Service Worker */
-const CACHE_NAME = 'tender-radar-v20';  // v20: one alert per tender, and a tap on it opens the official notice
-// page 9d86f2f921fe  (raise the number here and PAGE_VERSION in dashboard.html with every page change: installed apps go by it)
+const CACHE_NAME = 'tender-radar-v21';  // v21: the alerts have a list of their own in the app, and a tap opens the tender there
+// page 7b6aec5961e2  (raise the number here and PAGE_VERSION in dashboard.html with every page change: installed apps go by it)
 const STATIC_ASSETS = [
   '/',
   '/manifest.json',
@@ -112,16 +112,16 @@ self.addEventListener('push', (event) => {
   };
   // a later alert about the same tender takes the place of the earlier one, with a sound of its own
   if (data.tag) { options.tag = data.tag; options.renotify = true; }
-  if (data.link) options.actions = [{ action: 'app', title: 'See in the app' }];
+  if (data.link) options.actions = [{ action: 'link', title: 'Open tender' }];
   event.waitUntil(self.registration.showNotification(data.title, options));
 });
 
-// Notification click: the official notice when the alert has its link, else (or with "See in the app") the tender here
+// Notification click: the tender in the app; the alert's "Open tender" button goes straight to the official notice
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const data = event.notification.data || {};
   const inApp = () => openApp(data.url);
-  if (event.action !== 'app' && /^https?:\/\//i.test(data.link || '')) {
+  if (event.action === 'link' && /^https?:\/\//i.test(data.link || '')) {
     event.waitUntil(clients.openWindow(data.link).catch(inApp));
     return;
   }

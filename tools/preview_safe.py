@@ -101,8 +101,7 @@ PREVIEW_ROWS += [
         ("GeM", "NTPC", "Custom Bid for Services - Consultancy for NABL accreditation of laboratory (GEM/2026/B/9000003)", 4),
         ("GeM", "Municipal Corporation", "Revenue Based Services - H1 Evaluation - Parking fee collection (GEM/2026/B/9000004)", 5),
         ("SIDBI", "SIDBI", "Empanelment of HR Consultants for Recruitment Services", 6)])]
-# What the list leaves out since 2027-01-01 (an old notice without a date, a corrigendum), one without a date that is
-# new enough to stay, and one whose portal has no page per tender
+# Without a closing date (old and new), a corrigendum, and one whose portal has no page per tender: all in the list
 PREVIEW_ROWS += [
     {"id": "preview:undated-old", "source": "DPIIT", "authority": "DPIIT", "reference": "PREVIEW/2026/201", "status": "open",
      "title": "RFP for impact assessment study of the industrial corridor scheme (preview: old, no date)",
@@ -139,6 +138,15 @@ _sources = [{"name": n, "enabled": True, "ok": r["outcome"] not in T.FAILURE_OUT
             for n, r in PREVIEW_HEALTH if ":" not in n]
 _sources.append({"name": "ADB", "enabled": False, "ok": None, "count": 0, "new": 0, "error": "", "secs": 0.0,
                  "outcome": None, "reason": "disabled", "ran": False, "role": "discovery"})
+# Alerts as they are stored: one tender each (with its id), and the older kind with a line per tender
+_title = {r["id"]: r["title"] for r in PREVIEW_ROWS}
+for _ago, _head, _body in [
+        (2 * 3600, "New tender, closes Fri 8 Jan", "Selection of consultancy firm for investment promotion policy advisory\nMinistry of Commerce\n[tender: preview:list-link]"),
+        (2 * 3600 + 5, "Closes in 3 days: Mon 4 Jan", "Selection of agency for third party evaluation\nDPIIT\n[tender: preview:area1]"),
+        (26 * 3600, "URGENT: 2 tender deadline(s) approaching", f"1d | {_day(1)} | {_title['preview:area0'][:95]} (80)\n7d | {_day(6)} | {_title['preview:area2'][:95]} (55)"),
+        (4 * 86400, "Tender Radar: 2 new bids", f"{_day(9)} | NSIC | {_title['preview:area3'][:95]} (60)\n{_day(2)} | GeM | {_title['preview:area6'][:95]} (20)"),
+        (5 * 86400, "Tender Radar test", "test to all devices")]:
+    con.execute("INSERT INTO notify_log (at, channel, title, body, ok) VALUES (?, 'app', ?, ?, 1)", (_now - _ago, _head, _body))
 con.execute("INSERT OR REPLACE INTO meta VALUES ('last_refresh', ?)", (json.dumps(
     {"at": _now - 3600, "summary": {"new": 1, "updated": 0, "unchanged": 3, "new_ids": []},
      "errors": ["World Bank: page 3 failed, 120 notices kept: ReadTimeout", "GeM: the GeM listing answered HTTP 403"],

@@ -20,7 +20,7 @@ NODE = shutil.which("node") or (r"C:\Program Files\nodejs\node.exe" if os.path.e
 
 
 def test_offline_copy_is_dated_and_covers_server_errors():
-    assert "const CACHE_NAME = 'tender-radar-v20'" in SW
+    assert "const CACHE_NAME = 'tender-radar-v21'" in SW
     assert "headers.set('X-Cached-At'" in SW and "response.status >= 500" in SW
     assert "function showOffline(cachedAt)" in PAGE and "Offline copy from" in PAGE
 
@@ -45,7 +45,7 @@ def test_fresh_tenders_first_by_default():
 
 @pytest.mark.skipif(not NODE, reason="node is not installed")
 def test_latest_first_orders_by_posting_day(tmp_path):
-    start, end = PAGE.index("const localDay = t =>"), PAGE.index("const notExpired = o =>")
+    start, end = PAGE.index("const localDay = t =>"), PAGE.index('// "Closing soon" is the next 7 days')
     code = PAGE[start:end] + """
 const at = (y, m, d, h) => new Date(y, m - 1, d, h).getTime() / 1000;
 const rows = [

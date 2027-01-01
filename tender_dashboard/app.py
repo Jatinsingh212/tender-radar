@@ -570,8 +570,6 @@ def rows(con, where="", params=()):
         d["overseas"] = lifecycle.is_overseas(d.get("source") or "", d.get("location") or "",
                                               " ".join(str(d.get(k) or "") for k in ("title", "scope", "authority")))
         d["non_tender"] = (d.get("kind") or "") in lifecycle.NON_TENDER_KINDS
-        if d.get("link") and not lifecycle.direct_link(d["link"]):
-            d["list_link"] = True  # the portal's list, not the tender: the page says so and gives the number to look for
         reason = d.get("deadline_reason") or ("" if d.get("deadline") else "not_captured")
         d["deadline_note"] = lifecycle.DEADLINE_REASON_TEXT.get(reason, "") if not d.get("deadline") else ""
         d["manual_fields"] = manual.get(d["id"], [])
@@ -746,7 +744,7 @@ def _data_payload():
         checks = {r["name"]: r["checked_at"] for r in con.execute("SELECT * FROM portal_check")}
         opps = rows(con)
         schedules = [dict(r) for r in con.execute("SELECT * FROM schedule ORDER BY id")]
-        notifications = [dict(r) for r in con.execute("SELECT * FROM notify_log ORDER BY at DESC LIMIT 30")]
+        notifications = [dict(r) for r in con.execute("SELECT * FROM notify_log ORDER BY at DESC LIMIT 150")]  # the Alerts list
         push_devices = [dict(r) for r in con.execute("SELECT endpoint, device, created FROM push_sub ORDER BY created")]
         health = _health_block(con)
         last_ok = {r["name"]: dict(r) for r in con.execute("SELECT name, last_successful FROM source_health")}

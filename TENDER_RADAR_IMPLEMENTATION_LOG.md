@@ -5,6 +5,30 @@ it back.
 
 ---
 
+## 2027-01-01 (evening): Links and undated tenders as before, and the alerts in the app
+
+**Instruction.** Owner: "no, the app needs the link the same way we were doing and alerts are fine but the app must show them
+and don't drop those with no closing dates". This takes back two parts of the entry below.
+
+**Taken back.** The list leaves nothing out for a missing closing date; corrigenda without one are back in it too. "Open tender"
+on every tender, no "Open portal" and no number to copy. `lifecycle.direct_link`, `undated_old` and `list_link` are removed. A new
+tender without a closing date is alerted again. A tap on a phone alert opens the tender in the app; "Open tender" is a button on
+the alert.
+
+**Kept.** One alert per tender, no alerts for corrigenda, the message when alerts are off on a device.
+
+**New.** Alerts is a tab beside New, Closing soon and Saved, on the phone and the laptop, with the number not seen yet. It lists the
+tenders alerted in the last two weeks by the day of their latest alert, as the usual cards with their link. It replaces the
+Notifications panel of the menu, which showed plain text. `tenders.notify` ends the stored text of an alert about one tender with
+`[tender: <id>]`; older alerts and lists are matched by title and closing date, and left out when two tenders fit. No schema change.
+`/api/data` carries 150 log rows instead of 30. Page and service worker version 21.
+
+**Evidence.** `tests/test_one_alert_each.py` (real alert text to page). In the browser on made-up data, phone and laptop.
+
+**Roll back.** Revert, with a page number higher than the live one, and deploy both addresses.
+
+---
+
 ## 2027-01-01: One alert per tender with its link, and a list of open tenders only
 
 **Instruction.** Owner: "only free solutions are needed"; then "i only need the links of these tenders and their alerts when

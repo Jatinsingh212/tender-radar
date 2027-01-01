@@ -1,5 +1,6 @@
-"""Owner, 2027-01-01: "i only need the links of these tenders and their alerts when they open up or closes nothing else".
-One alert per tender, a tap opens the official notice, and the list and the alerts hold only tenders still open."""
+"""Owner, 2027-01-01: "i only need the links of these tenders and their alerts when they open up or closes nothing else",
+then "the app needs the link the same way we were doing and alerts are fine but the app must show them and don't drop
+those with no closing dates". One alert per tender, a tap opens it in the app, and the app has a list of its alerts."""
 import json
 import re
 import shutil
@@ -45,23 +46,6 @@ def _run(monkeypatch, *items):
     T.refresh(notify_new=True)
 
 
-# ------------------------------------------------------------------ links
-@pytest.mark.parametrize("link, direct", [
-    (GEM, True), ("https://www.eximbankindia.in/node/2928", True), ("https://www.nsic.co.in/Tenders/Details/5024", True),
-    ("https://eproc.rajasthan.gov.in/nicgep/app?page=FrontEndTenderDetailsExternal&service=page&tnid=12", True),
-    ("https://jktenders.gov.in/nicgep/app?component=%24DirectLink&page=FrontEndLatestActiveTenders&service=direct&sp=S1", True),
-    ("https://eprocure.gov.in/cppp/activeTenders", False), ("https://arunachaltenders.gov.in/", False),
-    ("https://tntenders.gov.in/nicgep/app", False), ("https://gjepc.org/tenders.php", False),
-    ("https://tntenders.gov.in/nicgep/app?page=FrontEndLatestActiveTenders&service=page", False),
-    ("javascript:alert(1)", False), ("", False), (None, False)])
-def test_a_link_to_the_tender_or_to_a_list(link, direct):
-    assert bool(L.direct_link(link)) is direct
-
-
-def test_a_link_with_spaces_still_opens():
-    assert L.direct_link("https://www.kvic.gov.in/Tenders/HQ Mumbai.pdf") == "https://www.kvic.gov.in/Tenders/HQ%20Mumbai.pdf"
-
-
 # ------------------------------------------------------------------ one alert per tender
 def test_each_tender_has_its_own_closing_alert_and_link(tmp_db, sent):
     con = T.db()
@@ -74,7 +58,7 @@ def test_each_tender_has_its_own_closing_alert_and_link(tmp_db, sent):
     assert [s["title"].split(":")[0] for s in sent] == ["Closes today", "Closes tomorrow", "Closes in 3 days"]
     assert sent[1]["title"].endswith(", 15:00") and sent[1]["link"] == GEM and sent[1]["tag"] == "gem:1"
     assert sent[1]["body"] == "Management consultants for an industrial policy\nNTPC"
-    assert sent[2]["link"] == "" and sent[2]["url"] == "/#opp=cppp%3A2" and "Tender no. 2027_X_1" in sent[2]["body"]
+    assert sent[2]["link"] == "https://eprocure.gov.in/cppp/activeTenders" and sent[2]["url"] == "/#opp=cppp%3A2"
     sent.clear()
     assert T.check_deadlines(CFG, con) == 0 and sent == []
     con.close()
@@ -133,24 +117,16 @@ def test_the_push_carries_link_and_tag(tmp_db, monkeypatch):
 
 
 # ------------------------------------------------------------------ what counts as open
-def test_old_undated_notices_and_corrigenda_are_not_alerted(tmp_db):
+def test_undated_tenders_are_alerted_and_corrigenda_are_not(tmp_db):
     con = T.db()
-    _add(con, "a:new", None, published=_day(-5))
-    _add(con, "a:old", None, published=_day(-40))
+    _add(con, "a:undated", None, published=_day(-40))
     _add(con, "a:dated", 5, published=_day(-40))
     _add(con, "a:corr", 5, "Corrigendum 1 to RFP for an MSME evaluation study")
-    got = [r["id"] for r in T.select_new_bids(con, CFG, ["a:new", "a:old", "a:dated", "a:corr"])]
-    assert got == ["a:dated", "a:new"]
+    got = [r["id"] for r in T.select_new_bids(con, CFG, ["a:undated", "a:dated", "a:corr"])]
+    assert got == ["a:dated", "a:undated"] and T.new_alert(con.execute("SELECT * FROM opp WHERE id='a:undated'").fetchone())[0] \
+        == "New tender, closing date not given"
     assert [r["id"] for _, r, _ in T.select_deadline_due(con, CFG)] == ["a:dated"]
     con.close()
-
-
-def test_undated_rule():
-    now = time.time()
-    assert L.undated_old("", _day(-22), now) and not L.undated_old("", _day(-21), now)
-    assert not L.undated_old(_day(3), _day(-90), now) and L.undated_old("", "", now - 30 * 86400)
-    assert not L.undated_old("", _day(9), now) and not L.undated_old("", "", None)  # a later date counts from the sighting
-    assert f"const UNDATED_DAYS = {L.UNDATED_DAYS};" in PAGE
 
 
 def _node(tmp_path, code):
@@ -164,19 +140,52 @@ def _node(tmp_path, code):
     return json.loads(r.stdout)
 
 
-def test_the_page_lists_only_open_tenders(tmp_path):
-    line = lambda start: re.search(rf"^{re.escape(start)}.*$", PAGE, re.M).group(0)
-    code = "\n".join(line(s) for s in ("const todayStr", "function daysUntil", "const UNDATED_DAYS", "const undatedOld",
-                                       "const isOpen", "const localDay", "const postedDay"))
-    rows = [{"id": "dated", "deadline": _day(4), "published": _day(-90)}, {"id": "new", "published": _day(-3)},
-            {"id": "old", "published": _day(-60)}, {"id": "seen", "first_seen": time.time() - 40 * 86400},
-            {"id": "byhand", "published": _day(-60), "manual": 1}, {"id": "corr", "deadline": _day(4), "notice_type": "corrigendum"}]
-    got = _node(tmp_path, f"{code}\nconsole.log(JSON.stringify({json.dumps(rows)}.map(o => ({{status:'open', ...o}})).filter(isOpen).map(o => o.id)))")
-    assert got == ["dated", "new", "byhand"]
+def test_tenders_without_a_closing_date_stay_in_the_list(tmp_path):
+    rule = re.search(r"^const isOpen = .*$", PAGE, re.M).group(0)
+    rows = [{"id": "dated", "deadline": _day(4)}, {"id": "old", "published": _day(-60)}, {"id": "sale", "non_tender": True},
+            {"id": "over", "status": "closed"}]
+    got = _node(tmp_path, f"{rule}\nconsole.log(JSON.stringify({json.dumps(rows)}.map(o => ({{status:'open', ...o}})).filter(isOpen).map(o => o.id)))")
+    assert got == ["dated", "old"]
+
+
+# ------------------------------------------------------------------ the alerts in the app
+def test_the_app_shows_the_alerts_that_were_sent(tmp_db, tmp_path):
+    """From the real alert text of both kinds (one tender, a list) to the tenders on the page."""
+    con = T.db()
+    long = "Consultancy for the evaluation of an MSME cluster scheme across all districts of the state, phase two " + "x" * 60
+    _add(con, "gem:one", 1)
+    _add(con, "gem:long", 6, long)
+    _add(con, "gem:low", 6, "Supply of pens | blue")
+    _add(con, "twin:1", 2, "Same title for two tenders")
+    _add(con, "twin:2", 9, "Same title for two tenders")
+    _add(con, "twin:3", 9, "Two rows nobody can tell apart")
+    _add(con, "twin:4", 9, "Two rows nobody can tell apart")
+    row = lambda i: con.execute("SELECT * FROM opp WHERE id=?", (i,)).fetchone()
+    title, body, link = T.closing_alert(1, row("gem:one"))
+    T.notify(CFG, title, body, con=con, link=link, tag="gem:one")
+    T.notify(CFG, "Tender Radar: 4 new bids", "\n".join(T.new_bid_line(row(i)) for i in ("gem:long", "gem:low", "twin:2", "twin:3")), con=con)
+    T.notify(CFG, "4 more closing soon", T.reminder_line(1, row("gem:one")) + "\n...and 2 more - open Tender Radar for the full list.", con=con)
+    T.notify(CFG, "Tender Radar test", "test to all devices", con=con)
+    log = [dict(r) for r in con.execute("SELECT * FROM notify_log ORDER BY at DESC, id DESC")]
+    opps = [dict(r) for r in con.execute("SELECT id, title, deadline FROM opp")]
+    con.close()
+    assert sum("[tender: gem:one]" in n["body"] for n in log) == 1
+    old = {"at": time.time() - 15 * 86400, "channel": "app", "title": "Tender Radar: 1 new bid", "body": f"{_day(2)} | GeM | Same title for two tenders (50)"}
+    code = "const ALERT_DAYS" + PAGE[PAGE.index("const ALERT_DAYS") + len("const ALERT_DAYS"):PAGE.index("// the alerts of one run together")]
+    got = _node(tmp_path, f"const S = {{ data: {json.dumps({'notifications': log + [old], 'opps': opps})} }};\n"
+                          "const byId = id => S.data.opps.find(o => o.id === id), relOK = o => o.id !== 'gem:low';\n"
+                          f"{code}\nconsole.log(JSON.stringify([...readAlerts()].map(([id, a]) => [id, a.kind])))")
+    assert sorted(got) == [["gem:long", "New tender"], ["gem:one", "Closing soon"], ["twin:2", "New tender"]]
+
+
+def test_alerts_have_a_place_in_the_bars():
+    assert PAGE.count('data-action="strip" data-quick="alerts" data-sort="newest" data-view="alerts"') == 2  # laptop, phone
+    assert PAGE.count('class="alert-n" hidden') == 2 and "notifDrawer" not in PAGE
+    assert "case 'alerts': if (!S.alerts.has(o.id)) return false; break;" in PAGE
 
 
 # ------------------------------------------------------------------ the tap
-def test_a_tap_opens_the_official_notice(tmp_path):
+def test_a_tap_opens_the_tender_in_the_app_and_the_button_the_notice(tmp_path):
     code = """
 const on = {}, opened = [], shown = [];
 const self = { addEventListener: (n, f) => { on[n] = f; }, location: { origin: 'https://app.example' },
@@ -188,8 +197,8 @@ const tap = async (data, action = '') => { let p; on.notificationclick({ action,
 const push = async d => { let p; on.push({ data: { json: () => d }, waitUntil: x => { p = x; } }); await p; };
 (async () => {
   const d = { url: '/#opp=a', link: 'https://portal.example/1' };
-  await tap(d); await tap(d, 'app'); await tap({ url: '/#inbox' }); await tap({ url: '/#opp=b', link: 'javascript:alert(1)' });
-  await tap({ url: 'https://other.example/' }); refuse = true; await tap(d);
+  await tap(d, 'link'); await tap(d); await tap({ url: '/#inbox' }); await tap({ url: '/#opp=b', link: 'javascript:alert(1)' }, 'link');
+  await tap({ url: 'https://other.example/' }); refuse = true; await tap(d, 'link');
   await push({ title: 't', body: 'b', url: '/#opp=a', link: d.link, tag: 'a' }); await push({ title: 't', body: 'b' });
   console.log(JSON.stringify({ opened, shown: shown.map(o => [o.tag || '', !!o.renotify, o.data, (o.actions || []).length]) }));
 })();"""
@@ -198,17 +207,6 @@ const push = async d => { let p; on.push({ data: { json: () => d }, waitUntil: x
     assert got["opened"] == ["https://portal.example/1", app + "/#opp=a", app + "/#inbox", app + "/#opp=b", app + "/",
                              "https://portal.example/1", app + "/#opp=a"]  # the last two: refused, so the app opens
     assert got["shown"] == [["a", True, {"url": "/#opp=a", "link": "https://portal.example/1"}, 1], ["", False, {"url": "/", "link": ""}, 0]]
-
-
-def test_the_page_says_when_a_link_is_only_the_portal(client):
-    c, A = client
-    con = T.db()
-    _add(con, "x:1", 5)
-    _add(con, "x:2", 5, link="https://eprocure.gov.in/cppp/activeTenders", reference="2027_X_1")
-    con.close()
-    rows = {o["id"]: o for o in c.get("/api/data").json()["opps"]}
-    assert "list_link" not in rows["x:1"] and rows["x:2"]["list_link"] is True
-    assert "o.list_link ? 'Open portal' : 'Open tender'" in PAGE and "Copy number" in PAGE
 
 
 def test_the_reminder_to_turn_alerts_on():

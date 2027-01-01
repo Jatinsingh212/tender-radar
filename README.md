@@ -200,11 +200,10 @@ python -m uvicorn server:app --host 127.0.0.1 --port 8000
 When running `app.py` locally:
 - A background daemon checks scheduled cron expressions or falls back to `refresh_hours = 6`.
 - Triggers desktop notifications (Windows Toast) and Telegram Bot messages.
-- Sends one alert per tender: when a new one is found, and 7, 3 and 1 days before it closes. A tap opens the official
-  notice; where the portal has no page per tender (CPPP, most state portals) it opens the tender in the app, with the
-  number to look for. More than six at once: five alerts and one list. Corrigenda and results are not alerted.
-- Lists only tenders still open. One without a closing date leaves the list three weeks after it was posted (Filters,
-  Other lists, "No closing date").
+- Sends one alert per tender: when a new one is found, and 7, 3 and 1 days before it closes. A tap opens the tender in the
+  app; the alert's "Open tender" button opens the official link. More than six at once: five alerts and one list.
+  Corrigenda and results are not alerted.
+- Shows the alerts of the last two weeks under **Alerts**, each with its tender and link; a number counts those not seen.
 
 ### 2. Cloud Serverless Automation (Vercel Cron)
 Configured in [`tender_dashboard/vercel.json`](tender_dashboard/vercel.json):

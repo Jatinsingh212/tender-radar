@@ -105,9 +105,9 @@ def _nav(start, end="</nav>"):
     return PAGE[i:PAGE.index(end, i)]
 
 
-def test_design_11_three_lists_on_phone_and_laptop():
-    # owner, 2026-12-28: "do 11", then "Build number 11": New, Closing and Saved, and nothing else in the bar
-    views = ["open", "soon", "starred"]
+def test_design_11_lists_on_phone_and_laptop():
+    # owner, 2026-12-28: "do 11", then "Build number 11"; 2027-01-01: "the app must show" the alerts
+    views = ["open", "soon", "alerts", "starred"]
     assert re.findall(r'data-view="(\w+)"', _nav('<nav class="bottom-nav"')) == views
     assert re.findall(r'data-view="(\w+)"', _nav('<nav class="top-tabs"')) == views
     assert '<aside class="sidebar"' not in PAGE and "bidStrips" not in PAGE and "statStrip" not in PAGE
@@ -121,7 +121,7 @@ def test_everything_else_is_in_the_menu():
     menu = _nav('id="menuSheet"', "</aside>")
     assert re.findall(r'data-action="tab" data-tab="(\w+)" hidden|data-tab="(\w+)"><', menu) \
         == [("automation", ""), ("", "docs"), ("", "regions"), ("", "coverage"), ("", "automation")]
-    for action in ("refresh", "notif", "review-all", "install", "sign-out"):
+    for action in ("refresh", "review-all", "install", "sign-out"):
         assert f'data-action="{action}"' in menu, action
     assert "$('menuErr').hidden = !errs.length;" in PAGE
 
@@ -192,11 +192,11 @@ def test_an_empty_list_says_what_to_remove():
 
 def test_back_button_closes_a_sheet_instead_of_leaving():
     assert "function sheetOpened() { if (!sheetHist) { sheetHist = true; history.pushState({ sheet: 1 }, ''); } }" in PAGE
-    assert "window.addEventListener('popstate', () => { if (!sheetHist) return; sheetHist = false; closeDrawer(); closeNotif(); closeFilters(); closeMenu(); });" in PAGE
-    for opener in ("function openDrawer(id, auto = false) {", "function openNotif() {", "function openFilters(k = 'all') {", "function openMenu() {"):
+    assert "window.addEventListener('popstate', () => { if (!sheetHist) return; sheetHist = false; closeDrawer(); closeFilters(); closeMenu(); });" in PAGE
+    for opener in ("function openDrawer(id, auto = false) {", "function openFilters(k = 'all') {", "function openMenu() {"):
         body = PAGE[PAGE.index(opener):PAGE.index("\n}\n", PAGE.index(opener))]
         assert "sheetOpened();" in body, opener
-    for closer in ("function closeDrawer(force = false) {", "function closeNotif() {", "function closeFilters() {", "function closeMenu() {"):
+    for closer in ("function closeDrawer(force = false) {", "function closeFilters() {", "function closeMenu() {"):
         body = PAGE[PAGE.index(closer):PAGE.index("\n}\n", PAGE.index(closer))]
         assert "overlayClosed();" in body, closer
     assert "sheetClosed(); }" in PAGE[PAGE.index("function overlayClosed() {"):PAGE.index("function openFilters(k = 'all') {")]
@@ -205,13 +205,13 @@ def test_back_button_closes_a_sheet_instead_of_leaving():
     opp = next(line for line in route.splitlines() if "h.startsWith('opp=')" in line)
     inbox = next(line for line in route.splitlines() if "h === 'inbox'" in line)
     assert opp.index("history.replaceState") < opp.index("openDrawer(id)")
-    assert inbox.index("history.replaceState") < inbox.index("openNotif()")
+    assert "S.quick = 'alerts'" in inbox and inbox.index("history.replaceState") < inbox.index("navigateTab(")
 
 
 def test_swipe_down_closes_any_open_sheet():
     assert "e.target.closest('.sheet.open .drawer-head, .sheet.open .handle')" in PAGE
     assert "if (dy > 90) ACTIONS.close();" in PAGE
-    assert "  close: () => { closeDrawer(); closeNotif(); closeFilters(); closeMenu(); }," in PAGE
+    assert "  close: () => { closeDrawer(); closeFilters(); closeMenu(); }," in PAGE
 
 
 def test_app_icon_badge_only_where_the_browser_has_one():
@@ -227,7 +227,7 @@ def test_settings_tables_stack_on_a_phone():
 
 
 def test_saved_install_details_are_dropped_with_the_old_cache():
-    assert "const CACHE_NAME = 'tender-radar-v20'" in SW
+    assert "const CACHE_NAME = 'tender-radar-v21'" in SW
     assert "'/manifest.json'" in SW
 
 

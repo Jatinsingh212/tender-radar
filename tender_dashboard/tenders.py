@@ -2100,8 +2100,8 @@ VAPID_SUBJECT = os.environ.get("VAPID_SUBJECT", "https://tender-radar-tau.vercel
 
 def send_push(con, title, body, url="/", device=None, link="", tag=""):
     """Web push to every subscribed phone/browser (works with the app closed), or only to one device type
-    (e.g. "Android"). Expired subscriptions are removed. link: the official notice, which a tap opens (url, a place in
-    the app, is for alerts without one); tag: a later alert about the same tender takes the place of the earlier."""
+    (e.g. "Android"). Expired subscriptions are removed. url: the place in the app a tap opens; link: the official
+    notice, a button of its own on the alert; tag: a later alert about a tender takes the place of the earlier."""
     subs = con.execute("SELECT endpoint, sub FROM push_sub" + (" WHERE device=?" if device else ""),
                        (device,) if device else ()).fetchall()
     if not subs:
@@ -2134,8 +2134,9 @@ def send_push(con, title, body, url="/", device=None, link="", tag=""):
 def notify(cfg, title, body, con=None, desktop=None, telegram=None, push=None, url="/", link="", tag=""):
     """Send desktop, Telegram and phone push notifications and log the outcome. Returns [(channel, ok, error)].
 
-    Every alert is always written to the in-app inbox (channel "app") so the notification is never lost when
-    an external channel is not configured or a phone has not subscribed yet."""
+    Every alert is always written to the in-app list (channel "app") so the notification is never lost when
+    an external channel is not configured or a phone has not subscribed yet. tag: the tender the alert is about; the
+    list keeps it in the last line, "[tender: <id>]", and the page shows that tender (readAlerts)."""
     ncfg = cfg.get("notify", {})
     results = [("app", True, "")]
     if (ncfg.get("desktop", True) if desktop is None else desktop) and not SERVERLESS:
@@ -2167,8 +2168,9 @@ def notify(cfg, title, body, con=None, desktop=None, telegram=None, push=None, u
             results.append(("push", False, f"{type(e).__name__}: {e}"[:160]))
     try:
         for ch, ok, err in results:
+            text = (body if ok else f"{body}\n[failed: {err}]")[:8000]
             con.execute("INSERT INTO notify_log (at, channel, title, body, ok) VALUES (?, ?, ?, ?, ?)",
-                        (time.time(), ch, title, (body if ok else f"{body}\n[failed: {err}]")[:8000], 1 if ok else 0))
+                        (time.time(), ch, title, f"{text}\n[tender: {tag}]" if tag and ch == "app" else text, 1 if ok else 0))
         con.commit()
     finally:
         if own:
@@ -2226,7 +2228,7 @@ ALERT_EACH_SECS = 30  # ... and so do the rest when the push service answers slo
 
 
 def _notify_each(cfg, more, lines, con, ids, each, **channels):
-    """One alert per tender, whose tap opens that tender (owner, 2027-01-01: links, and an alert when a tender opens or
+    """One alert per tender, whose tap opens that tender in the app (owner, 2027-01-01: an alert when a tender opens or
     closes). each: (title, body, official link) beside lines and ids. Returns how many lines were delivered."""
     own, started, sent = len(each) if len(each) <= ALERT_EACH + 1 else ALERT_EACH, time.time(), 0
     for head, body, link in each[:own]:
@@ -2304,7 +2306,7 @@ POLICY_TEXT = {
 GOODS_NEGATIVE = ["supply of", "supply and installation", "procurement of goods", "hardware", "printing", "books"]
 P5_KINDS = {"CS", "RFP - Request for proposal"}
 ALERT_COLUMNS = ("id,title,deadline,relevance,alerted_deadline,source,location,scope,authority,kind,first_seen,"
-                 "notice_type,parent_id,link_rule,published,deadline_at,link,reference")
+                 "notice_type,parent_id,link_rule,deadline_at,link")
 REISSUE_RULES = ("reissue", "same", "stage")  # a row that repeats a procurement already seen (identity.relink)
 
 
@@ -2362,9 +2364,8 @@ def policy_text(cfg, what="reminders"):
 
 
 def select_new_bids(con, cfg, new_ids, policy=None):
-    """The new tenders that get a new-bid alert: open, alert-worthy (alert_worthy), passing the policy and not an old
-    notice without a closing date (a newly added site brings in years of them); closing soonest first. Shared by
-    refresh(), the preview and the shadow log (plan Phase 6 item 1)."""
+    """The new tenders that get a new-bid alert: open, alert-worthy (alert_worthy) and passing the policy; closing
+    soonest first. Shared by refresh(), the preview and the shadow log (plan Phase 6 item 1)."""
     if not new_ids:
         return []
     pol, min_rel = alert_policy(cfg, "new")
@@ -2373,7 +2374,6 @@ def select_new_bids(con, cfg, new_ids, policy=None):
                        "AND status='open' ORDER BY (deadline=''), deadline, relevance DESC", list(new_ids)).fetchall()
     suppress = event_switches(cfg)["suppress_reissue"]
     return [r for r in rows if alert_worthy(cfg, r) and policy_eligible(r, pol, min_rel)
-            and not lifecycle.undated_old(r["deadline"], r["published"], r["first_seen"])
             and not (suppress and (r["link_rule"] or "") in REISSUE_RULES)]
 
 
@@ -2426,12 +2426,10 @@ def _closing_words(r):
 
 
 def _alert_body(r):
-    """What an alert says under its title: the tender, who issued it and, where the portal has no page of the tender's
-    own, the number to look for there."""
-    link = lifecycle.direct_link(r["link"])
+    """(what an alert says under its title: the tender and who issued it, the tender's link)."""
+    link = str(r["link"] or "").strip()
     who = ", ".join(x for x in (r["authority"] or r["source"], r["location"]) if x)
-    ref = f"Tender no. {r['reference']}" if not link and r["reference"] else ""
-    return "\n".join(x for x in (short_title(r)[:180], who[:90], ref[:90]) if x), link
+    return "\n".join(x for x in (short_title(r)[:180], who[:90]) if x), link if re.match(r"https?://", link, re.I) else ""
 
 
 def new_alert(r):

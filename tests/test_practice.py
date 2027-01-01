@@ -236,10 +236,10 @@ def test_v2_itself_is_unchanged():
 
 
 def test_the_page_has_the_link_and_one_window_for_closing_soon():
-    # "Closing soon" was a sidebar list; since design 11 (owner, 2026-12-28) it is one of the three tabs
+    # "Closing soon" was a sidebar list; since design 11 (owner, 2026-12-28) it is a tab of its own
     assert PAGE.count('data-quick="soon" data-sort="deadline" data-view="soon"') == 2      # laptop and phone
     drawer = PAGE[PAGE.index('id="drawer"'):PAGE.index("<!-- menu:")]
     assert 'id="dLink" target="_blank" rel="noopener noreferrer">Open tender' in drawer    # the official link, in words
     assert "const _lk = safeUrl(o.link);" in PAGE and "safeUrl(o.link) ? `<a class=\"${cls}\"" in PAGE   # never a javascript: address
-    assert "n <= 7;" not in PAGE and PAGE.count("closesIn(o, S.soonDays)") >= 2
+    assert "n <= 7;" not in PAGE and PAGE.count("closesIn(o, S.soonDays)") == 1
     assert "store.get('sort', 'newest')" in PAGE and "store.set('prefs_v', '3')" in PAGE   # newest first for everyone
