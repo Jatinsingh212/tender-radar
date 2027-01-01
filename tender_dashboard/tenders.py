@@ -1305,6 +1305,7 @@ def fetch_gem(progress, cfg):
                     raise
 
     token, asked = "", 0  # asked: older pages read in this run
+    read, gaps = set(), {}  # (word, page) read in this run; {word: the page where its new bids were left}
     main = [kw for kw in kws if kw in practice.SEARCH_ALWAYS]
     others = [kw for kw in kws if kw not in main]
     order = list(dict.fromkeys([*practice.SEARCH_ALWAYS, *others, *practice.SEARCH_ROTATE]))  # for the older pages
@@ -1346,6 +1347,7 @@ def fetch_gem(progress, cfg):
                     raise OutcomeError("INTEGRATION_ERROR", "unexpected_answer",
                                        "the GeM search answer has no response.response block")
                 searches_ok += 1
+                read.add((kw, page))
                 return docs, _gem_total(data)
             except Exception as e:
                 fail = failure_of(e)
@@ -1355,14 +1357,15 @@ def fetch_gem(progress, cfg):
         return None
 
     def keep(kw, docs):
-        """Add a page's bids to the result; returns how many of them are new to us."""
+        """Add a page's bids to the result; returns how many of them were not stored before this run. One that another
+        word has brought in this run counts too: the bids after it may be new as well."""
         fresh = 0
         for d in docs:
             bid_no = _gem_first(d, "b_bid_number")
+            fresh += bool(bid_no) and f"gem:{bid_no}" not in known
             if not bid_no or bid_no in seen:
                 continue
             seen.add(bid_no)
-            fresh += f"gem:{bid_no}" not in known
             is_ra = "/R/" in bid_no
             doc_id = _gem_first(d, "b_id_parent") if is_ra else _gem_first(d, "b_id")
             end_dt = _gem_first(d, "final_end_date_sort")
@@ -1410,14 +1413,26 @@ def fetch_gem(progress, cfg):
             progress(f"GeM: {kw} (p{page})", (kws.index(kw) + page / pages_of[kw]) / len(kws))
             got = ask(kw, page)
             if got is None:
-                return
+                break
             fresh = keep(kw, got[0])
             if kw in unread:
                 unread.remove(kw)
             if note(kw, page, *got) or not fresh:
+                gaps.pop(kw, None)
                 return  # newest-first: nothing new means stop paging
             time.sleep(2)  # be polite to GeM
             page += 1
+        if page > 1:
+            gaps[kw] = page  # a dropped page, the page limit or the time: new bids are left
+
+    def keep_gaps():
+        """A word's list with new bids left counts as not read: older() goes on there, in this run or the next. Page 1
+        would not show it next time, as its bids are stored by then."""
+        while lists is not None and gaps:
+            kw, page = gaps.popitem()
+            e = lists.setdefault(kw, {})
+            e.pop("whole", None)
+            e["next"] = min(int(e.get("next") or page), page)
 
     def older(words):
         """Each word's list on to its end, a word at a time, from the page where the last run stopped."""
@@ -1426,8 +1441,8 @@ def fetch_gem(progress, cfg):
             if read_whole(kw) or any(k == kw for k, _ in failed):
                 continue
             page = int((lists.get(kw) or {}).get("next") or 1)
-            if kw not in kws:
-                page = max(1, page - 1)  # closed bids leave the list, which moves the others up
+            if page > 1 and (kw, page - 1) not in read:
+                page -= 1  # left there by an earlier run; closed bids leave the list, which moves the others up
             while asked < GEM_OLDER_PAGES and time.time() <= until:
                 progress(f"GeM: {kw} (older, p{page})", 1.0)
                 got = ask(kw, page)
@@ -1466,11 +1481,13 @@ def fetch_gem(progress, cfg):
                     del failed[(kw, page)]
                     newest(kw, page)
             if lists is not None:  # round 3: the rest of each word's list
+                keep_gaps()
                 older(lists_of)
     except Exception as e:
         if not out and not searches_ok:
             raise  # nothing fetched: report the failure
         failed[("run", 0)] = failure_of(e)  # keep what was fetched, and say why the run stopped early
+    keep_gaps()
     if lists is not None:
         gem_cfg["report"] = {"unread": unread, "older": [kw for kw in order if not read_whole(kw)]}
     late = sum(1 for kw in unread if not any(k == kw for k, _ in failed))  # no time left for them

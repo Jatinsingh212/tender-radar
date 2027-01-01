@@ -25,6 +25,8 @@ now we have solved the problem before i give it to him".
 - `tenders.fetch_gem`, three rounds: new bids until a page brings nothing new; the failed searches again after a pause; then every
   word's list on to its end, from where the last run stopped (meta `gem_search`), again after 3 days (main words) or 7.
 - 70 s in a daily run. The catch-up updates go on with GeM until nothing is left (`catchup_plan`: `unread`, `older`), then stop.
+- A list whose new bids were not all read (a page that stayed dropped, more than the page limit, no time left) counts as not read,
+  and the reading goes on at that page. Page 1 alone would say "nothing new" next time, because its bids are stored by then.
 - The list says "GeM could not be read" when its main word failed, although other searches worked.
 - `practice._VAGUE`: the choices of GeM's form name no subject, so the buyer decides. "Transaction structuring" and "mid term
   evaluation" are subjects. On 5,997 stored rows this adds one tender, of DPIIT.
@@ -47,6 +49,9 @@ to its end (`whole`); `last_refresh.sources` names what is left (`unread`, `olde
 latest first, each with a line such as "Closing soon alert, 1 Jan, 08:59"; the rest follows by the day it was posted. Each tender
 appears once. The filters and search work on it as before; with another sort order the line stays and the group does not. An alert
 for a list of tenders (`/#inbox`) opens New. Page and service worker version 22.
+
+**Evidence.** Full suite: 745 passed, 1 skipped. Deployed 2027-01-01 (`71b3279`) to both addresses: page `e422f3fab429`, version 22,
+health ok. The live list of 27 tenders shows the groups "Alerts" and "Earlier".
 
 **Roll back.** Revert, with a page number higher than the live one, and deploy both addresses.
 

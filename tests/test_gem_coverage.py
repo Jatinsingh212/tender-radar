@@ -116,6 +116,39 @@ def test_a_word_that_stays_dropped_is_reported_and_comes_first_next_time(tmp_db,
     assert others[0] == word and cur["report"]["unread"] == []
 
 
+def test_a_later_page_that_stays_dropped_is_read_in_the_next_run(tmp_db, monkeypatch):
+    """Page 1's new bids are stored by then, so page 1 alone would say "nothing new"."""
+    monkeypatch.setattr(T, "SERVERLESS", True)
+    gem = Gem(monkeypatch, _bids(consultants=40))
+    _run()
+    gem.bids, gem.drop = _bids(consultants=25, first=1000) + gem.bids, lambda n, kw, page: (kw, page) == ("consultants", 2)
+    n, cur = _run()
+    assert n == 50 and "consultants" in cur["report"]["older"] and "consultants" not in cur["report"]["unread"]
+    gem.drop = lambda n, kw, page: False
+    n, cur = _run()
+    assert n == 65 and cur["report"] == {"unread": [], "older": []}
+
+
+def test_more_new_bids_than_the_page_limit_are_all_found(tmp_db, monkeypatch):
+    gem = Gem(monkeypatch, _bids(consultants=40))
+    _run()
+    gem.bids = _bids(consultants=95, first=1000) + gem.bids  # 6 pages are 60
+    n, cur = _run()
+    assert n == 135 and cur["report"]["older"] == []
+
+
+def test_bids_two_words_share_do_not_hide_the_ones_after_them(tmp_db, monkeypatch):
+    gem = Gem(monkeypatch, _bids(consultants=5))
+    _run()
+    both = [(f"GEM/2026/B/{2000 - i}", "Hiring of Consultants - Consultancy for roads", "Ministry of Coal", "2099-01-01") for i in range(10)]
+    only = [(f"GEM/2026/B/{1900 - i}", "Consultancy of another kind", "Ministry of Coal", "2099-01-01") for i in range(4)]
+    gem.bids = both + only + gem.bids
+    _run()
+    con = T.db()
+    assert con.execute("SELECT COUNT(*) FROM opp WHERE title LIKE 'Consultancy of another kind%'").fetchone()[0] == 4
+    con.close()
+
+
 def test_an_extended_closing_date_is_noticed(tmp_db, monkeypatch):
     gem = Gem(monkeypatch, _bids(consultants=60, end="2098-01-01"))
     _run()
