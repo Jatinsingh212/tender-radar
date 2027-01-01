@@ -27,6 +27,11 @@ corrigenda. CPPP and state-portal links open the portal, not the tender, and the
 - The page says when alerts are off or blocked on a device; closing that message hides it for a week.
 - Page and service worker version 20.
 
+**Evidence.** Full suite: 759 passed, 1 skipped (new: `tests/test_one_alert_each.py`). Deployed 2027-01-01 (`84ac3d8`) to both
+addresses after the limits check (softBlock None; Fast Origin Transfer 1.77 of 10 GB; Active CPU 40 min of 4 h): page
+`9d86f2f921fe`, `tender-radar-v20` on both. Live list, read only: 10 tenders (27 before), 7 with a link to the tender itself and 3
+to the portal. No real push has been sent with the new format yet.
+
 **Not changed.** Where and how often sites are read. Vercel's fair-use page names scrapers as "never fair use" and its free plan
 is for non-commercial use (both read on 2027-01-01; told to the owner).
 
