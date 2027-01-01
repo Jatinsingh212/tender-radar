@@ -313,6 +313,7 @@ Line numbers refer to the code as of 2026-11-28 17:57.
     word. Any change to `practice.py` rescores the stored rows at the next refresh (`rules_hash`).
   - Rows not rescored yet are judged when read (`by_practice`) and when alerting (`policy_eligible`), so the list is
     right immediately after a deploy; rows the new rules ADD appear after the next refresh.
+  - GeM finds a bid when ANY word of a search matches, so every search is ONE word (2027-01-01; two words bring taxis).
   - GeM's search words come from `practice.SEARCH_ALWAYS` / `SEARCH_ROTATE`, not `[gem] keywords`: a cloud run takes
     `CLOUD_SLICE` of the second list (rotation group `gem`), the PC all of it. CPPP rows of an area are kept whatever
     `[cppp] keywords` say.

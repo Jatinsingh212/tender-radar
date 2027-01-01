@@ -103,6 +103,34 @@ def test_a_consultancy_without_a_subject_goes_by_its_buyer():
     assert _s(vague, "GeM", "Ministry of Coal / COAL INDIA LIMITED")[0] < 25
 
 
+@pytest.mark.parametrize("title, authority, area", [
+    # on GeM on 2027-01-01 and left out until then: only the choices of GeM's own form, so the buyer decides
+    (HC + "As per the attached RFP; DPR,RFP Preparation & Bid Process Management, Market/Research Analyst, As per the attached "
+     "RFP; Yes; Hybrid(As specified in scope of work) (GEM/2026/B/8409385)",
+     "Ministry of Commerce and Industry / Department for Promotion of Industry & Internal Trade", P.INDUSTRY),
+    (HC + "Management Consultants; Project Management, Program Design, Strategy Consultant, Organizational Restructuring / "
+     "Design; Yes; Onsite (GEM/2026/B/8370646)", "Ministry of Skill Development and Entrepreneurship / NA", P.STARTUP),
+    ("Hiring of Consultants - Per Person Per Month Based - Management Consultants; Project Management; As per RFP; NA,Hiring of "
+     "Consultants - Per Person Per Month Based - Team Leader; As per RFP; As Per RFP; Yes (GEM/2026/B/8195796)",
+     "Ministry of Commerce and Industry / Department for Promotion of Industry & Internal Trade", P.INDUSTRY),
+    # a subject the word lists did not have
+    ("Hiring of Consultancy Services - Percentage based - Selection of Consulting Agency for Feasibility Assessment , Master Concept "
+     "Design , and Transaction Structuring of 100 Wayside Amenities in UP; As per RFP; No", "Planning Department Uttar Pradesh", P.INDUSTRY),
+    ("Survey or Market Research Services/ Program evaluation or assessment survey services/Feedback Survey - Mid Term Evaluation of "
+     "PMKSY WDC 2 Projects; Quantitative & Qualitative", "General Administration Department Gujarat", P.ENABLE),
+])
+def test_consultancies_of_our_buyers_that_were_left_out(title, authority, area):
+    score, areas, bd = _s(title, "GeM", authority)
+    assert score >= 25 and area in areas, bd["why_not"]
+
+
+def test_a_real_subject_outside_the_areas_is_not_taken_for_a_vague_one():
+    dpiit = "Ministry of Commerce and Industry / Department for Promotion of Industry & Internal Trade"
+    for title in ("Technology Consultants; Information Security; Yes; Hybrid", "Subject Matter Experts; Traffic signal planning; No",
+                  "Interior design of the office; As per RFP; No"):
+        assert _s(HC + title, "GeM", dpiit)[0] < 25, title
+
+
 def test_boilerplate_in_the_scope_is_not_a_subject():
     scope = "MSEs and Startups are exempt from EMD. Make in India preference applies."
     assert _s("Consultancy for tank cleaning methodology", "CPPP", scope=scope)[0] < 25
@@ -169,26 +197,32 @@ def test_rows_not_rescored_yet_are_judged_when_read(client):
 # ------------------------------------------------------------------ the searches
 def test_gem_searches_cover_every_word_over_a_few_cloud_runs():
     seen, start = set(), 0
-    for run in range(4):
+    for run in range(-(-len(P.SEARCH_ROTATE) // P.CLOUD_SLICE)):
         words, start = P.gem_searches(P.CLOUD_SLICE, start)
-        assert set(P.SEARCH_ALWAYS) <= set(words) and len(words) == len(P.SEARCH_ALWAYS) + P.CLOUD_SLICE
-        assert sum(n or 1 for n in words.values()) <= 22   # about 4 s each: well inside the run's 190 s
+        assert list(words)[:len(P.SEARCH_ALWAYS)] == list(P.SEARCH_ALWAYS) and len(words) == len(P.SEARCH_ALWAYS) + P.CLOUD_SLICE
         seen |= set(words)
-    assert set(P.SEARCH_ROTATE) <= seen and len(set(P.SEARCH_ROTATE)) == len(P.SEARCH_ROTATE)
+    assert set(P.SEARCH_ROTATE) <= seen and len(set(P.SEARCH_ROTATE)) == len(P.SEARCH_ROTATE) and len(seen) <= 55
     assert set(P.gem_searches()[0]) == set(P.SEARCH_ALWAYS) | set(P.SEARCH_ROTATE)   # the PC searches them all
 
 
-def test_the_gem_step_uses_them_and_moves_on_only_after_an_answer(monkeypatch):
+def test_every_gem_search_is_one_word():
+    """GeM finds a bid when any word matches: two words bring what either has ("hiring of consultants": taxis)."""
+    words = [*P.SEARCH_ALWAYS, *P.SEARCH_ROTATE]
+    assert all(re.fullmatch(r"[A-Za-z]+", w) for w in words) and not {"hiring", "services", "service"} & {w.lower() for w in words}
+    assert {"consultants", "consultancy", "consultant", "evaluation"} <= set(P.SEARCH_ALWAYS)
+
+
+def test_the_gem_step_uses_them_and_moves_on_only_after_an_answer(tmp_db, monkeypatch):
     calls = []
     monkeypatch.setattr(T, "fetch_gem", lambda p, cfg: calls.append(cfg["gem"]) or [])
     cfg = {"gem": {"enabled": True, "keywords": ["gloves"], "pages_per_keyword": 2}}
     cur = {"start": 0}
     T.fetch_gem_step(None, cfg, cur)
-    assert "gloves" not in calls[0]["keywords"] and calls[0]["pages"]["hiring of consultants"] == 4
-    assert calls[0]["pages_per_keyword"] == 2 and cur["next"] == 0 and cfg["gem"]["keywords"] == ["gloves"]
+    assert "gloves" not in calls[0]["keywords"] and calls[0]["pages"]["consultants"] == 6
+    assert cur["next"] == 0 and cfg["gem"]["keywords"] == ["gloves"]
     monkeypatch.setattr(T, "SERVERLESS", True)
     T.fetch_gem_step(None, cfg, cur)
-    assert calls[1]["pages_per_keyword"] == 1 and cur["next"] == P.CLOUD_SLICE
+    assert len(calls[1]["keywords"]) == len(P.SEARCH_ALWAYS) + P.CLOUD_SLICE and cur["next"] == P.CLOUD_SLICE
     monkeypatch.setattr(T, "fetch_gem", lambda p, cfg: (_ for _ in ()).throw(OSError("down")))
     cur = {"start": 5}
     with pytest.raises(OSError):

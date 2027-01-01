@@ -5,6 +5,40 @@ it back.
 
 ---
 
+## 2027-01-01 (evening run): GeM was mostly not being read
+
+**Instruction.** Owner: "my manager is still using gem site for all the tenders, and this app was not able to do the work, check if
+now we have solved the problem before i give it to him".
+
+**Answer: no. Found in the live data (read only; GeM itself was not asked).**
+1. **Searches of several words.** GeM finds a bid when ANY word of the search stands, as a whole word, in its title or its buyer's
+   name. Since 2026-12-28 the main search was "hiring of consultants": of its 77 new bids 9 were consultancies, the rest taxis,
+   buses and trucks. "Skill development", "smart city", "export promotion" brought nothing of theirs. The word it replaced,
+   "consultancy", had 101 of 126. "Consultants", the word of GeM's main category, had never been searched alone.
+2. **Dropped connections.** In the run of 1 January 11 of 19 GeM searches failed, and the run counted as read.
+3. **Only the newest pages** were ever read, so a bid missed once stayed missed, and an extended closing date was not noticed.
+4. **Hidden by the filter.** Titles made only of the choices of GeM's form ("Management Consultants; Project Management; As per
+   RFP") from our own buyers: two were open that day, from DPIIT (GEM/2026/B/8409385) and the skills ministry (GEM/2026/B/8370646).
+
+**Done.**
+- `practice.SEARCH_ALWAYS` / `SEARCH_ROTATE`: one word per search; the words of GeM's consultancy categories in every run.
+- `tenders.fetch_gem`, three rounds: new bids until a page brings nothing new; the failed searches again after a pause; then every
+  word's list on to its end, from where the last run stopped (meta `gem_search`), again after 3 days (main words) or 7.
+- 70 s in a daily run. The catch-up updates go on with GeM until nothing is left (`catchup_plan`: `unread`, `older`), then stop.
+- The list says "GeM could not be read" when its main word failed, although other searches worked.
+- `practice._VAGUE`: the choices of GeM's form name no subject, so the buyer decides. "Transaction structuring" and "mid term
+  evaluation" are subjects. On 5,997 stored rows this adds one tender, of DPIIT.
+- GeM documents are fetched only for bids the page shows and for consultancies without a subject, not for taxis.
+
+**How to see that it is complete.** `meta gem_search` keeps per word how many bids GeM has (`total`) and when the list was last read
+to its end (`whole`); `last_refresh.sources` names what is left (`unread`, `older`).
+
+**Not solved.** A consultancy titled only "As per ATC" from another buyer stays out: only its document says what it is.
+
+**Roll back.** Revert and deploy.
+
+---
+
 ## 2027-01-01 (night): The alerts in New, not in a tab of their own
 
 **Instruction.** Owner: "don't make an alert tab, show them in new tab".

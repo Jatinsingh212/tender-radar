@@ -413,16 +413,16 @@ def test_a_step_that_would_not_fit_waits(tmp_db, monkeypatch):
     cfg = {"refresh": {"budget_secs": 100}, "notify": {"deadlines": {"enabled": False}}}
     monkeypatch.setattr(T, "load_config", lambda: cfg)
     monkeypatch.setattr(T, "refresh_steps", lambda cfg, cursors=None: [
-        (n, True, lambda p, n=n: order.append(n) or []) for n in ("World Bank", "GeM", "UNDP")])
+        (n, True, lambda p, n=n: order.append(n) or []) for n in ("World Bank", "CPPP", "GeM", "UNDP")])
     con = T.db()
-    T.save_health(con, [("GeM", T.next_health(None, "SUCCESS_WITH_RESULTS", count=5, secs=150.0))])  # took 150 s
+    T.save_health(con, [(n, T.next_health(None, "SUCCESS_WITH_RESULTS", count=5, secs=150.0)) for n in ("CPPP", "GeM")])  # took 150 s
     con.commit()
     con.close()
     T.refresh()
-    assert order == ["World Bank", "UNDP"]
+    assert order == ["World Bank", "GeM", "UNDP"]  # GeM keeps to its own limit, whatever it took last time
     con = T.db()
     meta = json.loads(con.execute("SELECT v FROM meta WHERE k='last_refresh'").fetchone()[0])
-    assert meta["not_run"] == ["GeM"]
+    assert meta["not_run"] == ["CPPP"]
     con.close()
 
 

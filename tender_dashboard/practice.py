@@ -82,7 +82,7 @@ CORE = {
         r"make in india", r"production linked incentive", r"pli scheme", r"msmes?", r"mses?",
         r"micro small( and| &)? medium", r"cluster (development|based|stud(y|ies)|mapping|diagnostics?)", r"common facility cent(re|er)",
         r"enterprise development", r"smart cit(y|ies)", r"ppp", r"public private partnerships?",
-        r"transaction advis(or|er|ory)s?( services)?", r"viability gap", r"asset moneti[sz]ation",
+        r"transaction advis(or|er|ory)s?( services)?", r"transaction structuring", r"viability gap", r"asset moneti[sz]ation",
         r"(logistics|textile|apparel|food|pharma|bulk drug|medical devices?|electronics|jewellery|agro|toy|leather|"
         r"chemical|plastic|film|mega|plug and play|petrochemical|semiconductor) (parks?|cit(y|ies)|hubs?)",
         r"capital (programmes?|programs?|projects?) (advisory|management|monitoring)",
@@ -115,7 +115,7 @@ CORE = {
 BROAD = {
     COMPETE: [r"economic"],
     ENABLE: [r"polic(y|ies)", r"governance", r"reforms?", r"capacity (building|development)",
-             r"impact (assessment|evaluation)", r"third party evaluation",
+             r"impact (assessment|evaluation)", r"third party evaluation", r"(mid|end) (term|line) evaluation",
              r"(evaluation|assessment|review) (study )?of [a-z0-9 ,&'()]{0,80}(schemes?|programmes?|programs?|mission|yojana|"
              r"polic(y|ies)|act|order)", r"(scheme|programme|program|policy) (evaluation|assessment|review)",
              r"(programme|program|project) (management|monitoring) unit", r"pmu", r"technical support unit",
@@ -244,14 +244,21 @@ _PROMOTER = re.compile(r"invest|industrial|export|smart city|skill|msme|small in
 # GeM's service categories: the words before the dash describe the category, not the tender.
 _GEM_ADVISORY = re.compile(r"^\s*(hiring of consultants?|hiring of consultancy services?|consultants?|"
                            r"survey or market research services?[^-]*|csr project monitoring[^-]*)\s*"
-                           r"(-\s*(milestone/deliverable|percentage|lump ?sum|manpower)[^-]*based\s*)?-\s*", re.I)
+                           r"(-\s*(milestone/deliverable|percentage|lump ?sum|manpower|per person per month)[^-]*based\s*)?-\s*", re.I)
+_GEM_NEXT = re.compile(r",\s*hiring of consultan(ts|cy services?)\s*-\s*[a-z/ ]{0,40}based\s*-\s*", re.I)  # a second post of the bid
 _GEM_PLAIN = re.compile(r"(custom bid for services|facility management services?\s*-\s*lump ?sum based|"
                         r"hiring of third[- ]party inspection agency|financial advisory services?|outsourcing delivery of public service as a project)\s*-\s*", re.I)
 _GEM_REVENUE = re.compile(r"revenue based services|h1 evaluation", re.I)
-_VAGUE = re.compile(r"(gem/\d{4}/[br]/\d+|consultan(cy|ts?)( services?| support)?|management|project|managment|programme|"
-                    r"subject matter|functional|experts?|as per|scope of work|scope|rfp|atc|tor|t&c|terms and conditions|enclosed|specified|"
-                    r"hybrid|onsite|offsite|on site|off site|yes|no|not applicable|others?|quantitative|qualitative|buyer|bid|"
-                    r"document|attached|details?|of|and|in|the|for|preparation|process|dpr|services?|hiring|agency|\d+|[^a-z ])", re.I)
+# Words of a title that name no subject: "as per RFP", and the choices of GeM's own form (kind of consultant, field of
+# work, place, qualification). A bid of DPIIT made only of these was left out until 2027-01-01.
+_VAGUE = re.compile(r"(?<![a-z])(?:consultan(?:cy|ts?)(?: services?| support)?|consulting|management|managment|projects?|program(?:me)?s?|"
+                    r"program design|strategy consultants?|organi[sz]ation(?:al)?(?: restructuring| change| design)*|"
+                    r"market(?: research)?(?: analysts?)?|research analysts?|contract management|financial management|procurement|"
+                    r"team leader|support staff|(?:senior|mid|junior) level|(?:post )?graduate|domain|knowledge|expertise|with|"
+                    r"subject matter|functional|experts?|as per|scope of work|scope|rfp|rfq|nit|atc|tor|t&c|terms and conditions|tender|"
+                    r"enclosed|specified|hybrid|onsite|offsite|on site|off site|yes|no|na|undefined|not applicable|others?|"
+                    r"quantitative|qualitative|buyer|bid|documents?|attached|details?|of|and|in|the|for|preparation|process|"
+                    r"dpr|services?|hiring|agency|firms?)(?![a-z])|[^a-z ]", re.I)
 _CLEAN = [(re.compile(p), " ") for p in (
     r"\bsocio economic\b", r"\btechno (economic|commercial|financial)\b",
     r"\b(for|under|through|of) (the )?gem portal\b",
@@ -295,7 +302,7 @@ def score_v3(title, scope="", authority="", kind="", docs="", source="", base=No
         return out("revenue contract (shop, parking, lease)")
     if base["hard"] or base["kind_goods"] or base["gem_goods"] or gem_list:
         return out("goods, works or a non-consulting service")
-    bare = _GEM_PLAIN.sub("", _GEM_ADVISORY.sub("", v2.GEM_REF.sub("", title)))
+    bare = _GEM_NEXT.sub("; ", _GEM_PLAIN.sub("", _GEM_ADVISORY.sub("", v2.GEM_REF.sub("", title))))
     tt = _text(bare)
     if _find(NOT_A_TENDER, tt):
         return out("a result, report or plan, not a tender")
@@ -364,28 +371,30 @@ def judge(title, scope="", authority="", kind="", docs="", source="", base=None)
     return final, areas, {"v3": final, "areas": areas, "why": drivers(bd)}
 
 
-# What GeM is searched for (one request per word and page). EVERY run searches the first list, with the pages given:
-# GeM files advisory bids under "Hiring of Consultants" or "Hiring of Consultancy Services", so those two, read deep and
-# newest first, find most of them. A cloud run has a time budget: it takes a slice of the second list, one page per
-# word, and the next run goes on from there.
-SEARCH_ALWAYS = {"hiring of consultants": 4, "hiring of consultancy services": 3, "PMU": 1, "impact assessment": 1,
-                 "evaluation study": 1}
-CLOUD_SLICE = 11   # words of SEARCH_ROTATE per cloud run: 21 searches of about 4 s
+# What GeM is searched for, always ONE word. GeM finds a bid when ANY word of the search stands, as a whole word, in the
+# bid's title or the buyer's name (seen on 2,200 stored bids, 2027-01-01). "hiring of consultants" therefore brought taxis,
+# buses and trucks (9 of 77 were consultancies), and "skill development" or "smart city" nothing of theirs, while all
+# 126 bids of "consultancy" have that word. Singular and plural are different words to GeM.
+# {word: pages of new bids a run reads at most}. EVERY run searches the first list: the words of GeM's own categories
+# ("Hiring of Consultants", "Hiring of Consultancy Services", "... Program evaluation or assessment survey ...",
+# "Financial Advisory Services"). A cloud run takes a slice of the second list, and the next run goes on from there.
+SEARCH_ALWAYS = {"consultants": 6, "consultancy": 6, "consultant": 4, "evaluation": 4, "advisory": 2, "study": 3, "PMU": 2}
+CLOUD_SLICE = 10   # words of SEARCH_ROTATE per cloud run
 SEARCH_ROTATE = [
-    "investment promotion", "startup", "ease of doing business", "export promotion", "industrial park", "PPP",
-    "transaction advisor", "MSME", "policy", "economic", "incubation", "trade", "cluster development", "value chain",
-    "capacity building", "smart city", "skill development", "entrepreneurship", "feasibility study",
-    "special economic zone",
-    "programme management", "investor", "fund manager", "regulatory", "strategy", "logistics policy", "livelihood",
-    "innovation", "market research", "advisory", "governance", "free trade agreement", "industrial development",
-    "institutional strengthening", "competitiveness", "grant management", "infrastructure advisory", "knowledge partner",
+    "investment", "policy", "startup", "transaction", "DPR", "feasibility", "strategy", "MSME", "PPP", "export",
+    "advisor", "consulting", "assessment", "investor", "economic", "incubation", "entrepreneurship", "cluster", "trade",
+    "RFP",
+    "investors", "startups", "innovation", "logistics", "governance", "regulatory", "roadmap", "livelihood", "SEZ",
+    "commerce",
+    "competitiveness", "reforms", "summit", "roadshow", "exports", "skilling", "institutional", "grant", "knowledge",
+    "empanelment", "schemes", "economy", "benchmarking", "agency",
 ]
 
 
 def gem_searches(take=None, start=0):
-    """({word: pages, or None for the default} of this run, where the next run starts). take=None is every word (the
-    PC, no time budget)."""
+    """({word: most pages of new bids} of this run, where the next run starts). take=None is every word (the PC, no time
+    budget)."""
     n = len(SEARCH_ROTATE)
     take = n if take is None else max(1, min(int(take), n))
     start = int(start or 0) % n
-    return {**SEARCH_ALWAYS, **dict.fromkeys((SEARCH_ROTATE[start:] + SEARCH_ROTATE[:start])[:take])}, (start + take) % n
+    return {**SEARCH_ALWAYS, **dict.fromkeys((SEARCH_ROTATE[start:] + SEARCH_ROTATE[:start])[:take], 3)}, (start + take) % n

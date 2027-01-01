@@ -1230,6 +1230,20 @@ def _gem_docs(data):
     return docs if isinstance(docs, list) else None
 
 
+def _gem_total(data):
+    """How many bids GeM has for the search in all (its answer's numFound), or None."""
+    try:
+        return int(data["response"]["response"]["numFound"])
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+GEM_PAGE = 10  # bids on a page of GeM's answer
+GEM_ROUND_WAITS = (4.0, 8.0)  # pauses before the searches that failed are asked a second and a third time in a run
+GEM_LISTS_KEY = "gem_search"  # meta: how far each word's list has been read on GeM, and the words still unread
+GEM_SECS = 70  # a daily cloud run: the most seconds for GeM; a catch-up that reads only GeM has the whole budget
+GEM_LEAVES = 90  # ... and what it leaves for the other sites
+GEM_OLDER_PAGES = 150  # older pages read in one run at most
 GEM_START_WAITS = (0.0, 2.0, 5.0, 10.0)  # the same for GeM's first page: without it the whole run has no GeM (2026-12-31)
 GEM_RETRY_WAITS = (0.0, 1.5, 4.0)  # seconds before the 1st, 2nd and 3rd try of a GeM request
 
@@ -1240,6 +1254,17 @@ def fetch_gem(progress, cfg):
     Each keyword page is one search. SRC-13: when no search works and no bid was read, the run raises OutcomeError
     with the most common failure, so a GeM outage or API change is recorded instead of SUCCESS_EMPTY; when some
     searches fail, the bids found are returned as a Partial.
+
+    Three rounds, first for the main words (practice.SEARCH_ALWAYS), then for the others (2027-01-01, "my manager is
+    still using gem site ... this app was not able to do the work"):
+      1. the newest bids of every word, until a page brings nothing new ([gem] known: the ids already stored);
+      2. the words that failed once more, after a pause: of the 19 searches of that morning's run 11 had failed on
+         dropped connections, and the run still counted as read;
+      3. while there is time, every word's list on to its end, from where the last run stopped ([gem] lists), so that
+         each bid GeM has for the word is seen. The list is read again after some days: that is how the app learns
+         that a closing date was extended.
+    [gem] until: no new request after this time. gem_cfg["report"] says what is left: "unread" words, and "older", the
+    words whose list has not been read to its end.
 
     Connections (2026-12-05, a timed run from the PC: 34 of 75 requests ended "Remote end closed connection without
     response"): GeM closes an idle connection in under 2 s, and sometimes right after an answer, so the search after
@@ -1260,8 +1285,11 @@ def fetch_gem(progress, cfg):
     pages_of = {k: int((gem_cfg.get("pages") or {}).get(k) or pages_per_kw) for k in kws}  # gem_plan() may set some
     attempts = max(1, int(gem_cfg.get("search_attempts", 2 if SERVERLESS else 3)))
     waits = GEM_RETRY_WAITS
+    known, lists = gem_cfg.get("known") or set(), gem_cfg.get("lists")
+    until = gem_cfg.get("until") or float("inf")
     out, seen = [], set()
-    searches_ok, failed = 0, []  # failed: (search, (outcome, reason, message))
+    searches_ok, failed = 0, {}  # failed: {(word, page): (outcome, reason, message)}
+    unread = list(kws)  # words whose newest bids have not been read yet
 
     def listing_page():
         """GeM's all-bids page (it carries the search token), tried again with growing pauses when the connection
@@ -1275,6 +1303,142 @@ def fetch_gem(progress, cfg):
             except (requests.ConnectionError, requests.Timeout):
                 if attempt == len(GEM_START_WAITS) - 1 or time.time() - began > 40:
                     raise
+
+    token, asked = "", 0  # asked: older pages read in this run
+    main = [kw for kw in kws if kw in practice.SEARCH_ALWAYS]
+    others = [kw for kw in kws if kw not in main]
+    order = list(dict.fromkeys([*practice.SEARCH_ALWAYS, *others, *practice.SEARCH_ROTATE]))  # for the older pages
+
+    def ask(kw, page):
+        """One page of a word's list: (its bids, how many GeM has in all), or None; failed says why."""
+        nonlocal token, searches_ok
+        payload = {
+            "page": page,
+            "param": {"searchBid": kw, "searchType": "fullText"},
+            "filter": {"bidStatusType": "ongoing_bids", "byType": "all", "highBidValue": "",
+                       "byEndDate": {"from": "", "to": ""}, "sort": "Bid-Start-Date-Latest"},
+        }
+        fail = None
+        for attempt in range(attempts):
+            if attempt:
+                time.sleep(waits[min(attempt, len(waits) - 1)])
+            if not token:
+                try:
+                    token = _gem_token(s.get(f"{GEM}/all-bids", timeout=30).text)
+                except (requests.ConnectionError, requests.Timeout) as e:
+                    fail = failure_of(e)
+                    continue  # dropped too: the next try asks again after its pause
+                except Exception as e:
+                    fail = failure_of(e)
+                    break
+                if not token:
+                    fail = ("INTEGRATION_ERROR", "no_token", "the GeM listing returned no search token")
+                    break
+            try:
+                r = s.post(f"{GEM}/all-bids-data", timeout=30,
+                           data={"payload": json.dumps(payload), "csrf_bd_gem_nk": token})
+                hit = http_failure(r)
+                if hit:
+                    raise OutcomeError(*hit)
+                data = r.json()
+                docs = _gem_docs(data)
+                if docs is None:
+                    raise OutcomeError("INTEGRATION_ERROR", "unexpected_answer",
+                                       "the GeM search answer has no response.response block")
+                searches_ok += 1
+                return docs, _gem_total(data)
+            except Exception as e:
+                fail = failure_of(e)
+                if not isinstance(e, (requests.ConnectionError, requests.Timeout)):
+                    token = ""  # an error answer: the token may have expired, so the next try gets a new one
+        failed[(kw, page)] = fail or ("INTEGRATION_ERROR", "", "the GeM search failed")
+        return None
+
+    def keep(kw, docs):
+        """Add a page's bids to the result; returns how many of them are new to us."""
+        fresh = 0
+        for d in docs:
+            bid_no = _gem_first(d, "b_bid_number")
+            if not bid_no or bid_no in seen:
+                continue
+            seen.add(bid_no)
+            fresh += f"gem:{bid_no}" not in known
+            is_ra = "/R/" in bid_no
+            doc_id = _gem_first(d, "b_id_parent") if is_ra else _gem_first(d, "b_id")
+            end_dt = _gem_first(d, "final_end_date_sort")
+            start_dt = _gem_first(d, "final_start_date_sort")
+            ministry = _gem_first(d, "ba_official_details_minName")
+            dept = _gem_first(d, "ba_official_details_deptName")
+            category = _gem_first(d, "bd_category_name") or _gem_first(d, "b_category_name")
+            qty = _gem_first(d, "b_total_quantity")
+            out.append({
+                "id": f"gem:{bid_no}", "source": "GeM",
+                "title": f"{category or 'Bid'} ({bid_no})",
+                "authority": " / ".join(x for x in (ministry, dept) if x),
+                "reference": bid_no,
+                "scope": f"Category: {category}; Qty: {qty}" if category else "",
+                "published": _d(start_dt[:10]) if start_dt else "",
+                "deadline": _d(end_dt[:10]) if end_dt else "",
+                "link": f"{GEM}/showbidDocument/{doc_id}" if doc_id else f"{GEM}/all-bids",
+                "status": "open",
+                "matched_kw": kw,  # which search found it: keyword yield (plan Phase 9 item 5)
+            })
+        return fresh
+
+    def read_whole(kw):
+        """Whether the word's list was read to its end in the last days (3 for the main words, else 7)."""
+        days = 3 if kw in practice.SEARCH_ALWAYS else 7
+        return time.time() - float((lists.get(kw) or {}).get("whole") or 0) < days * 86400
+
+    def note(kw, page, docs, total):
+        """Keep how far the word's list has been read; returns whether this page was its last."""
+        last = not docs or (total is not None and page * GEM_PAGE >= total)
+        if lists is not None:
+            e = lists.setdefault(kw, {})
+            if total is not None:
+                e["total"] = total
+            if last:
+                e["whole"] = round(time.time())
+                e.pop("next", None)
+            elif not read_whole(kw):
+                e["next"] = max(int(e.get("next") or 0), page + 1)
+        return last
+
+    def newest(kw, page=1):
+        """The word's newest pages from `page` on, until one brings nothing new."""
+        while page <= pages_of[kw] and time.time() <= until:
+            progress(f"GeM: {kw} (p{page})", (kws.index(kw) + page / pages_of[kw]) / len(kws))
+            got = ask(kw, page)
+            if got is None:
+                return
+            fresh = keep(kw, got[0])
+            if kw in unread:
+                unread.remove(kw)
+            if note(kw, page, *got) or not fresh:
+                return  # newest-first: nothing new means stop paging
+            time.sleep(2)  # be polite to GeM
+            page += 1
+
+    def older(words):
+        """Each word's list on to its end, a word at a time, from the page where the last run stopped."""
+        nonlocal asked
+        for kw in words:
+            if read_whole(kw) or any(k == kw for k, _ in failed):
+                continue
+            page = int((lists.get(kw) or {}).get("next") or 1)
+            if kw not in kws:
+                page = max(1, page - 1)  # closed bids leave the list, which moves the others up
+            while asked < GEM_OLDER_PAGES and time.time() <= until:
+                progress(f"GeM: {kw} (older, p{page})", 1.0)
+                got = ask(kw, page)
+                asked += 1
+                if got is None:
+                    break  # the next run goes on from here
+                keep(kw, got[0])
+                if note(kw, page, *got):
+                    break
+                time.sleep(2)
+                page += 1
 
     try:
         progress("GeM: connecting", 0)
@@ -1290,111 +1454,69 @@ def fetch_gem(progress, cfg):
             raise OutcomeError("INTEGRATION_ERROR", "no_token",
                                "GeM listing did not return a search token (site changed or check page shown) - skipped")
 
-        for ki, kw in enumerate(kws):
-            for page in range(1, pages_of[kw] + 1):
-                progress(f"GeM: {kw} (p{page})", (ki + page / pages_of[kw]) / len(kws))
-                payload = {
-                    "page": page,
-                    "param": {"searchBid": kw, "searchType": "fullText"},
-                    "filter": {"bidStatusType": "ongoing_bids", "byType": "all", "highBidValue": "",
-                               "byEndDate": {"from": "", "to": ""}, "sort": "Bid-Start-Date-Latest"},
-                }
-                docs, fail = None, None
-                for attempt in range(attempts):
-                    if attempt:
-                        time.sleep(waits[min(attempt, len(waits) - 1)])
-                    if not token:
-                        try:
-                            token = _gem_token(s.get(f"{GEM}/all-bids", timeout=30).text)
-                        except (requests.ConnectionError, requests.Timeout) as e:
-                            fail = failure_of(e)
-                            continue  # dropped too: the next try asks again after its pause
-                        except Exception as e:
-                            fail = failure_of(e)
-                            break
-                        if not token:
-                            fail = ("INTEGRATION_ERROR", "no_token", "the GeM listing returned no search token")
-                            break
-                    try:
-                        r = s.post(f"{GEM}/all-bids-data", timeout=30,
-                                   data={"payload": json.dumps(payload), "csrf_bd_gem_nk": token})
-                        hit = http_failure(r)
-                        if hit:
-                            raise OutcomeError(*hit)
-                        docs = _gem_docs(r.json())
-                        if docs is None:
-                            raise OutcomeError("INTEGRATION_ERROR", "unexpected_answer",
-                                               "the GeM search answer has no response.response block")
-                        break
-                    except Exception as e:
-                        fail, docs = failure_of(e), None
-                        if not isinstance(e, (requests.ConnectionError, requests.Timeout)):
-                            token = ""  # an error answer: the token may have expired, so the next try gets a new one
-                if docs is None:
-                    failed.append((f"{kw} p{page}", fail or ("INTEGRATION_ERROR", "", "the GeM search failed")))
-                    continue
-                searches_ok += 1
-                if not docs:
-                    continue
-                fresh = 0
-                for d in docs:
-                    bid_no = _gem_first(d, "b_bid_number")
-                    if not bid_no or bid_no in seen:
-                        continue
-                    seen.add(bid_no)
-                    fresh += 1
-                    is_ra = "/R/" in bid_no
-                    doc_id = _gem_first(d, "b_id_parent") if is_ra else _gem_first(d, "b_id")
-                    end_dt = _gem_first(d, "final_end_date_sort")
-                    start_dt = _gem_first(d, "final_start_date_sort")
-                    ministry = _gem_first(d, "ba_official_details_minName")
-                    dept = _gem_first(d, "ba_official_details_deptName")
-                    category = _gem_first(d, "bd_category_name") or _gem_first(d, "b_category_name")
-                    qty = _gem_first(d, "b_total_quantity")
-                    authority = " / ".join(x for x in (ministry, dept) if x)
-                    deadline = _d(end_dt[:10]) if end_dt else ""
-                    published = _d(start_dt[:10]) if start_dt else ""
-                    out.append({
-                        "id": f"gem:{bid_no}", "source": "GeM",
-                        "title": f"{category or 'Bid'} ({bid_no})",
-                        "authority": authority,
-                        "reference": bid_no,
-                        "scope": f"Category: {category}; Qty: {qty}" if category else "",
-                        "published": published,
-                        "deadline": deadline,
-                        "link": f"{GEM}/showbidDocument/{doc_id}" if doc_id else f"{GEM}/all-bids",
-                        "status": "open",
-                        "matched_kw": kw,  # which search found it: keyword yield (plan Phase 9 item 5)
-                    })
-                if fresh == 0:
-                    break  # newest-first: nothing new means stop paging
-                time.sleep(2)  # be polite to GeM
+        for words, lists_of in ((main, [kw for kw in order if kw in practice.SEARCH_ALWAYS]),
+                                (others, [kw for kw in order if kw not in practice.SEARCH_ALWAYS])):
+            for kw in words:  # round 1: what is new
+                newest(kw)
+            for wait in GEM_ROUND_WAITS:  # round 2: what failed, when GeM does answer others
+                if not failed or not searches_ok or time.time() > until:
+                    break
+                time.sleep(wait)
+                for kw, page in [f for f in failed if f[0] in words]:
+                    del failed[(kw, page)]
+                    newest(kw, page)
+            if lists is not None:  # round 3: the rest of each word's list
+                older(lists_of)
     except Exception as e:
         if not out and not searches_ok:
             raise  # nothing fetched: report the failure
-        failed.append(("run", failure_of(e)))  # keep what was fetched, and say why the run stopped early
-    return run_result(out, searches_ok, failed, what="GeM searches")
+        failed[("run", 0)] = failure_of(e)  # keep what was fetched, and say why the run stopped early
+    if lists is not None:
+        gem_cfg["report"] = {"unread": unread, "older": [kw for kw in order if not read_whole(kw)]}
+    late = sum(1 for kw in unread if not any(k == kw for k, _ in failed))  # no time left for them
+    return run_result(out, searches_ok, [(f"{kw} p{page}" if page else kw, f) for (kw, page), f in failed.items()],
+                      skipped=late, what="GeM searches")
 
 
 def gem_plan(cfg, start=0):
     """(cfg with this run's GeM searches, where the next run starts). With the practice rules in force the words are
-    practice.py's: they follow the six areas, and a cloud run takes a slice of them ([gem] cloud_slice) because of its
-    time budget. [gem] keywords applies only after a roll-back to scorer v1 or v2."""
+    practice.py's, with the most pages of new bids to read for each: they follow the six areas, and a cloud run takes a
+    slice of them ([gem] cloud_slice) because of its time budget. [gem] keywords applies only after a roll-back to
+    scorer v1 or v2."""
     if scorer_version() != "v3":
         return cfg, None
     g = dict((cfg or {}).get("gem", {}) or {})
     words, nxt = practice.gem_searches(int(g.get("cloud_slice", practice.CLOUD_SLICE)) if SERVERLESS else None, start)
-    g.update(keywords=list(words), pages={k: n for k, n in words.items() if n},
-             pages_per_keyword=1 if SERVERLESS else int(g.get("pages_per_keyword", 2)))
+    g.update(keywords=list(words), pages=dict(words))
     return {**(cfg or {}), "gem": g}, nxt
 
 
 def fetch_gem_step(progress, cfg, cursor=None):
-    """fetch_gem with this run's searches; cursor["next"] moves on only when GeM answered."""
-    plan, nxt = gem_plan(cfg, (cursor or {}).get("start", 0))
+    """fetch_gem with this run's searches; cursor["next"] moves on only when GeM answered. The words the last run could
+    not read go before this run's slice. cursor["lists"] (what refresh() stores in meta GEM_LISTS_KEY) and
+    cursor["report"] come back the same way; cursor["alone"]: a catch-up, which has the run's whole time."""
+    cursor = cursor if cursor is not None else {}
+    plan, nxt = gem_plan(cfg, cursor.get("start", 0))
+    if nxt is None:
+        return fetch_gem(progress, plan)
+    g = plan["gem"]
+    con = db()
+    try:
+        g["known"] = {r[0] for r in con.execute("SELECT id FROM opp WHERE source='GeM'")}
+        stored = _meta_json(con, GEM_LISTS_KEY, {}) or {}
+    finally:
+        con.close()
+    g["lists"] = stored.get("words") or {}
+    again = [w for w in stored.get("unread") or [] if w in practice.SEARCH_ROTATE and w not in g["pages"]]
+    g["keywords"] = list(practice.SEARCH_ALWAYS) + again + [w for w in g["keywords"] if w not in practice.SEARCH_ALWAYS]
+    g["pages"].update(dict.fromkeys(again, 3))
+    if RUN_END:
+        now = time.time()  # in a daily run 40 s at least, whatever is left for the others
+        g["until"] = RUN_END - 30 if cursor.get("alone") else \
+            max(min(RUN_END - GEM_LEAVES, now + GEM_SECS), min(RUN_END - 30, now + 40))
     out = fetch_gem(progress, plan)
-    if cursor is not None and nxt is not None:
-        cursor["next"] = nxt
+    report = g.get("report") or {}
+    cursor.update(next=nxt, report=report, lists={"words": g["lists"], "unread": report.get("unread") or []})
     return out
 
 
@@ -1418,7 +1540,8 @@ def fetch_gem_docs_public(progress=lambda m, f: None, cfg=None):
     rows = con.execute(
         "SELECT o.id, o.link, o.docs, o.deadline, c.last_checked, c.next_due FROM opp o "
         "LEFT JOIN doc_check c ON c.opp_id = o.id WHERE o.source='GeM' AND o.status='open' "
-        "AND o.link LIKE '%showbidDocument%'").fetchall()
+        "AND o.link LIKE '%showbidDocument%'" + (" AND o.relevance>=10" if scorer_version() == "v3" else "")).fetchall()
+    # v3: only bids the page shows, and consultancies whose title names no subject (10); taxis and goods used to come first
     targets, recheck = [], []
     weekday = date.fromisoformat(today_ist()).weekday()
     for r in rows:
@@ -3171,12 +3294,13 @@ CATCHUP_FULL_HOURS = 8  # a catch-up finding no completed run this recent reads 
 def unread_sources(last, health=None):
     """The sites the last run (its meta last_refresh record) could not read, for the page's message and the catch-up
     updates: [{name, at, last_ok, again}]. again: worth asking again in an hour or two (outcomes.is_passing, or the
-    run had no time left for it). A site that refuses this server every day (ADB) is left to the Settings page."""
+    run had no time left for it). A site that refuses this server every day (ADB) is left to the Settings page. GeM
+    counts as unread when its main word was not read, although other searches worked."""
     out = []
     for s in (last or {}).get("sources") or []:
         if not s.get("enabled") or s.get("role") != "discovery":
             continue
-        left_out = s.get("ran") is False and s.get("reason") == "budget"
+        left_out = (s.get("ran") is False and s.get("reason") == "budget") or "consultants" in (s.get("unread") or [])
         if not left_out and s.get("outcome") not in FAILURE_OUTCOMES:
             continue
         again = left_out or is_passing(s.get("outcome"), s.get("reason"))
@@ -3192,6 +3316,9 @@ def catchup_plan(con, now=None):
     if (now or time.time()) - float(last.get("at") or 0) > CATCHUP_FULL_HOURS * 3600:
         return "all"
     names = [s["name"] for s in unread_sources(last) if s["again"]]
+    gem = next((s for s in last.get("sources") or [] if s.get("name") == "GeM"), {})
+    if "GeM" not in names and (gem.get("unread") or gem.get("older")):
+        names.append("GeM")  # it answered, but words or older pages are left
     if "GeM" in names:
         names.append("GeM documents")  # the files of the bids it brings
     return names or None
@@ -3245,6 +3372,7 @@ def refresh(progress=lambda msg, frac: None, notify_new=False, only=None, hold=F
     automation = captcha_automation(cfg)
     rotation = load_rotation(con)
     cursors = {group: {"start": rotation.get(group, 0)} for group in ROTATION_GROUPS.values()}
+    cursors["gem"]["alone"] = bool(only)
     steps = refresh_steps(cfg, cursors)
     if only:
         steps = [s for s in steps if s[0] in only]
@@ -3282,7 +3410,8 @@ def refresh(progress=lambda msg, frac: None, notify_new=False, only=None, hold=F
         if budget_end is not None:
             left = budget_end - time.time()
             took = float((health.get(name) or {}).get("secs") or 0)  # how long it took last time
-            if left <= 0 or (name in LATE_STEPS and left < LATE_RESERVE) or took > left + 15:
+            # GeM stops by itself (GEM_SECS): a catch-up that read it for minutes must not keep it out of the daily run
+            if left <= 0 or (name in LATE_STEPS and left < LATE_RESERVE) or (took > left + 15 and name != "GeM"):
                 # by design, like a disabled step: no outcome and no source_health write; the next run tries again
                 rec.update(reason="budget", ran=False,
                            error=f"Not run: this run's time budget ({budget:.0f} s) was used up; the next run tries again")
@@ -3352,6 +3481,13 @@ def refresh(progress=lambda msg, frac: None, notify_new=False, only=None, hold=F
             # GeM brings most of our tenders and drops connections for moments at a time: once more after the others
             gem_failed = (rec, errors[-1], health_rows[-1])
             steps.append((name, enabled, fn))
+            cursors["gem"]["alone"] = True  # the rest of the run's time is its
+        if name == "GeM" and "report" in cursors["gem"]:
+            # what GeM still holds unread (catchup_plan), and how far each word's list has been read
+            report = cursors["gem"].pop("report")
+            rec.update(unread=report.get("unread") or [], older=report.get("older") or [])
+            con.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)",
+                        (GEM_LISTS_KEY, json.dumps(cursors["gem"].pop("lists"), sort_keys=True)))
         rgroup = ROTATION_GROUPS.get(name)
         if rgroup and "next" in cursors[rgroup]:  # the fetcher rotated: the next run continues after this slice
             rotation[rgroup] = int(cursors[rgroup]["next"])
