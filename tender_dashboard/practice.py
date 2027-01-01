@@ -82,7 +82,8 @@ CORE = {
         r"make in india", r"production linked incentive", r"pli scheme", r"msmes?", r"mses?",
         r"micro small( and| &)? medium", r"cluster (development|based|stud(y|ies)|mapping|diagnostics?)", r"common facility cent(re|er)",
         r"enterprise development", r"smart cit(y|ies)", r"ppp", r"public private partnerships?",
-        r"transaction advis(or|er|ory)s?( services)?", r"transaction structuring", r"viability gap", r"asset moneti[sz]ation",
+        r"transaction ((cum|and) [a-z]+ )?advis(or|er|ory)s?( services)?", r"transaction structuring", r"viability gap",
+        r"asset moneti[sz]ation", r"(setting up|establish\w*)( [a-z0-9]+){0,8} gift city",
         r"(logistics|textile|apparel|food|pharma|bulk drug|medical devices?|electronics|jewellery|agro|toy|leather|"
         r"chemical|plastic|film|mega|plug and play|petrochemical|semiconductor) (parks?|cit(y|ies)|hubs?)",
         r"capital (programmes?|programs?|projects?) (advisory|management|monitoring)",
@@ -155,11 +156,20 @@ SOLICIT = [
 THIN = re.compile(r"ppp|public private partnerships?|smart cit(y|ies)|msmes?|mses?|micro small.*|sez|make in india|"
                   r"special economic zones?|industrial (parks?|estates?|areas?|clusters?|zones?|townships?|regions?|cit(y|ies)|"
                   r"nodes?|infrastructure|sector)|[a-z ]+ (parks?|cit(y|ies)|hubs?)")
+# Advice on a deal stays ours when it comes with legal work or is about buying a share of a company (2027-01-01: a
+# shipyard's "transaction cum legal advisory services" was left out).
+DEAL = re.compile(r"\btransaction ((cum|and) [a-z]+ )?advis(or|er|ory)")
+DEAL_WORDS = ("legal", "equity stake")
+# A training provider or an NGO does the work itself; with a strong word of WORK (consultants, a PMU) advice is wanted too.
+PROVIDERS = [
+    r"(empanell?ment|selection|engagement|hiring) of (an? )?([a-z]+ )?(training partners?|ngos?|non governmental organi[sz]ations?)",
+    r"^ ?training partners?",
+]
 OFF_ALWAYS = [
     # engineering, buildings and ground surveys
     r"architects?", r"architectural", r"arch drg", r"structural", r"soil", r"geo ?technical", r"geological",
     r"topographical",
-    r"bathymetr\w+", r"hydrograph\w+", r"contour", r"land survey", r"interior (design|works?)", r"landscap\w+",
+    r"bathymetr\w+", r"hydro ?(graph|geolog|log(?!y project))\w+", r"contour", r"land survey", r"interior (design|works?)", r"landscap\w+",
     r"mep",
     r"engineering (design|consultan\w+|services)", r"design (and|&) engineering", r"epcm?", r"epmc",
     r"vetting of (design|drawing)s?",
@@ -306,8 +316,10 @@ def score_v3(title, scope="", authority="", kind="", docs="", source="", base=No
     tt = _text(bare)
     if _find(NOT_A_TENDER, tt):
         return out("a result, report or plan, not a tender")
-    if off := _find(OFF_ALWAYS, tt):
+    if off := [w for w in _find(OFF_ALWAYS, tt) if not (w in DEAL_WORDS and DEAL.search(tt))]:
         return out("not our work: " + ", ".join(off[:3]))
+    if (off := _find(PROVIDERS, tt)) and not _find(WORK_STRONG, tt):
+        return out("not our work: " + off[0])
 
     t = tt + _BOILERPLATE.sub(" ", _text(scope))
     off_topic, strong = _find(OFF_TOPIC, tt), _find(WORK_STRONG, t)

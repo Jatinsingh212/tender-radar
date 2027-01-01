@@ -58,10 +58,10 @@ def test_the_plan_names_only_sites_worth_reading_again(tmp_db):
 
 
 def test_a_catch_up_reads_only_the_failed_site_and_completes_the_record(fake_sources, monkeypatch):
-    calls = _gem_step(monkeypatch, DROP, requests.Timeout("slow"), BID)
+    calls = _gem_step(monkeypatch, requests.Timeout("slow"), BID)
     T.refresh()
     before, health = _last_refresh()
-    assert len(calls) == 2 and any(e.startswith("GeM:") for e in before["errors"])  # a timeout is tried again too
+    assert len(calls) == 1 and any(e.startswith("GeM:") for e in before["errors"])
     assert health["GeM"]["consecutive_failures"] == 1
     con = T.db()
     plan = T.catchup_plan(con)
@@ -81,7 +81,7 @@ def test_a_catch_up_reads_only_the_failed_site_and_completes_the_record(fake_sou
 
 
 def test_a_held_alert_goes_out_with_the_next_daily_run(fake_sources, monkeypatch):
-    calls = _gem_step(monkeypatch, DROP, DROP, BID, BID)
+    calls = _gem_step(monkeypatch, DROP, BID, BID)
     sent = []
     monkeypatch.setattr(T, "_notify_chunks", lambda cfg, title, lines, con, ids=(), **k: sent.append(list(ids)))
     monkeypatch.setattr(T, "select_new_bids", lambda con, cfg, ids, *a: [{"id": i, "deadline": "", "title": i, "relevance": 50, "source": "x"} for i in ids])
@@ -91,7 +91,7 @@ def test_a_held_alert_goes_out_with_the_next_daily_run(fake_sources, monkeypatch
     T.refresh(notify_new=True)
     sent.clear()
     T.refresh(notify_new=True, only=["GeM"], hold=True)
-    assert len(calls) == 3 and sent == []
+    assert len(calls) == 2 and sent == []
     T.refresh(notify_new=True)
     assert any("gem:9" in ids for ids in sent)
 

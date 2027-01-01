@@ -361,10 +361,12 @@ Line numbers refer to the code as of 2026-11-28 17:57.
   shell dies with it, even through explorer.exe.
 - **A GeP page without a CAPTCHA is saved to `diagnostics/` on the PC.** Read it before changing the parser: on
   2026-11-30 it was the NIC maintenance page.
-- **GeM closes idle connections in under 2 s** (2026-12-05 timed run: 34 of 75 requests dropped on reused
-  connections). Keep `Connection: close` in `fetch_gem`. Retry a dropped connection after a pause, with the same token.
-  Fetch a new token only after an error answer. Retrying at once, or refetching the token on every drop, brings back
-  the failures.
+- **GeM turns automated programs away** (bot protection on its bid list and search since 2026-12-02; it shows as dropped
+  connections, 30 to 100% of them). Never work around it: no browser name, no insisting, no hidden browser, no forged
+  token. `fetch_gem` says who it is, asks 3 s apart and ends the run after three failures in a row or one clear refusal.
+  How a run went: `last_refresh.sources` GeM `drops`. Coverage of GeM can therefore never be promised.
+- **GeM also closes idle connections in under 2 s.** Keep `Connection: close` in `fetch_gem`, and the same token after a
+  drop; a new token only after an error answer.
 - **"HTTP 404" from CPPP can be maintenance.** On 2026-12-05 the search page answered 404 while every other
   eprocure.gov.in address forwarded to `Announcement.html`. `cppp_maintenance()` checks the home page once per run
   before calling a 404 a moved page.

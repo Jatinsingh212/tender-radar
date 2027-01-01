@@ -559,6 +559,7 @@ def rows(con, where="", params=()):
         if d["id"] in lifecycle.RETIRED_IDS:
             continue  # a row kept in the database but no longer part of the app
         d["themes"], d["flags"], d["changes"] = (json.loads(d[k] or "[]") for k in ("themes", "flags", "changes"))
+        d["title"] = (d["title"] or "").split(" (opens in a new tab)")[0]  # NTPC rows stored before 2027-01-01
         if (d["relevance"] or 0) >= 25 and d.get("status") == "open" and (judged := T.by_practice(d)):
             d["relevance"], d["themes"] = judged  # not rescored since the rules changed: the next refresh does it
         # "documents" was once stored as a visible flag when docs were captured;

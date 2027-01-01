@@ -124,6 +124,58 @@ def test_consultancies_of_our_buyers_that_were_left_out(title, authority, area):
     assert score >= 25 and area in areas, bd["why_not"]
 
 
+def test_the_mistakes_found_among_262_open_tenders_on_2027_01_01():
+    """Three readers judged every open tender against the slide; where all agreed against the app, the app was wrong."""
+    ours = [
+        (HC + "TRANSACTION CUM LEGAL ADVISORY SERVICES; TRANSACTION CUM LEGAL ADVISORY SERVICES FOR STRUCTURING FORMATION AND "
+         "FINANCIAL CLOSURE FOR MEGA GREENFIELD SHIPYARD AT DUGARAJAPATANAM ANDHRA PRADESH; Yes (GEM/2026/B/8077228)", "GeM", P.INDUSTRY),
+        ("Appointment of Transaction Advisor for Acquisition of 50% Equity Stake in XYZ Company by NTPC", "NTPC", P.INDUSTRY),
+        ("Consultancy Assignment for Examining the Proposal for Setting up a Business Unit in GIFT City IFSC and Assistance in "
+         "Establishment", "NABARD", P.INDUSTRY)]
+    for title, source, area in ours:
+        score, areas, bd = _s(title, source)
+        assert score >= 25 and area in areas, (title, bd["why_not"])
+    for title, source in [
+            ("Custom Bid for Services - Review of Hydrogeology to assess the impact of NTPC Ltd Tanda on surface water and groundwater "
+             "regimes, particularly around ash dykes", "GeM"),
+            ("EXPRESSION OF INTEREST (EoI) for Empanelment of Non-Governmental Organisations (NGOs) as Member NGOs of NETFISH for "
+             "Implementation of Extension & Capacity Building Activities", "MPEDA"),
+            ("Training Partner for Participating in the Capacity Building Training Program for Scheduled Caste (SC) Youths", "CPPP"),
+            # the words around the corrected ones still keep their kind out
+            ("Engaging Legal Firm for providing continuous legal consultancy for SEZ Authority", "CPPP"),
+            ("Appointment of Merchant Banker for sale of equity stake in an investment company", "NTPC"),
+            ("Interior design and furnishing of office at GIFT City", "GeM"),
+            ("Operation of a canteen at GIFT City", "GeM"),
+            ("Hiring of Consultant for HVAC and Fire Fighting Works of Office at GIFT City", "CPPP"),
+            ("Selection of Consultant for Implementation of Core Banking Solution at GIFT City IFSC Banking Unit", "CPPP"),
+            ("Empanelment of Training Partners for skill development of MSME workers", "CPPP"),
+            ("Selection of an NGO for the capacity building of micro enterprises", "CPPP")]:
+        assert _s(title, source)[0] < 25, title
+    for title in ("Third party evaluation of the scheme of grants to NGOs", "Consultancy for hydrogen investment policy",
+                  "Third Party Evaluation of Training Partners under Deen Dayal Upadhyaya Grameen Kaushalya Yojana",
+                  "Selection of Project Management Unit for Monitoring of Training Partners under State Skill Development Mission",
+                  "Empanelment of NGOs / Consultancy Firms / Academic Institutions for Evaluation Studies of Government Schemes",
+                  "Consultancy for Institutional Strengthening under National Hydrology Project"):
+        assert _s(title)[0] >= 25, title
+
+
+def test_ntpc_titles_end_before_the_links_hidden_text(tmp_db, monkeypatch):
+    import app
+    import fetch_static as F
+    from test_portal_fixes_20261205 import FakeResp, FakeSession
+    page = ("<table><tr><th>NIT</th><th>Description</th></tr><tr><td>GEM/2026/B/1</td><td><a href=\"/NITDetails/NITs/7\">Appointment of "
+            "Transaction Advisor\r\n for Acquisition of 50% Equity Stake<span>(opens in a new tab)</span></a><br>Corporate Contracts</td>"
+            "<td>01/12/2026</td></tr></table>")
+    monkeypatch.setattr(F, "_detail_docs", lambda *a: {"bid": "", "rfp": ""})
+    monkeypatch.setattr(F.time, "sleep", lambda s: None)
+    row, = F.fetch_ntpc(FakeSession(get=lambda u: FakeResp(200, page)), {})
+    assert row["title"] == row["scope"] == "Appointment of Transaction Advisor for Acquisition of 50% Equity Stake"
+    con = T.db()
+    T.upsert(con, {**row, "title": row["title"] + " (opens in a new tab) Corporate Contracts"})  # as stored until then
+    assert [r["title"] for r in app.rows(con)] == [row["title"]]
+    con.close()
+
+
 def test_a_real_subject_outside_the_areas_is_not_taken_for_a_vague_one():
     dpiit = "Ministry of Commerce and Industry / Department for Promotion of Industry & Internal Trade"
     for title in ("Technology Consultants; Information Security; Yes; Hybrid", "Subject Matter Experts; Traffic signal planning; No",

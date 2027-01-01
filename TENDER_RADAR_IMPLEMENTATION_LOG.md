@@ -5,7 +5,63 @@ it back.
 
 ---
 
+## 2027-01-01 (late night): GeM turns programs away, so the app asks politely and stops when refused
+
+**Found.** The dropped connections are no fault of ours and no overload. GeM's list and search (`bidplus.gem.gov.in`) have had bot
+protection since 2 December 2026. Other developers report the same in public: GeMSentry (commit b11e059e: "GeM added F5 bot
+protection on 2 Dec 2026 and every automated search failed"), gem-tender-match (F5 cookies and a bot-defence script on 13 December,
+from AWS Mumbai), Tender-os (stops when GeM keeps refusing). Our own runs: the daily run of 1 January 14:44 UTC and the one of 17:31
+UTC both lost every connection (4 of 4, no bid read).
+
+**Decided.** The app does not work around it: no borrowed browser name, no asking until it gives in, no real browser behind the scenes.
+The version that kept asking while the run had time was live from 263fcbf until this deploy; a version with 45 tries and two names
+was written and thrown away before any deploy.
+
+**Done (`tenders.fetch_gem`, `fetch_gem_step`, `fetch_gem_docs_public`, `refresh`).**
+- One honest name for every GeM request (`tenders.UA`). The document step called itself Chrome; it does not any more.
+- One request at a time, at least 3 s apart (`GEM_PACE`), at most 150 a run (`GEM_MOST`).
+- After a failure 10 s, after a second 30 s (`GEM_WAITS`); after the third in a row the run leaves GeM alone. HTTP 401, 403, 429
+  and GeM's check page, in place of its list or of an answer, end it at once. After such a refusal the day's catch-ups do not ask
+  again (`refused`; 429 means "later", so they do).
+- A word's newest bids are asked for about once a day (`GEM_FRESH`, 20 h), its whole list once a week (`GEM_AGAIN`).
+- New bids that failed wait for the next run; the four catch-ups ask again. An older page has a second try.
+- A list is read on by how many bids at its END are unread (`left`), not by a page number, which new and closed bids move.
+- `last_refresh.sources` GeM keeps `drops`: requests and dropped ones of the last 30 runs.
+- Filter, from three readers' verdicts on all 262 open tenders: "transaction advisor" and setting up in GIFT City are ours; legal
+  advisers, sale of an equity stake, hydrology, training partners and NGOs as doers are not. NTPC titles lose "(opens in a new tab)".
+
+**Found by three reviewers and a verifier each, and fixed with a test.**
+- GeM's record was not committed, so "GeM documents", which writes with a connection of its own, lost every file of a run in which
+  GeM had answered (in the live version too).
+- A page full of bids that ANOTHER word had stored in an earlier run ended a word's reading. New is now judged per word: stored
+  since the word was last read (`known` has the time).
+- Errors in answer to every search did not end the run, because the list page between them counted as a success.
+- A list that had become empty was asked for page after page; one that fell from more than ten bids to none was never believed.
+- The document step did not look at the clock. It now ends with the run, asks once a second, and stops after three errors of GeM's.
+  A dropped connection no longer counts as proof that a stored file is gone.
+
+**What it can and cannot do (simulated on the real timetable, 12 new consultancies a day, 180 already open).**
+
+| GeM drops | requests a day | new consultancies found | the 180 already open |
+|---|---|---|---|
+| 30% | about 95 | nearly all, within a day | all within a day |
+| 45% | about 65 | nearly all, within a day | all in 3 to 6 days |
+| 60% | about 40 | 8 to 10 of 10 | a fifth to a third in a week |
+| 76% | about 25 | 4 to 7 of 10 | next to none |
+
+**So GeM cannot be promised.** When GeM drops everything, as on the evening of 1 January, the app reads nothing there and says so on
+the page. Full coverage needs a way GeM offers: its e-mail alerts to registered sellers in their categories, or its permission.
+
+**Evidence.** Full suite: 799 passed, 1 skipped (`tests/test_gem_again.py`, `tests/test_gem_coverage.py`). GeM itself was not asked
+from development.
+
+**Roll back.** Revert and deploy; that brings the insistent reader back, so rather switch GeM off.
+
+---
+
 ## 2027-01-01 (evening run): GeM was mostly not being read
+
+> The reading described here (turns until six in a row fail, all the time a run has) was replaced the same night, see above.
 
 **Instruction.** Owner: "my manager is still using gem site for all the tenders, and this app was not able to do the work, check if
 now we have solved the problem before i give it to him".

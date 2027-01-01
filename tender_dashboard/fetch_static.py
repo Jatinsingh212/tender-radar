@@ -260,6 +260,9 @@ def fetch_bhel(session, cfg):
                       max_details=int(cfg.get("static", {}).get("max_details", 12)))
 
 
+NEW_TAB = "(opens in a new tab)"
+
+
 def fetch_ntpc(session, cfg):
     """NTPC e-tender search table: description + dates live in row cells, not the link."""
     base = "https://ntpctender.ntpc.co.in"
@@ -277,7 +280,8 @@ def fetch_ntpc(session, cfg):
         link = base + m.group(1)
         cells = [_clean(c) for c in re.findall(r"<td[^>]*>(.*?)</td>", row, re.S | re.I)]
         cells = [c for c in cells if c]
-        title = max(cells, key=len) if cells else ""
+        # the title's cell goes on with the link's hidden text and the office: "... (opens in a new tab) Corporate Contracts"
+        title = " ".join((max(cells, key=len) if cells else "").split(NEW_TAB)[0].split())
         if len(title) < 12:
             continue
         ref = next((c for c in cells if re.match(r"^(GEM/|\d{4,})", c)), "")

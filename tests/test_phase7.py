@@ -119,7 +119,7 @@ def test_gem_pass_targets_the_nearest_deadline_and_records_attempts(tmp_db, monk
     class S:
         headers = {}
 
-        def get(self, url, timeout=None):
+        def get(self, url, **k):
             visited.append(url)
             return _Resp(f'<a href="/resources/upload_nas/rfp_{url[-1]}.pdf">RFP</a>')
 

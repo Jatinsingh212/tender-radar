@@ -84,7 +84,7 @@ def test_gem_asks_for_a_new_connection_each_time(monkeypatch):
     assert s.headers.get("Connection") == "close"
 
 
-def test_gem_dropped_search_is_tried_again_after_a_pause_with_the_same_token(monkeypatch):
+def test_after_a_dropped_gem_search_the_next_word_has_a_pause_and_the_same_token(monkeypatch):
     tokens, answers = [], iter([DROP, FakeResp(200, "", GOOD)])
 
     def post(u, k):
@@ -94,33 +94,30 @@ def test_gem_dropped_search_is_tried_again_after_a_pause_with_the_same_token(mon
             raise a
         return a
     s, slept = _gem(monkeypatch, post)
-    out = T.fetch_gem(lambda m, f: None, {"gem": {"keywords": ["study"], "pages_per_keyword": 1}})
-    assert [o["id"] for o in out] == ["gem:GEM/2026/B/1"] and not getattr(out, "error", "")
+    out = T.fetch_gem(lambda m, f: None, {"gem": {"keywords": ["study", "policy"], "pages_per_keyword": 1}})
+    assert [o["id"] for o in out] == ["gem:GEM/2026/B/1"] and "1 of 2 GeM searches failed: study p1 (connection)" in out.error
     assert tokens == ["tok1", "tok1"] and s.calls.count(("GET", "https://bidplus.gem.gov.in/all-bids")) == 1
-    assert slept[0] == T.GEM_RETRY_WAITS[1]
+    assert 9 < slept[-1] <= T.GEM_WAITS[0]
 
 
 def test_gem_error_answer_fetches_a_new_token(monkeypatch):
     answers = iter([FakeResp(500, "<html>error</html>"), FakeResp(200, "", GOOD)])
     s, _ = _gem(monkeypatch, lambda u, k: next(answers))
-    out = T.fetch_gem(lambda m, f: None, {"gem": {"keywords": ["study"], "pages_per_keyword": 1}})
+    out = T.fetch_gem(lambda m, f: None, {"gem": {"keywords": ["study", "policy"], "pages_per_keyword": 1}})
     assert len(out) == 1 and s.calls.count(("GET", "https://bidplus.gem.gov.in/all-bids")) == 2
 
 
-def test_gem_tries_three_times_on_the_pc_and_twice_on_the_cloud(monkeypatch):
+def test_gem_gives_a_word_up_after_one_failure_and_the_run_after_three_in_a_row(monkeypatch):
     def post(u, k):
         raise DROP
-    s, slept = _gem(monkeypatch, post)
-    with pytest.raises(O.OutcomeError) as e:
-        T.fetch_gem(lambda m, f: None, {"gem": {"keywords": ["study"], "pages_per_keyword": 1}})
-    assert (e.value.outcome, e.value.reason) == ("NETWORK_FAILURE", "connection")
-    assert s.calls.count(("POST", "https://bidplus.gem.gov.in/all-bids-data")) == 3
-    assert slept == list(T.GEM_RETRY_WAITS[1:3])
-    monkeypatch.setattr(T, "SERVERLESS", True)
-    s, _ = _gem(monkeypatch, post)
-    with pytest.raises(O.OutcomeError):
-        T.fetch_gem(lambda m, f: None, {"gem": {"keywords": ["study"], "pages_per_keyword": 1}})
-    assert s.calls.count(("POST", "https://bidplus.gem.gov.in/all-bids-data")) == 2
+    searches = ("POST", "https://bidplus.gem.gov.in/all-bids-data")
+    for cloud in (False, True):
+        monkeypatch.setattr(T, "SERVERLESS", cloud)
+        for words, tries in ((["study"], 1), (["study", "policy", "export", "trade"], 3)):
+            s, _ = _gem(monkeypatch, post)
+            with pytest.raises(O.OutcomeError) as e:
+                T.fetch_gem(lambda m, f: None, {"gem": {"keywords": words, "pages_per_keyword": 1}})
+            assert (e.value.outcome, e.value.reason) == ("NETWORK_FAILURE", "connection") and s.calls.count(searches) == tries
 
 
 def test_gem_dropped_listing_is_tried_again(monkeypatch):
@@ -133,20 +130,3 @@ def test_gem_dropped_listing_is_tried_again(monkeypatch):
         return p
     _gem(monkeypatch, lambda u, k: FakeResp(200, "", GOOD), get=get)
     assert len(T.fetch_gem(lambda m, f: None, {"gem": {"keywords": ["study"], "pages_per_keyword": 1}})) == 1
-
-
-def test_gem_replays_the_timed_run_pattern(monkeypatch):
-    """Every first try of a search drops, as after the pause on 2026-12-05: every search still succeeds."""
-    seen = set()
-
-    def post(u, k):
-        key = k["data"]["payload"]
-        if key not in seen:
-            seen.add(key)
-            raise DROP
-        return FakeResp(200, "", {"response": {"response": {"docs": [
-            {"b_bid_number": [f"GEM/2026/B/{len(seen)}"], "b_id": ["9"]}]}}})
-    s, _ = _gem(monkeypatch, post)
-    out = T.fetch_gem(lambda m, f: None, {"gem": {"keywords": ["a", "b", "c"], "pages_per_keyword": 2}})
-    assert len(out) == 6 and not getattr(out, "error", "")
-    assert s.calls.count(("GET", "https://bidplus.gem.gov.in/all-bids")) == 1  # no token refetch storms
