@@ -314,9 +314,9 @@ Line numbers refer to the code as of 2026-11-28 17:57.
   - Rows not rescored yet are judged when read (`by_practice`) and when alerting (`policy_eligible`), so the list is
     right immediately after a deploy; rows the new rules ADD appear after the next refresh.
   - GeM finds a bid when ANY word of a search matches, so every search is ONE word (2027-01-01; two words bring taxis).
-  - GeM's search words come from `practice.SEARCH_ALWAYS` / `SEARCH_ROTATE`, not `[gem] keywords`: a cloud run takes
-    `CLOUD_SLICE` of the second list (rotation group `gem`), the PC all of it. CPPP rows of an area are kept whatever
-    `[cppp] keywords` say.
+  - GeM's search words come from `practice.SEARCH_ALWAYS` / `SEARCH_ROTATE`, not `[gem] keywords`. Each is due about
+    once a day (`tenders.gem_due`), the longest unread first; a run reads as many as its time allows, and the catch-ups
+    go on while one is due. CPPP rows of an area are kept whatever `[cppp] keywords` say.
 - **v2 was the default from 2026-12-05 to 2026-12-28** (owner's instruction; v1 passed furniture, tents and medical
   goods as relevant because words like "study table" and "data export" hit its themes). `[relevance] scorer = "v1"`
   brings v1 back at the next refresh. v1 stays in `score_detail["v1"]`; read it from there, never from `relevance`.

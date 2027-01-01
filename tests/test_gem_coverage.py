@@ -60,7 +60,7 @@ def _bids(consultants=0, taxis=0, first=1, end="2099-01-01"):
 
 def _run(cursor=None, gem=None, hours=0):
     """One run of the GeM step, `hours` after the last one; returns (stored consultancies, the run's cursor)."""
-    cursor = {"start": 0} if cursor is None else cursor
+    cursor = {} if cursor is None else cursor
     if gem:
         gem.now[0] += hours * 3600
         gem.asked = []
@@ -91,7 +91,7 @@ def test_a_cloud_run_keeps_its_time_and_the_next_ones_finish_the_lists(tmp_db, m
     for run in range(12):
         began = gem.now[0]
         monkeypatch.setattr(T, "RUN_END", began + 190)
-        n, cur = _run(cursor={"start": run * P.CLOUD_SLICE, "alone": run % 3 > 0})  # a daily run, then two catch-ups
+        n, cur = _run(cursor={"alone": run % 3 > 0})  # a daily run, then two catch-ups
         assert gem.now[0] - began <= (T.GEM_SECS if run % 3 == 0 else 160) + 5
         counts.append(n)
         if not cur["report"]["older"]:
@@ -114,16 +114,15 @@ def test_new_bids_are_read_until_a_page_brings_nothing_new(tmp_db, monkeypatch):
 def _days(monkeypatch, gem, runs):
     """The real timetable: a daily run and two catch-ups, morning and evening. Returns [(stored, asked), ...]."""
     monkeypatch.setattr(T, "SERVERLESS", True)
-    start, rows = 0, []
+    rows = []
     for run in range(runs):
         began = gem.now[0]
         monkeypatch.setattr(T, "RUN_END", began + 190)
-        cur = {"start": start, "alone": run % 3 > 0}
+        cur = {"alone": run % 3 > 0}
         try:
             _run(cursor=cur)
         except T.OutcomeError:
             pass  # GeM answered nothing
-        start = cur.get("next", start)
         con = T.db()
         rows.append((con.execute("SELECT COUNT(*) FROM opp WHERE title LIKE 'Hiring of Consultants%'").fetchone()[0], cur["asked"]))
         con.close()
@@ -148,16 +147,26 @@ def test_a_gem_that_drops_a_third_is_read_within_three_days(tmp_db, monkeypatch,
     assert rows[-1][0] == 180, rows
 
 
-def test_a_word_that_stays_dropped_is_reported_and_comes_first_next_time(tmp_db, monkeypatch):
+def test_a_word_that_stays_dropped_is_reported_and_asked_for_next_time(tmp_db, monkeypatch):
     monkeypatch.setattr(T, "SERVERLESS", True)
     word = P.SEARCH_ROTATE[2]
     gem = Gem(monkeypatch, _bids(consultants=8), drop=lambda n, kw, page: kw == word)
     _, cur = _run()
-    assert cur["report"]["unread"] == [word] and cur["next"] == P.CLOUD_SLICE
-    gem.drop, gem.asked = (lambda n, kw, page: False), []
-    _, cur = _run(cursor={"start": cur["next"]})
-    others = [kw for kw, _ in gem.asked if kw not in P.SEARCH_ALWAYS]
-    assert others[0] == word and cur["report"]["unread"] == []
+    assert cur["report"]["unread"] == [word]
+    gem.drop = lambda n, kw, page: False
+    _, cur = _run(gem=gem, hours=2)
+    assert gem.asked == [(word, 1)] and cur["report"]["unread"] == []
+
+
+def test_every_word_is_read_about_once_a_day(tmp_db, monkeypatch):
+    """A cloud run took ten of the 44 other words, so a bid that only one of those finds waited up to 60 hours."""
+    at = {w: [] for w in P.gem_searches()}
+    gem = Gem(monkeypatch, _bids(consultants=30), drop=lambda n, kw, page: page == 1 and at[kw].append(gem.now[0]))
+    began = gem.now[0]
+    _days(monkeypatch, gem, 15)
+    for kw, times in at.items():
+        gaps = [(b - a) / 3600 for a, b in zip([began, *times], times)]
+        assert max(gaps) <= 27 and len(times) <= 6, (kw, gaps)
 
 
 def test_a_later_page_that_stays_dropped_is_read_in_the_next_run(tmp_db, monkeypatch):
@@ -300,8 +309,24 @@ def test_a_gem_that_hangs_ends_with_the_run(tmp_db, monkeypatch):
         began = gem.now[0]
         monkeypatch.setattr(T, "RUN_END", began + 190)
         with pytest.raises(T.OutcomeError):
-            T.fetch_gem_step(lambda m, f: None, {"gem": {}}, {"start": 0, "alone": alone})
+            T.fetch_gem_step(lambda m, f: None, {"gem": {}}, {"alone": alone})
         assert gem.now[0] - began <= most and max(waited) <= 20
+
+
+def test_new_bids_before_an_unread_end_are_not_passed_over(tmp_db, monkeypatch):
+    """90 of 97 are unread, and 14 new ones come in: the run reads page 1, goes on with the unread end on page 3, and the
+    next day's run finds the new ones of page 2 (found in review on 2027-01-02)."""
+    gem = Gem(monkeypatch, _bids(consultants=14, first=1000) + _bids(consultants=97))
+    read = {"total": 0, "seen": gem.now[0], "whole": gem.now[0]}
+    words = {w: read for w in P.gem_searches()} | {"consultants": {"total": 97, "left": 90, "seen": gem.now[0]}}
+    con = T.db()
+    con.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (T.GEM_LISTS_KEY, json.dumps({"words": words})))
+    con.commit()
+    con.close()
+    n, _ = _run(gem=gem, hours=2)
+    assert [p for _, p in gem.asked][:2] == [1, 3] and n < 111
+    n, cur = _run(gem=gem, hours=19)
+    assert n == 111 and cur["report"]["unread"] == []
 
 
 def test_an_extended_closing_date_is_noticed(tmp_db, monkeypatch):
@@ -322,7 +347,8 @@ def _step(monkeypatch, *reports, **more):
     def fetch(p, cfg):
         unread, older = next(it)
         cfg["gem"]["report"] = {"unread": unread, "older": older, **more}
-        cfg["gem"]["lists"]["consultants"] = {"total": 137, "left": 107}
+        cfg["gem"]["lists"].update({w: {"seen": time.time()} for w in P.gem_searches() if w not in unread})
+        cfg["gem"]["lists"]["consultants"] = {"total": 137, "left": 107, "seen": time.time()}
         cfg["gem"]["asked"][0] += 1
         return [{"id": "gem:1", "source": "GeM", "title": "RFP", "status": "open"}]
     monkeypatch.setattr(T, "fetch_gem", fetch)
@@ -389,6 +415,16 @@ def test_in_a_catch_up_the_other_sites_come_before_gem(fake_sources, monkeypatch
         (name, on, lambda p, name=name: seen.append(name) or []) for name, on, _ in real(cfg, cursors)])
     T.refresh(only=["GeM", "GeM documents", "CPPP", "World Bank"])
     assert seen == ["World Bank", "CPPP", "GeM", "GeM documents"]
+    # left out last time, for lack of time: the documents still come after the search that brings their bids
+    con = T.db()
+    con.execute("INSERT OR REPLACE INTO meta VALUES ('last_refresh', ?)", (json.dumps({"not_run": ["GeM documents", "CPPP"]}),))
+    con.execute("INSERT OR REPLACE INTO source_health (name, secs) VALUES ('GeM documents', 400)")
+    con.commit()
+    con.close()
+    seen.clear()
+    monkeypatch.setattr(T, "refresh_budget", lambda cfg: 190)
+    T.refresh(only=["GeM", "GeM documents", "CPPP", "World Bank"])
+    assert seen == ["CPPP", "World Bank", "GeM", "GeM documents"]
 
 
 def test_the_page_says_so_when_the_main_search_was_not_read(fake_sources, monkeypatch):

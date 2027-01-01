@@ -770,7 +770,7 @@ def _data_payload():
             if T.SERVERLESS else None,
             "refresh_hours": CFG.get("refresh_hours", 6), "today": lifecycle.today_ist(), "now": time.time(),
             "schedules": schedules, "notifications": notifications, "next_run": next_run,
-            "gem_keywords": list(T.practice.gem_searches()[0]) if T.scorer_version() == "v3"
+            "gem_keywords": list(T.practice.gem_searches()) if T.scorer_version() == "v3"
             else CFG.get("gem", {}).get("keywords", []),
             "channels": {"telegram": bool(tg_token and tg_chat), "desktop": desktop_ok,
                          "desktop_enabled": bool(CFG.get("notify", {}).get("desktop", True)),

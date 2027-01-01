@@ -85,6 +85,14 @@ def test_a_refusal_is_taken_at_once(monkeypatch, no):
         assert e.value.outcome == "ACCESS_RESTRICTED" and len(at) == asked
 
 
+def test_a_refusal_after_dropped_searches_is_what_the_run_reports(monkeypatch):
+    """Two drops and then the refusal: as "dropped twice" the day's catch-ups would ask again."""
+    _clocked(monkeypatch, _answers(DROP, DROP, FakeResp(403, "denied")))
+    with pytest.raises(O.OutcomeError) as e:
+        T.fetch_gem(quiet, _cfg(keywords=["study", "policy", "export"]))
+    assert e.value.outcome == "ACCESS_RESTRICTED"
+
+
 def test_gems_check_page_is_a_refusal(monkeypatch):
     check = FakeResp(200, "<html>Please enable JavaScript to view the page content. Your support ID is: 1</html>")
     _, at = _clocked(monkeypatch, None, get=lambda u: check)
@@ -149,6 +157,17 @@ def test_the_document_step_ends_with_the_run(tmp_db, monkeypatch):
     T.fetch_gem_docs_public(quiet, {})
     assert len(at) == 2 and T.time.time() <= T.RUN_END
     assert con.execute("SELECT COUNT(*) FROM doc_check").fetchone()[0] == 2  # the others are first in line next time
+    _, at = _clocked(monkeypatch, None, get=lambda u: FakeResp(200, "<html>no file yet</html>"), secs=7)
+    monkeypatch.setattr(T, "RUN_END", 1000.0 + 190)
+    T.fetch_gem_docs_public(quiet, {})
+    assert T.time.time() <= 1000 + 60 + 7  # a daily run: the other sites need time too
+    con.execute("DELETE FROM doc_check")
+    con.commit()
+    page = FakeResp(200, "<html>Please enable JavaScript to view the page content. Your support ID is: 1</html>")
+    page.headers = {"Content-Type": "text/html"}
+    _, at = _clocked(monkeypatch, None, get=lambda u: page)
+    T.fetch_gem_docs_public(quiet, {})
+    assert len(at) == 1 and con.execute("SELECT COUNT(*) FROM doc_check").fetchone()[0] == 0  # a refusal, not "no files"
     con.close()
     monkeypatch.setattr(T, "RUN_END", None)
     _, at = _clocked(monkeypatch, None, get=lambda u: FakeResp(503, "busy"))

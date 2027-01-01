@@ -23,14 +23,15 @@ was written and thrown away before any deploy.
 - After a failure 10 s, after a second 30 s (`GEM_WAITS`); after the third in a row the run leaves GeM alone. HTTP 401, 403, 429
   and GeM's check page, in place of its list or of an answer, end it at once. After such a refusal the day's catch-ups do not ask
   again (`refused`; 429 means "later", so they do).
-- A word's newest bids are asked for about once a day (`GEM_FRESH`, 20 h), its whole list once a week (`GEM_AGAIN`).
+- Every word's newest bids are asked for about once a day (`GEM_FRESH`, 20 h), the longest unread first (`gem_due`; before, a run
+  took ten of the 44 other words in turn, so some waited 60 hours), its whole list once a week (`GEM_AGAIN`).
 - New bids that failed wait for the next run; the four catch-ups ask again. An older page has a second try.
 - A list is read on by how many bids at its END are unread (`left`), not by a page number, which new and closed bids move.
 - `last_refresh.sources` GeM keeps `drops`: requests and dropped ones of the last 30 runs.
 - Filter, from three readers' verdicts on all 262 open tenders: "transaction advisor" and setting up in GIFT City are ours; legal
   advisers, sale of an equity stake, hydrology, training partners and NGOs as doers are not. NTPC titles lose "(opens in a new tab)".
 
-**Found by three reviewers and a verifier each, and fixed with a test.**
+**Found by five reviewers and a verifier each, in two rounds, and fixed with a test.**
 - GeM's record was not committed, so "GeM documents", which writes with a connection of its own, lost every file of a run in which
   GeM had answered (in the live version too).
 - A page full of bids that ANOTHER word had stored in an earlier run ended a word's reading. New is now judged per word: stored
@@ -38,7 +39,11 @@ was written and thrown away before any deploy.
 - Errors in answer to every search did not end the run, because the list page between them counted as a success.
 - A list that had become empty was asked for page after page; one that fell from more than ten bids to none was never believed.
 - The document step did not look at the clock. It now ends with the run, asks once a second, and stops after three errors of GeM's.
-  A dropped connection no longer counts as proof that a stored file is gone.
+  A dropped connection no longer counts as proof that a stored file is gone, and GeM's check page no longer as "no files".
+- After two drops a refusal was reported as "dropped", and the catch-ups asked again. The refusal counts now.
+- When an unread end was read on from page 1, new bids on page 2 could stay unseen. The word now stays due.
+- A document step left out for lack of time came before the search next time and used up its time. It now comes after it, and has
+  60 s at most in a cloud run.
 
 **What it can and cannot do (simulated on the real timetable, 12 new consultancies a day, 180 already open).**
 
@@ -52,8 +57,8 @@ was written and thrown away before any deploy.
 **So GeM cannot be promised.** When GeM drops everything, as on the evening of 1 January, the app reads nothing there and says so on
 the page. Full coverage needs a way GeM offers: its e-mail alerts to registered sellers in their categories, or its permission.
 
-**Evidence.** Full suite: 799 passed, 1 skipped (`tests/test_gem_again.py`, `tests/test_gem_coverage.py`). GeM itself was not asked
-from development.
+**Evidence.** Full suite: 801 passed, 1 skipped (`tests/test_gem_again.py`, `tests/test_gem_coverage.py`). GeM itself was not asked
+from development. Deployed to both addresses on 2 January 00:13 IST (`a864daf`, first round) and after the second round.
 
 **Roll back.** Revert and deploy; that brings the insistent reader back, so rather switch GeM off.
 

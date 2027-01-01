@@ -247,42 +247,32 @@ def test_rows_not_rescored_yet_are_judged_when_read(client):
 
 
 # ------------------------------------------------------------------ the searches
-def test_gem_searches_cover_every_word_over_a_few_cloud_runs():
-    seen, start = set(), 0
-    for run in range(-(-len(P.SEARCH_ROTATE) // P.CLOUD_SLICE)):
-        words, start = P.gem_searches(P.CLOUD_SLICE, start)
-        assert list(words)[:len(P.SEARCH_ALWAYS)] == list(P.SEARCH_ALWAYS) and len(words) == len(P.SEARCH_ALWAYS) + P.CLOUD_SLICE
-        seen |= set(words)
-    assert set(P.SEARCH_ROTATE) <= seen and len(set(P.SEARCH_ROTATE)) == len(P.SEARCH_ROTATE) and len(seen) <= 55
-    assert set(P.gem_searches()[0]) == set(P.SEARCH_ALWAYS) | set(P.SEARCH_ROTATE)   # the PC searches them all
-
-
 def test_every_gem_search_is_one_word():
     """GeM finds a bid when any word matches: two words bring what either has ("hiring of consultants": taxis)."""
     words = [*P.SEARCH_ALWAYS, *P.SEARCH_ROTATE]
     assert all(re.fullmatch(r"[A-Za-z]+", w) for w in words) and not {"hiring", "services", "service"} & {w.lower() for w in words}
+    assert list(P.gem_searches()) == words and len(set(words)) == len(words) <= 55  # 55 in a catch-up's time, 3 s apart
     assert {"consultants", "consultancy", "consultant", "evaluation"} <= set(P.SEARCH_ALWAYS)
 
 
-def test_the_gem_step_uses_them_and_moves_on_only_after_an_answer(tmp_db, monkeypatch):
+def test_the_gem_step_asks_for_the_words_that_are_due_the_longest_unread_first(tmp_db, monkeypatch):
     calls = []
     monkeypatch.setattr(T, "fetch_gem", lambda p, cfg: calls.append(cfg["gem"]) or [])
     cfg = {"gem": {"enabled": True, "keywords": ["gloves"], "pages_per_keyword": 2}}
-    cur = {"start": 0}
-    T.fetch_gem_step(None, cfg, cur)
-    assert "gloves" not in calls[0]["keywords"] and calls[0]["pages"]["consultants"] == 6
-    assert cur["next"] == 0 and cfg["gem"]["keywords"] == ["gloves"]
-    monkeypatch.setattr(T, "SERVERLESS", True)
-    T.fetch_gem_step(None, cfg, cur)
-    assert len(calls[1]["keywords"]) == len(P.SEARCH_ALWAYS) + P.CLOUD_SLICE and cur["next"] == P.CLOUD_SLICE
-    monkeypatch.setattr(T, "fetch_gem", lambda p, cfg: (_ for _ in ()).throw(OSError("down")))
-    cur = {"start": 5}
-    with pytest.raises(OSError):
-        T.fetch_gem_step(None, cfg, cur)
-    assert "next" not in cur
+    T.fetch_gem_step(None, cfg, {})
+    assert calls[0]["keywords"] == list(P.gem_searches()) and calls[0]["pages"]["consultants"] == 6
+    now, (a, b, *_) = T.time.time(), P.SEARCH_ROTATE
+    seen = {w: {"seen": now - 3600} for w in P.gem_searches()}  # an hour ago
+    seen.update({"evaluation": {"seen": now - 21 * 3600}, a: {"seen": now - 22 * 3600}, b: {"seen": now - 40 * 3600}, "agency": {}})
+    con = T.db()
+    con.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (T.GEM_LISTS_KEY, json.dumps({"words": seen})))
+    con.commit()
+    con.close()
+    T.fetch_gem_step(None, cfg, {})
+    assert calls[1]["keywords"] == ["evaluation", "agency", b, a] and cfg["gem"]["keywords"] == ["gloves"]
     monkeypatch.setattr(T, "scorer_version", lambda: "v2")   # rolled back: the words of config.toml again
-    assert T.gem_plan(cfg) == (cfg, None)
-    assert T.ROTATION_GROUPS["GeM"] == "gem"
+    T.fetch_gem_step(None, cfg, {})
+    assert calls[2]["keywords"] == ["gloves"]
 
 
 def test_cppp_keeps_a_tender_of_ours_whatever_the_keywords_say():

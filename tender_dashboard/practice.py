@@ -387,11 +387,10 @@ def judge(title, scope="", authority="", kind="", docs="", source="", base=None)
 # bid's title or the buyer's name (seen on 2,200 stored bids, 2027-01-01). "hiring of consultants" therefore brought taxis,
 # buses and trucks (9 of 77 were consultancies), and "skill development" or "smart city" nothing of theirs, while all
 # 126 bids of "consultancy" have that word. Singular and plural are different words to GeM.
-# {word: pages of new bids a run reads at most}. EVERY run searches the first list: the words of GeM's own categories
-# ("Hiring of Consultants", "Hiring of Consultancy Services", "... Program evaluation or assessment survey ...",
-# "Financial Advisory Services"). A cloud run takes a slice of the second list, and the next run goes on from there.
+# {word: pages of new bids a run reads at most}. The first list comes first in every run: the words of GeM's own
+# categories ("Hiring of Consultants", "Hiring of Consultancy Services", "... Program evaluation or assessment survey
+# ...", "Financial Advisory Services"). Then the second, the words that were read the longest time ago first.
 SEARCH_ALWAYS = {"consultants": 6, "consultancy": 6, "consultant": 4, "evaluation": 4, "advisory": 2, "study": 3, "PMU": 2}
-CLOUD_SLICE = 10   # words of SEARCH_ROTATE per cloud run
 SEARCH_ROTATE = [
     "investment", "policy", "startup", "transaction", "DPR", "feasibility", "strategy", "MSME", "PPP", "export",
     "advisor", "consulting", "assessment", "investor", "economic", "incubation", "entrepreneurship", "cluster", "trade",
@@ -403,10 +402,6 @@ SEARCH_ROTATE = [
 ]
 
 
-def gem_searches(take=None, start=0):
-    """({word: most pages of new bids} of this run, where the next run starts). take=None is every word (the PC, no time
-    budget)."""
-    n = len(SEARCH_ROTATE)
-    take = n if take is None else max(1, min(int(take), n))
-    start = int(start or 0) % n
-    return {**SEARCH_ALWAYS, **dict.fromkeys((SEARCH_ROTATE[start:] + SEARCH_ROTATE[:start])[:take], 3)}, (start + take) % n
+def gem_searches():
+    """{word: pages of new bids a run reads at most} of both lists."""
+    return {**SEARCH_ALWAYS, **dict.fromkeys(SEARCH_ROTATE, 3)}

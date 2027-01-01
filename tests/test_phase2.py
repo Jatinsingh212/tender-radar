@@ -416,7 +416,7 @@ def test_serverless_gep_pass_records_each_portal_and_rotates(monkeypatch):
 # ------------------------------------------------------------------ GeM and CPPP: failures are not empty successes
 class FakeResp:
     def __init__(self, status=200, text="", data=None):
-        self.status_code, self.text, self._data, self.content = status, text, data, text.encode()
+        self.status_code, self.text, self._data, self.content, self.headers = status, text, data, text.encode(), {}
 
     def raise_for_status(self):
         if self.status_code >= 400:
