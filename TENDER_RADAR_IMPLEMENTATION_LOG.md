@@ -23,7 +23,8 @@ now we have solved the problem before i give it to him".
 **Done.**
 - `practice.SEARCH_ALWAYS` / `SEARCH_ROTATE`: one word per search; the words of GeM's consultancy categories in every run.
 - `tenders.fetch_gem`, three rounds: new bids until a page brings nothing new; the failed searches again after a pause; then every
-  word's list on to its end, from where the last run stopped (meta `gem_search`), again after 3 days (main words) or 7.
+  word's list on to its end, from where the last run stopped (meta `gem_search`), again after 3 days (main words) or 7. Dropped
+  pages have another turn as long as the turns bring something: a test drops three connections of four, as GeM did that morning.
 - 70 s in a daily run. The catch-up updates go on with GeM until nothing is left (`catchup_plan`: `unread`, `older`), then stop.
 - A list whose new bids were not all read (a page that stayed dropped, more than the page limit, no time left) counts as not read,
   and the reading goes on at that page. Page 1 alone would say "nothing new" next time, because its bids are stored by then.
@@ -33,7 +34,7 @@ now we have solved the problem before i give it to him".
 - GeM documents are fetched only for bids the page shows and for consultancies without a subject, not for taxis.
 
 **How to see that it is complete.** `meta gem_search` keeps per word how many bids GeM has (`total`) and when the list was last read
-to its end (`whole`); `last_refresh.sources` names what is left (`unread`, `older`).
+to its end (`whole`); `last_refresh.sources` names what is left (`unread`, `older`) and GeM's count per word (`totals`).
 
 **Not solved.** A consultancy titled only "As per ATC" from another buyer stays out: only its document says what it is.
 

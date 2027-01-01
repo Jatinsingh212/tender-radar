@@ -3,6 +3,7 @@ Three causes were found in the live data: searches of several words (GeM matches
 brought taxis), failed searches that still counted as read (11 of 19 in one run), and only the newest pages ever read.
 These tests run the fetcher against a small GeM that answers the way the real one does."""
 import json
+import random
 import re
 import time
 
@@ -104,6 +105,21 @@ def test_dropped_searches_are_read_again_in_the_same_run(tmp_db, monkeypatch):
     assert n == 8 and cur["report"]["unread"] == [] and {kw for kw, _ in gem.asked} >= set(P.SEARCH_ALWAYS)
 
 
+@pytest.mark.parametrize("seed", range(5))
+def test_a_gem_that_drops_most_connections_is_read_within_a_day(tmp_db, monkeypatch, seed):
+    """11 of 19 searches lost although each was asked twice: about three connections of four were dropped."""
+    monkeypatch.setattr(T, "SERVERLESS", True)
+    rnd = random.Random(seed)
+    gem = Gem(monkeypatch, _bids(consultants=180, taxis=300), drop=lambda n, kw, page: rnd.random() < 0.75)
+    counts = []
+    for run in range(6):  # 14:30, 17:00 and 19:00 UTC, 02:30, 05:00 and 07:00 UTC
+        began = gem.now[0]
+        monkeypatch.setattr(T, "RUN_END", began + 190)
+        n, cur = _run(cursor={"start": run * P.CLOUD_SLICE, "alone": run % 3 > 0})
+        counts.append((n, round(gem.now[0] - began)))
+    assert n == 180 and not set(cur["report"]["older"]) & set(P.SEARCH_ALWAYS), counts
+
+
 def test_a_word_that_stays_dropped_is_reported_and_comes_first_next_time(tmp_db, monkeypatch):
     monkeypatch.setattr(T, "SERVERLESS", True)
     word = P.SEARCH_ROTATE[2]
@@ -169,6 +185,7 @@ def _step(monkeypatch, *reports):
     def fetch(p, cfg):
         unread, older = next(it)
         cfg["gem"]["report"] = {"unread": unread, "older": older}
+        cfg["gem"]["lists"]["consultants"] = {"total": 137, "next": 3}
         return [{"id": "gem:1", "source": "GeM", "title": "RFP", "status": "open"}]
     monkeypatch.setattr(T, "fetch_gem", fetch)
 
@@ -186,6 +203,8 @@ def test_the_catch_up_goes_on_until_gem_is_read(fake_sources, monkeypatch):
     T.refresh()
     lr, _ = _last_refresh()
     assert T.unread_sources(lr) == [] and _plan() == ["GeM", "GeM documents"]  # no message for a side word
+    gem = next(s for s in lr["sources"] if s["name"] == "GeM")
+    assert gem["totals"] == {"consultants": 137} and gem["older"] == ["consultants"]
     T.refresh(only=_plan())
     assert _plan() == ["GeM", "GeM documents"]
     T.refresh(only=_plan())
