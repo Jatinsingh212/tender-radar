@@ -1239,8 +1239,7 @@ def _gem_total(data):
 
 
 GEM_PAGE = 10  # bids on a page of GeM's answer
-GEM_ROUND_WAITS = (4.0, 8.0, 8.0, 8.0, 8.0)  # pauses before the searches that failed are asked again in a run
-GEM_EMPTY_TURNS = 6  # older pages: so many turns in a row that brought nothing end the reading
+GEM_EMPTY_TURNS = 6  # a word whose page is dropped is asked again until so many turns in a row brought nothing
 GEM_LISTS_KEY = "gem_search"  # meta: how far each word's list has been read on GeM, and the words still unread
 GEM_SECS = 70  # a daily cloud run: the most seconds for GeM; a catch-up that reads only GeM has the whole budget
 GEM_LEAVES = 90  # ... and what it leaves for the other sites
@@ -1256,14 +1255,14 @@ def fetch_gem(progress, cfg):
     with the most common failure, so a GeM outage or API change is recorded instead of SUCCESS_EMPTY; when some
     searches fail, the bids found are returned as a Partial.
 
-    Three rounds, first for the main words (practice.SEARCH_ALWAYS), then for the others (2027-01-01, "my manager is
-    still using gem site ... this app was not able to do the work"):
-      1. the newest bids of every word, until a page brings nothing new ([gem] known: the ids already stored);
-      2. the words that failed again after a pause, twice, and further while that brings any: of the 19 searches of
-         that morning's run 11 had failed on dropped connections, and the run still counted as read;
-      3. while there is time, every word's list on to its end, from where the last run stopped ([gem] lists), so that
-         each bid GeM has for the word is seen. The list is read again after some days: that is how the app learns
-         that a closing date was extended.
+    First for the main words (practice.SEARCH_ALWAYS), then for the others (2027-01-01, "my manager is still using gem
+    site ... this app was not able to do the work"):
+      1. newest(): the newest bids of every word, until a page brings nothing new ([gem] known: the ids stored);
+      2. older(): while there is time, every word's list on to its end, from where the last run stopped ([gem] lists),
+         so that each bid GeM has for the word is seen. The list is read again after some days: that is how the app
+         learns that a closing date was extended.
+    Both ask for a dropped page again after the other words: of the 19 searches of that morning's run 11 had failed on
+    dropped connections, and the run still counted as read.
     [gem] until: no new request after this time. gem_cfg["report"] says what is left: "unread" words, and "older", the
     words whose list has not been read to its end.
 
@@ -1408,23 +1407,34 @@ def fetch_gem(progress, cfg):
                 e["next"] = max(int(e.get("next") or 0), page + 1)
         return last
 
-    def newest(kw, page=1):
-        """The word's newest pages from `page` on, until one brings nothing new."""
-        while page <= pages_of[kw] and time.time() <= until:
-            progress(f"GeM: {kw} (p{page})", (kws.index(kw) + page / pages_of[kw]) / len(kws))
-            got = ask(kw, page)
-            if got is None:
-                break
-            fresh = keep(kw, got[0])
-            if kw in unread:
-                unread.remove(kw)
-            if note(kw, page, *got) or not fresh:
-                gaps.pop(kw, None)
-                return  # newest-first: nothing new means stop paging
-            time.sleep(2)  # be polite to GeM
-            page += 1
-        if page > 1:
-            gaps[kw] = page  # a dropped page, the page limit or the time: new bids are left
+    def newest(words):
+        """The words' newest pages, one page of each word in turn, until a page brings nothing new: newest first, so
+        the rest is known. A dropped page has another turn, until GEM_EMPTY_TURNS in a row brought nothing."""
+        at, empty = dict.fromkeys(words, 1), 0  # the page each word is at
+        while at and empty < GEM_EMPTY_TURNS and time.time() <= until:
+            before = searches_ok
+            for kw, page in list(at.items()):
+                if time.time() > until:
+                    break
+                progress(f"GeM: {kw} (p{page})", 1 - len(unread) / len(kws))
+                got = ask(kw, page)
+                if got is None:
+                    continue
+                failed.pop((kw, page), None)
+                if kw in unread:
+                    unread.remove(kw)
+                at[kw] = page + 1
+                fresh = keep(kw, got[0])
+                if note(kw, page, *got) or not fresh:
+                    del at[kw]
+                elif page >= pages_of[kw]:
+                    gaps[kw] = at.pop(kw)
+            if not searches_ok:
+                return  # GeM answered none of them
+            empty = 0 if searches_ok > before else empty + 1
+            if at:
+                time.sleep(2)  # be polite to GeM
+        gaps.update({kw: page for kw, page in at.items() if page > 1})  # new bids are left
 
     def keep_gaps():
         """A word's list with new bids left counts as not read: older() goes on there, in this run or the next. Page 1
@@ -1439,7 +1449,7 @@ def fetch_gem(progress, cfg):
         """Each word's list on to its end, a word at a time, from the page where the last run stopped. A word whose page
         is dropped has another turn after the others, until GEM_EMPTY_TURNS in a row brought nothing."""
         nonlocal asked
-        words = [kw for kw in words if not any(k == kw for k, _ in failed)]  # round 2 has just given those up
+        words = [kw for kw in words if not any(k == kw for k, _ in failed)]  # newest() has just given those up
         empty = 0
         while words and empty < GEM_EMPTY_TURNS:
             if empty:
@@ -1482,19 +1492,8 @@ def fetch_gem(progress, cfg):
 
         for words, lists_of in ((main, [kw for kw in order if kw in practice.SEARCH_ALWAYS]),
                                 (others, [kw for kw in order if kw not in practice.SEARCH_ALWAYS])):
-            for kw in words:  # round 1: what is new
-                newest(kw)
-            before = searches_ok
-            for n, wait in enumerate(GEM_ROUND_WAITS):  # round 2: what failed, when GeM does answer others
-                again = [f for f in failed if f[0] in words]
-                if not again or not searches_ok or time.time() > until or (n > 1 and searches_ok == before):
-                    break
-                before = searches_ok
-                time.sleep(wait)
-                for kw, page in again:
-                    del failed[(kw, page)]
-                    newest(kw, page)
-            if lists is not None:  # round 3: the rest of each word's list
+            newest(words)
+            if lists is not None:
                 keep_gaps()
                 older(lists_of)
     except Exception as e:

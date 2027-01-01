@@ -22,9 +22,11 @@ now we have solved the problem before i give it to him".
 
 **Done.**
 - `practice.SEARCH_ALWAYS` / `SEARCH_ROTATE`: one word per search; the words of GeM's consultancy categories in every run.
-- `tenders.fetch_gem`, three rounds: new bids until a page brings nothing new; the failed searches again after a pause; then every
-  word's list on to its end, from where the last run stopped (meta `gem_search`), again after 3 days (main words) or 7. Dropped
-  pages have another turn as long as the turns bring something: a test drops three connections of four, as GeM did that morning.
+- `tenders.fetch_gem`: `newest()` reads the new bids, a page of each word in turn, until a page brings nothing new; `older()` reads
+  every word's list on to its end, from where the last run stopped (meta `gem_search`), again after 3 days (main words) or 7. A
+  dropped page has another turn until six turns in a row brought nothing. First the main words, then the others.
+- Simulated with 220 open consultancies and 2,780 matching bids: all consultancies are read in the first run when GeM answers, in
+  the second with 40% of the connections dropped, within a day with 75% dropped (as on that morning).
 - 70 s in a daily run. The catch-up updates go on with GeM until nothing is left (`catchup_plan`: `unread`, `older`), then stop.
 - A list whose new bids were not all read (a page that stayed dropped, more than the page limit, no time left) counts as not read,
   and the reading goes on at that page. Page 1 alone would say "nothing new" next time, because its bids are stored by then.
