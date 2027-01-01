@@ -570,6 +570,8 @@ def rows(con, where="", params=()):
         d["overseas"] = lifecycle.is_overseas(d.get("source") or "", d.get("location") or "",
                                               " ".join(str(d.get(k) or "") for k in ("title", "scope", "authority")))
         d["non_tender"] = (d.get("kind") or "") in lifecycle.NON_TENDER_KINDS
+        if d.get("link") and not lifecycle.direct_link(d["link"]):
+            d["list_link"] = True  # the portal's list, not the tender: the page says so and gives the number to look for
         reason = d.get("deadline_reason") or ("" if d.get("deadline") else "not_captured")
         d["deadline_note"] = lifecycle.DEADLINE_REASON_TEXT.get(reason, "") if not d.get("deadline") else ""
         d["manual_fields"] = manual.get(d["id"], [])

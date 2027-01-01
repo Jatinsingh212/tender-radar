@@ -65,7 +65,7 @@ os.chdir(APP)
 
 import tenders as T  # noqa: E402
 
-NOTICE = "https://eprocure.gov.in/eprocure/app?page=PreviewNotice&id="
+NOTICE = "https://eprocure.gov.in/eprocure/app?component=PreviewNotice&id="
 PREVIEW_ROWS = [
     {"id": "preview:ok", "source": "Preview", "authority": "Preview Ministry", "reference": "PREVIEW/2026/001",
      "title": "Consultancy for MSME cluster development and value chain study (preview: document cannot be reached)",
@@ -101,6 +101,21 @@ PREVIEW_ROWS += [
         ("GeM", "NTPC", "Custom Bid for Services - Consultancy for NABL accreditation of laboratory (GEM/2026/B/9000003)", 4),
         ("GeM", "Municipal Corporation", "Revenue Based Services - H1 Evaluation - Parking fee collection (GEM/2026/B/9000004)", 5),
         ("SIDBI", "SIDBI", "Empanelment of HR Consultants for Recruitment Services", 6)])]
+# What the list leaves out since 2027-01-01 (an old notice without a date, a corrigendum), one without a date that is
+# new enough to stay, and one whose portal has no page per tender
+PREVIEW_ROWS += [
+    {"id": "preview:undated-old", "source": "DPIIT", "authority": "DPIIT", "reference": "PREVIEW/2026/201", "status": "open",
+     "title": "RFP for impact assessment study of the industrial corridor scheme (preview: old, no date)",
+     "published": _day(-60), "deadline": "", "link": NOTICE + "201", "docs": ""},
+    {"id": "preview:undated-new", "source": "MPEDA", "authority": "MPEDA", "reference": "PREVIEW/2026/202", "status": "open",
+     "title": "RFP for appointment of a consultancy firm for an export promotion study (preview: new, no date)",
+     "published": _day(-4), "deadline": "", "link": NOTICE + "202", "docs": ""},
+    {"id": "preview:corrigendum", "source": "EXIM Bank", "authority": "EXIM Bank", "reference": "PREVIEW/2026/203", "status": "open",
+     "title": "Corrigendum 1 to RFP for evaluation study of export promotion (preview)",
+     "published": _day(-1), "deadline": _day(8), "link": NOTICE + "203", "docs": ""},
+    {"id": "preview:list-link", "source": "CPPP", "authority": "Ministry of Commerce", "reference": "2027_PREVIEW_204_1", "status": "open",
+     "title": "Selection of consultancy firm for investment promotion policy advisory (preview: portal without a page per tender)",
+     "published": _day(0), "deadline": _day(7), "link": "https://eprocure.gov.in/cppp/activeTenders", "docs": ""}]
 # Source health as Phase 2 records it, so the Settings tables can be checked (fixed, invented preview values)
 _now = __import__("time").time()
 PREVIEW_HEALTH = [

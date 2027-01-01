@@ -86,6 +86,7 @@ def test_a_held_alert_goes_out_with_the_next_daily_run(fake_sources, monkeypatch
     monkeypatch.setattr(T, "_notify_chunks", lambda cfg, title, lines, con, ids=(), **k: sent.append(list(ids)))
     monkeypatch.setattr(T, "select_new_bids", lambda con, cfg, ids, *a: [{"id": i, "deadline": "", "title": i, "relevance": 50, "source": "x"} for i in ids])
     monkeypatch.setattr(T, "new_bid_line", lambda h: h["id"])
+    monkeypatch.setattr(T, "new_alert", lambda h: (h["id"], "", ""))
     monkeypatch.setattr(T, "check_deadlines", lambda *a: None)
     T.refresh(notify_new=True)
     sent.clear()

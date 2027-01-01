@@ -74,21 +74,21 @@ def test_reminders_honour_already_sent(tmp_db, sent):
 
 def test_digest_cap_today_and_without_truncation_when_switched_on(tmp_db, sent):
     con = T.db()
-    for i in range(85):
+    for i in range(90):  # five get an alert of their own, the rest share a digest
         _open(con, i, 2, title=f"Consultancy for a long-named cluster development study number {i:03d} in the state")
     con.commit()
     cfg = {"notify": {"deadlines": {"days_before": [3]}}}
     T.check_deadlines(cfg, con)
     lines = [ln for _, body, _ in sent for ln in body.split("\n") if " | " in ln]
     assert len(lines) == 80 and "...and 5 more" in sent[-1][1] and sent[-1][2] == "/#inbox"  # today's rule
-    assert con.execute("SELECT COUNT(*) FROM opp WHERE alerted_deadline=3").fetchone()[0] == 85  # CHG-1, until sign-off
+    assert con.execute("SELECT COUNT(*) FROM opp WHERE alerted_deadline=3").fetchone()[0] == 90  # CHG-1, until sign-off
     con.execute("UPDATE opp SET alerted_deadline=0")
     sent.clear()
     cfg["notify"]["deliver_all"] = True
     T.check_deadlines(cfg, con)
     lines = [ln for _, body, _ in sent for ln in body.split("\n") if " | " in ln]
     assert len(lines) == 85 and all(len(body) <= T.PUSH_BODY_LIMIT for _, body, _ in sent)
-    assert con.execute("SELECT COUNT(*) FROM opp WHERE alerted_deadline=3").fetchone()[0] == 85
+    assert con.execute("SELECT COUNT(*) FROM opp WHERE alerted_deadline=3").fetchone()[0] == 90
     con.close()
 
 

@@ -5,6 +5,36 @@ it back.
 
 ---
 
+## 2027-01-01: One alert per tender with its link, and a list of open tenders only
+
+**Instruction.** Owner: "only free solutions are needed"; then "i only need the links of these tenders and their alerts when
+they open up or closes nothing else and filters are already there for my preferences".
+
+**Found on the live app (read only).** Alerts reached one Windows computer and no phone. Several tenders shared one alert, whose
+tap opened the alerts page. 18 of the 27 tenders on the list had no closing date, many of them months old, and five were
+corrigenda. CPPP and state-portal links open the portal, not the tender, and the button did not say so.
+
+**Done.**
+- `tenders._notify_each`: an alert per tender (title: new or closing, with the date; body: the tender, who issued it), up to
+  six; more: five and one list. It stops after 30 s when the push service is slow and lists the rest. The new-tender alert
+  counts as the closing reminder of the step it falls in, so a tender is not alerted twice in one run.
+- A tap opens the official notice (`link` in the push, `sw.js`), or the tender in the app when the portal has no page per tender
+  (`lifecycle.direct_link`). "See in the app" is a second button. A later alert replaces the earlier one of the same tender.
+- `[notify.events] exclude_notices` is now on by default: corrigenda and results are not alerted.
+- List, counts and new-tender alerts leave out corrigenda and, 21 days after posting, tenders without a closing date
+  (`lifecycle.undated_old`, `UNDATED_DAYS` in the page). Both stay under Filters, Other lists. Nothing is deleted.
+- "Open portal" and the number to copy where the link is only the portal (`list_link` in `/api/data`).
+- The page says when alerts are off or blocked on a device; closing that message hides it for a week.
+- Page and service worker version 20.
+
+**Not changed.** Where and how often sites are read. Vercel's fair-use page names scrapers as "never fair use" and its free plan
+is for non-commercial use (both read on 2027-01-01; told to the owner).
+
+**Roll back.** `[notify.events] exclude_notices = false` for the corrigenda alerts alone. For the rest: revert, with a page number
+higher than the live one, and deploy both addresses.
+
+---
+
 ## 2026-12-31 (evening): Catch-up updates, and a message when a site could not be read
 
 **Instruction.** Owner: "why this problem is coming up everytime", then "Build both": a site that failed was not read again

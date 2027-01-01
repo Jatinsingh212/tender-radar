@@ -538,8 +538,8 @@ body:not([data-tab="opps"]) .search-band { display: none; }
         <button class="btn sm primary" id="pwaInstallBtn" data-action="install">Install</button><button class="icon-btn sm" data-action="dismiss-pwa" aria-label="Dismiss"><span data-icon="x" data-cls="sm"></span></button>
       </div>
       <div class="banner banner-info" id="pushBanner" hidden>
-        <span data-icon="bell"></span><div class="grow"><b>Get tender alerts on this device</b><span class="muted">New matches and deadline reminders, even when the app is closed.</span></div>
-        <button class="btn sm primary" data-action="push-on">Turn on</button><button class="icon-btn sm" data-action="dismiss-push" aria-label="Dismiss"><span data-icon="x" data-cls="sm"></span></button>
+        <span data-icon="bell"></span><div class="grow"><b id="pushTitle">Alerts are off on this device</b><span class="muted" id="pushWhy">Hear when a tender opens and before it closes.</span></div>
+        <button class="btn sm primary" id="pushOn" data-action="push-on">Turn on</button><button class="icon-btn sm" data-action="dismiss-push" aria-label="Dismiss"><span data-icon="x" data-cls="sm"></span></button>
       </div>
       <div class="banner banner-warn" id="offlineBanner" hidden><span data-icon="wifi-off"></span><div class="grow"><b id="offlineTitle">You're offline</b><span class="muted" id="offlineText">Showing the last list saved on this device.</span></div></div>
       <div class="progress" id="progWrap" hidden role="status" aria-live="polite">
@@ -833,7 +833,7 @@ function paintIcons(root = document) { root.querySelectorAll('[data-icon]').forE
 const TABS = { opps: ['New'], docs: ['Documents'], regions: ['States'], coverage: ['Tender sites'], automation: ['Settings'] };
 // the three lists of the bar, then the lists kept under More filters
 const VIEWS = { open: 'New', soon: 'Closing soon', starred: 'Saved' };
-const OTHER_VIEWS = [['corrigendum', 'Changed tenders'], ['corrigenda', 'Corrigenda & notices'], ['overseas', 'Overseas'], ['notices', 'Sales & plans'], ['stale', 'Not seen lately']];
+const OTHER_VIEWS = [['corrigendum', 'Changed tenders'], ['corrigenda', 'Corrigenda & notices'], ['undated', 'No closing date, over 3 weeks old'], ['overseas', 'Overseas'], ['notices', 'Sales & plans'], ['stale', 'Not seen lately']];
 const REL_MIN = 25, PAGE = 30;
 // the team's six solution workstreams (owner, 2026-12-28): the names practice.py stores, in the slide's order
 const THEME_LABELS = {
@@ -935,8 +935,12 @@ async function purgeOfflineData() {
 const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 function daysUntil(d) { if (!d) return null; return Math.round((new Date(d) - new Date(todayStr())) / 864e5); }
 // open tenders: status is the effective one (past deadline = closed); sales/notices (Phase 5 item 8) and overseas
-// multilateral notices (D17) are left out of open counts and have filters of their own
-const isOpen = o => o.status === 'open' && !o.non_tender && !o.overseas;
+// multilateral notices (D17) are left out of open counts and have filters of their own. So are corrigenda and other
+// notices about a tender, and tenders without a closing date once they are three weeks old (lifecycle.undated_old):
+// the list is for tenders a person can still bid for (owner, 2027-01-01)
+const UNDATED_DAYS = 21;
+const undatedOld = o => !o.deadline && !o.manual && daysUntil(postedDay(o)) < -UNDATED_DAYS;
+const isOpen = o => o.status === 'open' && !o.non_tender && !o.overseas && !o.notice_type && !undatedOld(o);
 const isRecent = (o, days = 7) => (o.first_seen || 0) >= Date.now() / 1000 - days * 86400;
 const localDay = t => { const d = new Date(t * 1000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 // Posting day: the portal's published date, else the day the radar first saw the bid (some portals give no date).
@@ -1194,6 +1198,7 @@ function baseFilter(o, words = true) {
     case 'overseas': if (!o.overseas || o.status !== 'open' || o.non_tender) return false; break;
     case 'notices': if (!o.non_tender || o.status !== 'open') return false; break;
     case 'corrigenda': if (!o.notice_type || o.status !== 'open') return false; break;
+    case 'undated': if (o.status !== 'open' || o.non_tender || o.overseas || o.notice_type || !undatedOld(o)) return false; break;
     case 'stale': if (o.status !== 'stale') return false; break;
   }
   const q = words ? searchText() : '';
@@ -1248,8 +1253,9 @@ function filtered() {
 const listTitle = o => { const t = o.title || ''; if (o.source !== 'GeM') return t;
   const rest = t.replace(/^(hiring of consultan(ts?|cy services?)|custom bid for services)\s*-\s*(([a-z\/ ]+ )?based\s*-\s*)?/i, '');
   return rest.length >= 12 ? rest.charAt(0).toUpperCase() + rest.slice(1) : t; };
-// the tender on its own portal, one tap from every list
-const openLink = (o, cls = 'btn sm primary open-link') => safeUrl(o.link) ? `<a class="${cls}" href="${esc(safeUrl(o.link))}" target="_blank" rel="noopener noreferrer" data-stop="1" title="Open the official notice on ${esc(o.source || 'the portal')}">Open tender${icon('external', 'xs')}</a>` : '';
+// the tender on its own portal, one tap from every list; "Open portal" where the portal has no page for one tender
+const linkWord = o => o.list_link ? 'Open portal' : 'Open tender';
+const openLink = (o, cls = 'btn sm primary open-link') => safeUrl(o.link) ? `<a class="${cls}" href="${esc(safeUrl(o.link))}" target="_blank" rel="noopener noreferrer" data-stop="1" title="${o.list_link ? 'Open the list of tenders on' : 'Open the official notice on'} ${esc(o.source || 'the portal')}">${linkWord(o)}${icon('external', 'xs')}</a>` : '';
 // the New list is split by the day a tender was posted
 function dayGroup(o) {
   const n = -daysUntil(postedDay(o));
@@ -1518,7 +1524,7 @@ function notifHTML() {
   const soon = open.filter(o => closesIn(o, S.soonDays));
   const latest = open.filter(notExpired).sort(byLatest).slice(0, 12);
   const closing = [...soon].sort(bySoonest).slice(0, 12);
-  const log = ((S.data && S.data.notifications) || []).slice(0, 12);
+  const log = ((S.data && S.data.notifications) || []).filter(n => n.channel === 'app' || !n.ok).slice(0, 12);
   let h = `<div class="notif-summary"><span><b>${week.length}</b> added in 7 days</span><span><b>${soon.length}</b> closing in ${S.soonDays} days</span><span><b>${open.length}</b> open now</span></div>`;
   h += `<div class="notif-group"><h4>New tenders<button data-action="strip" data-quick="open" data-sort="newest">View all</button></h4>`
     + (latest.length ? latest.map(o => notifRow(o, 'latest')).join('') : '<div class="notif-empty">No open bids yet.</div>') + '</div>';
@@ -1568,9 +1574,19 @@ async function refreshPushButton() {
   btn.dataset.action = known ? 'push-off' : 'push-on';
   btn.textContent = known ? 'Turn off here' : 'Turn on here';
 }
-function maybeShowPushBanner() {
-  const ch = S.data?.channels || {};
-  const show = ch.push && pushSupported() && Notification.permission === 'default' && store.get('push_dismissed') !== '1';
+// Shown while this device gets no alerts: never asked, signed up but lost by the server, or blocked. Closing it hides it
+// for a week; turning alerts off on purpose hides it for good.
+async function maybeShowPushBanner() {
+  const ch = S.data?.channels || {}, closed = +store.get('push_dismissed', '0') || 0;
+  let show = !!ch.push && pushSupported() && store.get('push_off') !== '1' && Date.now() - closed > 7 * 864e5;
+  const blocked = show && Notification.permission === 'denied';
+  if (show && Notification.permission === 'granted') {
+    const sub = await currentSub();
+    show = !(sub && (ch.push_devices || []).some(x => x.endpoint === sub.endpoint));
+  }
+  $('pushTitle').textContent = blocked ? 'Alerts are blocked on this device' : 'Alerts are off on this device';
+  $('pushWhy').textContent = blocked ? 'Allow notifications for Tender Radar in the phone or browser settings, then open the app again.' : 'Hear when a tender opens and before it closes.';
+  $('pushOn').hidden = blocked;
   $('pushBanner').hidden = !show;
 }
 // Phones (iOS in particular) only allow subscribing right after a tap, so everything slow — the service worker and the
@@ -1596,6 +1612,7 @@ async function enablePush() {
     let sub = await PUSH.reg.pushManager.getSubscription();
     if (!sub) sub = await PUSH.reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(PUSH.key) });
     await api('/api/push/subscribe', { method: 'POST', json: sub.toJSON() });
+    store.set('push_off', '0');
     $('pushBanner').hidden = true;
     toast('Alerts are on for this device');
     loadData();
@@ -1609,6 +1626,7 @@ async function enablePush() {
 async function disablePush() {
   const sub = await currentSub();
   if (sub) { await api('/api/push/unsubscribe', { method: 'POST', json: { endpoint: sub.endpoint } }).catch(() => {}); await sub.unsubscribe().catch(() => {}); }
+  store.set('push_off', '1');
   toast('Alerts are off for this device');
   loadData();
 }
@@ -1625,6 +1643,7 @@ function openDrawer(id, auto = false) {
   $('dTitle').textContent = listTitle(o);
   $('dAuth').textContent = o.authority || '';
   const _lk = safeUrl(o.link); $('dLink').href = _lk || '#'; $('dLink').style.display = _lk ? '' : 'none';
+  $('dLink').firstChild.textContent = linkWord(o);
   paintStar();
   const du = dueInfo(o);
   const row = (k, v) => v ? `<dt>${k}</dt><dd>${esc(v)}</dd>` : '';
@@ -1633,6 +1652,7 @@ function openDrawer(id, auto = false) {
   const byHand = f => (o.manual_fields || []).includes(f);
   const closes = o.deadline_at ? ` ${o.deadline_at.slice(11, 16)} IST` : '';
   h += `<div class="section"><h3>Closes</h3><div class="big ${closesNow(o) ? 'red' : ''}">${esc(du.date ? `${du.date}${closes ? ',' + closes : ''}` : 'Date not given')}</div>${du.date ? `<div class="muted">${esc(closesText(o))}${byHand('deadline') ? ', set by hand' : ''}</div>` : ''}</div>`;
+  if (o.list_link && _lk) h += `<div class="small muted" style="margin:0 0 12px">${esc(o.source || 'This portal')} has no open page for a single tender. ${o.reference ? `Look for this number there: <b style="overflow-wrap:anywhere">${esc(o.reference)}</b> <button class="btn sm" data-action="copy" data-ref="${esc(o.reference)}">${icon('copy', 'sm')}Copy number</button>` : 'Look for its title there.'}</div>`;
   if (!o.deadline && o.deadline_note) h += `<div class="small muted" style="margin:0 0 12px">Closing date not captured: ${esc(o.deadline_note)}.</div>`;
   if (o.overseas) h += `<div class="small muted" style="margin:0 0 12px">Overseas notice: kept out of the list and the alerts.</div>`;
   if (o.non_tender) h += `<div class="small muted" style="margin:0 0 12px">${o.kind === 'sale' ? 'A sale or auction' : 'A notice, not a bid'}: kept out of the list and the alerts.</div>`;
@@ -1864,7 +1884,7 @@ const ACTIONS = {
   'sign-out': signOut,
   'push-on': enablePush,
   'push-off': disablePush,
-  'dismiss-push': () => { $('pushBanner').hidden = true; store.set('push_dismissed', '1'); },
+  'dismiss-push': () => { $('pushBanner').hidden = true; store.set('push_dismissed', String(Date.now())); },
   'dismiss-doc': () => { $('docNote').hidden = true; },
   export: el => downloadExport(el.dataset.fmt),
   install: () => {
@@ -2019,7 +2039,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', () => navigato
 
 /* ── a new version of the page, for an app that stays open or paused for days ──
    PAGE_VERSION is the number in sw.js; tests/test_update_bar.py fails when the page changes and the number does not */
-const PAGE_VERSION = 19;
+const PAGE_VERSION = 20;
 const UPDATE = { at: Date.now(), later: 0, live: 0, touch: Date.now() };
 for (const ev of ['pointerdown', 'keydown', 'wheel', 'touchmove']) document.addEventListener(ev, () => { UPDATE.touch = Date.now(); }, { passive: true });
 // nothing would be lost by loading the page again: no sheet or sign-in open, nothing typed, no refresh running (the

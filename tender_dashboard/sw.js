@@ -1,6 +1,6 @@
 /* Tender Radar PWA Service Worker */
-const CACHE_NAME = 'tender-radar-v19';  // v19: the list says which site could not be read and when it is read again
-// page 0962a15be556  (raise the number here and PAGE_VERSION in dashboard.html with every page change: installed apps go by it)
+const CACHE_NAME = 'tender-radar-v20';  // v20: one alert per tender, and a tap on it opens the official notice
+// page 9d86f2f921fe  (raise the number here and PAGE_VERSION in dashboard.html with every page change: installed apps go by it)
 const STATIC_ASSETS = [
   '/',
   '/manifest.json',
@@ -108,21 +108,34 @@ self.addEventListener('push', (event) => {
     icon: '/icons/icon-192.png',
     badge: '/icons/favicon.png',
     vibrate: [100, 50, 100],
-    data: { url: data.url || '/' }
+    data: { url: data.url || '/', link: data.link || '' }
   };
+  // a later alert about the same tender takes the place of the earlier one, with a sound of its own
+  if (data.tag) { options.tag = data.tag; options.renotify = true; }
+  if (data.link) options.actions = [{ action: 'app', title: 'See in the app' }];
   event.waitUntil(self.registration.showNotification(data.title, options));
 });
 
-// Notification click: focus window or open URL
+// Notification click: the official notice when the alert has its link, else (or with "See in the app") the tender here
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  // the alert's link (/#opp=<id> or /#inbox, FE-17), made absolute on this site only
+  const data = event.notification.data || {};
+  const inApp = () => openApp(data.url);
+  if (event.action !== 'app' && /^https?:\/\//i.test(data.link || '')) {
+    event.waitUntil(clients.openWindow(data.link).catch(inApp));
+    return;
+  }
+  event.waitUntil(inApp());
+});
+
+function openApp(url) {
+  // the alert's place in the app (/#opp=<id> or /#inbox, FE-17), made absolute on this site only
   let targetUrl = new URL('/', self.location.origin).href;
   try {
-    const u = new URL((event.notification.data && event.notification.data.url) || '/', self.location.origin);
+    const u = new URL(url || '/', self.location.origin);
     if (u.origin === self.location.origin) targetUrl = u.href;
   } catch (e) {}
-  event.waitUntil(
+  return (
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
       // reuse an open app window: show it and move it to the alert's link (the page opens the tender)
       for (const client of clientList) {
@@ -135,4 +148,4 @@ self.addEventListener('notificationclick', (event) => {
       }
     })
   );
-});
+}

@@ -107,6 +107,54 @@ def deadline_reason(source, kind, deadline):
     return MISSING_DEADLINE.get(source, "not_captured")
 
 
+# ---------------------------------------------------------------- undated rows and links (owner, 2027-01-01)
+# "I only need the links of these tenders and their alerts when they open up or close": a tender without a closing date
+# counts as open for three weeks after it was posted (the usual shortest bid period), then it moves to the list "No
+# closing date". dashboard.html has the same rule (UNDATED_DAYS).
+UNDATED_DAYS = 21
+
+
+def posted_day(published, first_seen):
+    """The day a tender was posted, in India: the portal's date, or the day it was first seen when there is none or a
+    later one (dashboard.html: postedDay)."""
+    seen = datetime.fromtimestamp(first_seen, IST).date().isoformat() if first_seen else ""
+    pub = str(published or "")[:10]
+    pub = pub if re.fullmatch(r"\d{4}-\d{2}-\d{2}", pub) else ""
+    return pub if pub and (not seen or pub <= seen) else seen
+
+
+def undated_old(deadline, published, first_seen, today=None):
+    """No closing date, and posted more than UNDATED_DAYS ago: nobody can tell whether it is still open."""
+    day = posted_day(published, first_seen)
+    if deadline or not day:
+        return False
+    try:
+        age = datetime.fromisoformat(today or today_ist()) - datetime.fromisoformat(day)
+    except ValueError:
+        return False
+    return age.days > UNDATED_DAYS
+
+
+# Pages that list a portal's tenders. They are the link of a row whose portal has no open page per tender (CPPP, the
+# state portals, GJEPC and a few more), so a tap there does not show the tender: the person has to look for it. On a
+# NIC portal a tender's own page is "FrontEndTenderDetailsExternal" or a "component=" link; the rest are its menus.
+_LIST_PAGE = re.compile(r"/(?:cppp/activeTenders|CP/\?opt=tenders|tenders\.(?:php|aspx)|tender_list\.php|"
+                        r"dashboard/tenders)/?$", re.I)
+_NIC_APP = re.compile(r"/(?:nicgep|eprocure|gepnic)(?:/app)?/?(?:\?(.*))?$", re.I)
+
+
+def direct_link(link):
+    """The link when it opens the tender itself, "" when it is a portal's home page or list of tenders (or no link)."""
+    link = str(link or "").strip()
+    m = re.match(r"https?://[^/?#\s]+(.*)$", link, re.I)
+    if not m or m.group(1) in ("", "/") or _LIST_PAGE.search(link):
+        return ""
+    nic = _NIC_APP.search(link)
+    if nic and not re.search(r"TenderDetails|component=", nic.group(1) or "", re.I):
+        return ""
+    return link.replace(" ", "%20")
+
+
 # ---------------------------------------------------------------- stale (decision D11)
 STALE_DAYS = 21          # unseen this long, while its portal is read
 ACTIVE_DAYS = 7          # the portal counts as read when one of its rows was seen this recently

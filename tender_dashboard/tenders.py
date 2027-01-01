@@ -2098,15 +2098,17 @@ VAPID_PUBLIC = os.environ.get("VAPID_PUBLIC_KEY", "")
 VAPID_SUBJECT = os.environ.get("VAPID_SUBJECT", "https://tender-radar-tau.vercel.app")
 
 
-def send_push(con, title, body, url="/", device=None):
+def send_push(con, title, body, url="/", device=None, link="", tag=""):
     """Web push to every subscribed phone/browser (works with the app closed), or only to one device type
-    (e.g. "Android"). Expired subscriptions are removed."""
+    (e.g. "Android"). Expired subscriptions are removed. link: the official notice, which a tap opens (url, a place in
+    the app, is for alerts without one); tag: a later alert about the same tender takes the place of the earlier."""
     subs = con.execute("SELECT endpoint, sub FROM push_sub" + (" WHERE device=?" if device else ""),
                        (device,) if device else ()).fetchall()
     if not subs:
         return []
     from pywebpush import WebPushException, webpush
-    payload = json.dumps({"title": title, "body": body[:1500], "url": url})
+    payload = json.dumps({"title": title, "body": body[:1500], "url": url,
+                          **({"link": link} if link else {}), **({"tag": tag} if tag else {})})
     sent, failed, gone = 0, [], []
     for row in subs:
         try:
@@ -2129,7 +2131,7 @@ def send_push(con, title, body, url="/", device=None):
     return [("push", not failed, f"{sent} sent, {len(failed)} failed: {', '.join(failed[:3])}" if failed else "")]
 
 
-def notify(cfg, title, body, con=None, desktop=None, telegram=None, push=None, url="/"):
+def notify(cfg, title, body, con=None, desktop=None, telegram=None, push=None, url="/", link="", tag=""):
     """Send desktop, Telegram and phone push notifications and log the outcome. Returns [(channel, ok, error)].
 
     Every alert is always written to the in-app inbox (channel "app") so the notification is never lost when
@@ -2149,7 +2151,8 @@ def notify(cfg, title, body, con=None, desktop=None, telegram=None, push=None, u
     if token and chat and (telegram is None or telegram):
         try:
             r = requests.post(f"https://api.telegram.org/bot{token}/sendMessage", timeout=20,
-                              data={"chat_id": chat, "text": f"<b>{html.escape(title)}</b>\n{html.escape(body)}",
+                              data={"chat_id": chat, "text": f"<b>{html.escape(title)}</b>\n{html.escape(body)}"
+                                                             + (f"\n{html.escape(link)}" if link else ""),
                                     "parse_mode": "HTML", "disable_web_page_preview": "true"})
             ok = bool(r.ok and r.json().get("ok", False))
             results.append(("telegram", ok, "" if ok else f"HTTP {r.status_code}: {r.text[:120]}"))
@@ -2159,7 +2162,7 @@ def notify(cfg, title, body, con=None, desktop=None, telegram=None, push=None, u
     con = con or db()
     if VAPID_PRIVATE and (push is None or push):
         try:
-            results += send_push(con, title, body, url=url)
+            results += send_push(con, title, body, url=url, link=link, tag=tag)
         except Exception as e:  # a push failure must not stop the inbox entry or the rest of the run's alerts
             results.append(("push", False, f"{type(e).__name__}: {e}"[:160]))
     try:
@@ -2218,13 +2221,34 @@ def clear_pending_new(con, ids, origin="run"):
     con.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (ALERT_PENDING_KEY, json.dumps(raw)))
 
 
-def _notify_chunks(cfg, title, lines, con, size=20, max_lines=80, ids=None, **channels):
-    """Send a digest in readable chunks; returns how many lines were delivered.
+ALERT_EACH = 5        # tenders that get an alert of their own in one go; any more share one list
+ALERT_EACH_SECS = 30  # ... and so do the rest when the push service answers slowly: the cloud run has its save to do
+
+
+def _notify_each(cfg, more, lines, con, ids, each, **channels):
+    """One alert per tender, whose tap opens that tender (owner, 2027-01-01: links, and an alert when a tender opens or
+    closes). each: (title, body, official link) beside lines and ids. Returns how many lines were delivered."""
+    own, started, sent = len(each) if len(each) <= ALERT_EACH + 1 else ALERT_EACH, time.time(), 0
+    for head, body, link in each[:own]:
+        if sent and time.time() - started > ALERT_EACH_SECS:
+            break
+        notify(cfg, head, body, con=con, url=f"/#opp={urllib.parse.quote(ids[sent], safe='')}", link=link,
+               tag=ids[sent], **channels)
+        sent += 1
+    left = len(each) - sent
+    return sent + (_notify_chunks(cfg, f"{left} more {more}", lines[sent:], con, ids=ids[sent:], **channels) if left else 0)
+
+
+def _notify_chunks(cfg, title, lines, con, size=20, max_lines=80, ids=None, each=None, more="tenders", **channels):
+    """Send a digest in readable chunks; returns how many lines were delivered. With `each`, every tender gets an
+    alert of its own instead (_notify_each) and only what is over its limit is sent as a digest.
 
     Today's rule shows the first max_lines lines and says how many more there are. With [notify] deliver_all on
     (plan Phase 6 item 4, after the manager's sign-off) every line is delivered, in chunks of at most `size` lines
     and PUSH_BODY_LIMIT characters, so nothing is cut. A tap on the phone alert opens the tender when the digest has
     one, else the alerts inbox (FE-17)."""
+    if each:
+        return _notify_each(cfg, more, lines, con, ids, each, **channels)
     lines = [ln for ln in lines if ln]
     if not lines:
         return 0
@@ -2256,7 +2280,7 @@ def alert_worthy(cfg, row):
     if r.get("id") in lifecycle.RETIRED_IDS or (r.get("kind") or "") in lifecycle.NON_TENDER_KINDS:
         return False
     if r.get("notice_type") and event_switches(cfg)["exclude_notices"]:
-        return False  # a corrigendum, result or pre-bid notice is not a new opportunity (Phase 8, off by default)
+        return False  # a corrigendum, result or pre-bid notice is not a new opportunity (Phase 8)
     if (cfg.get("notify", {}) or {}).get("include_overseas", False):
         return True
     text = " ".join(str(r.get(k) or "") for k in ("title", "scope", "authority"))
@@ -2280,15 +2304,16 @@ POLICY_TEXT = {
 GOODS_NEGATIVE = ["supply of", "supply and installation", "procurement of goods", "hardware", "printing", "books"]
 P5_KINDS = {"CS", "RFP - Request for proposal"}
 ALERT_COLUMNS = ("id,title,deadline,relevance,alerted_deadline,source,location,scope,authority,kind,first_seen,"
-                 "notice_type,parent_id,link_rule")
+                 "notice_type,parent_id,link_rule,published,deadline_at,link,reference")
 REISSUE_RULES = ("reissue", "same", "stage")  # a row that repeats a procurement already seen (identity.relink)
 
 
 def event_switches(cfg):
-    """[notify.events] (plan Phase 8 item 5): exclude_notices, suppress_reissue, urgent_reduction. All off until the
-    manager signs off after the shadow counts; off means alerts are exactly as before."""
+    """[notify.events] (plan Phase 8 item 5): exclude_notices, suppress_reissue, urgent_reduction. exclude_notices is on
+    since the owner's word of 2027-01-01 (alerts when a tender opens or closes, "nothing else"): a corrigendum or a
+    result is neither. The other two stay off until the manager signs off after the shadow counts."""
     e = ((cfg or {}).get("notify", {}) or {}).get("events", {}) or {}
-    return {k: bool(e.get(k, False)) for k in ("exclude_notices", "suppress_reissue", "urgent_reduction")}
+    return {k: bool(e.get(k, k == "exclude_notices")) for k in ("exclude_notices", "suppress_reissue", "urgent_reduction")}
 
 
 def policy_eligible(row, policy, min_rel=25):
@@ -2337,8 +2362,9 @@ def policy_text(cfg, what="reminders"):
 
 
 def select_new_bids(con, cfg, new_ids, policy=None):
-    """The new tenders a new-bid digest includes: open, alert-worthy (alert_worthy) and passing the policy; closing
-    soonest first. Shared by refresh(), the preview and the shadow log (plan Phase 6 item 1)."""
+    """The new tenders that get a new-bid alert: open, alert-worthy (alert_worthy), passing the policy and not an old
+    notice without a closing date (a newly added site brings in years of them); closing soonest first. Shared by
+    refresh(), the preview and the shadow log (plan Phase 6 item 1)."""
     if not new_ids:
         return []
     pol, min_rel = alert_policy(cfg, "new")
@@ -2347,6 +2373,7 @@ def select_new_bids(con, cfg, new_ids, policy=None):
                        "AND status='open' ORDER BY (deadline=''), deadline, relevance DESC", list(new_ids)).fetchall()
     suppress = event_switches(cfg)["suppress_reissue"]
     return [r for r in rows if alert_worthy(cfg, r) and policy_eligible(r, pol, min_rel)
+            and not lifecycle.undated_old(r["deadline"], r["published"], r["first_seen"])
             and not (suppress and (r["link_rule"] or "") in REISSUE_RULES)]
 
 
@@ -2377,6 +2404,65 @@ def select_deadline_due(con, cfg, today=None, policy=None, honour_alerted=True):
     return due
 
 
+_GEM_CATEGORY = re.compile(r"^(hiring of consultan(ts?|cy services?)|custom bid for services)\s*-\s*"
+                           r"(([a-z/ ]+ )?based\s*-\s*)?", re.I)
+
+
+def short_title(r):
+    """The title as the page's lists show it: GeM's category words at the start are left out (listTitle)."""
+    title = str(r["title"] or "")
+    rest = _GEM_CATEGORY.sub("", title) if r["source"] == "GeM" else title
+    return rest[:1].upper() + rest[1:] if len(rest) >= 12 else title
+
+
+def _closing_words(r):
+    """"Mon 4 Jan, 15:00" from a deadline (with the time when the portal gives one), or "" without a date."""
+    try:
+        d = date.fromisoformat(str(r["deadline"] or "")[:10])
+    except ValueError:
+        return ""
+    at = str(r["deadline_at"] or "")
+    return f"{d:%a} {d.day} {d:%b}" + (f", {at[11:16]}" if at[:10] == d.isoformat() and len(at) >= 16 else "")
+
+
+def _alert_body(r):
+    """What an alert says under its title: the tender, who issued it and, where the portal has no page of the tender's
+    own, the number to look for there."""
+    link = lifecycle.direct_link(r["link"])
+    who = ", ".join(x for x in (r["authority"] or r["source"], r["location"]) if x)
+    ref = f"Tender no. {r['reference']}" if not link and r["reference"] else ""
+    return "\n".join(x for x in (short_title(r)[:180], who[:90], ref[:90]) if x), link
+
+
+def new_alert(r):
+    """(title, body, official link) of the alert for one new tender."""
+    closes = _closing_words(r)
+    return (f"New tender, closes {closes}" if closes else "New tender, closing date not given", *_alert_body(r))
+
+
+def closing_alert(left, r):
+    """(title, body, official link) of the closing reminder for one tender, `left` days before its deadline."""
+    when = "today" if left == 0 else "tomorrow" if left == 1 else f"in {left} days"
+    return (f"Closes {when}: {_closing_words(r)}", *_alert_body(r))
+
+
+def _told_closing(con, cfg, rows, today=None):
+    """A new-tender alert gives the closing date, so the reminder for the days-before step it is already in would say
+    the same again within minutes: that step counts as done. The caller commits."""
+    days = ((cfg or {}).get("notify", {}) or {}).get("deadlines", {}) or {}
+    buckets = sorted(int(x) for x in days.get("days_before", [7, 3, 1])) or [3]
+    day = date.fromisoformat(today or today_ist())
+    for r in rows:
+        try:
+            left = (date.fromisoformat(str(r["deadline"] or "")[:10]) - day).days
+        except ValueError:
+            continue
+        bucket = next((b for b in buckets if 0 <= left <= b), None)
+        if bucket:
+            con.execute("UPDATE opp SET alerted_deadline=? WHERE id=? AND (COALESCE(alerted_deadline, 0)=0 OR "
+                        "alerted_deadline>?)", (bucket, r["id"], bucket))
+
+
 def reminder_line(left, r):
     return f"{'TODAY' if left == 0 else str(left) + 'd'} | {r['deadline']} | {r['title'][:95]} ({r['relevance']})"
 
@@ -2404,7 +2490,8 @@ def check_deadlines(cfg, con=None):
             return 0
         urgent = any(left <= 1 for left, _, _ in due)
         shown = _notify_chunks(cfg, f"{'URGENT: ' if urgent else ''}{len(due)} tender deadline(s) approaching",
-                               [reminder_line(left, r) for left, r, _ in due], con, ids=[r["id"] for _, r, _ in due])
+                               [reminder_line(left, r) for left, r, _ in due], con, ids=[r["id"] for _, r, _ in due],
+                               each=[closing_alert(left, r) for left, r, _ in due], more="closing soon")
         marked = due[:shown] if (cfg.get("notify", {}) or {}).get("deliver_all", False) else due
         con.executemany("UPDATE opp SET alerted_deadline=? WHERE id=?", [(b, r["id"]) for _, r, b in marked])
         con.commit()
@@ -2424,7 +2511,8 @@ def reductions_since(con, since):
 def event_shadow(con, cfg, new_ids, since=None):
     """What the [notify.events] switches would change in this run, with the switches as they are now treated as
     off: notices and repeats among the new-bid lines, notices among the reminders, and urgent reduction alerts."""
-    off = {**(cfg or {}), "notify": {**((cfg or {}).get("notify", {}) or {}), "events": {}}}
+    off = {**(cfg or {}), "notify": {**((cfg or {}).get("notify", {}) or {}),
+                                     "events": dict.fromkeys(event_switches(cfg), False)}}
     new = select_new_bids(con, off, new_ids)
     due = [r for _, r, _ in select_deadline_due(con, off)]
     return {"new_notices": sum(bool(r["notice_type"]) for r in new),
@@ -3319,7 +3407,9 @@ def refresh(progress=lambda msg, frac: None, notify_new=False, only=None, hold=F
             latest = select_new_bids(con, cfg, mine)
             if latest:
                 _notify_chunks(cfg, f"Tender Radar: {len(latest)} new bid{'s' if len(latest) != 1 else ''}",
-                               [new_bid_line(h) for h in latest], con, ids=[h["id"] for h in latest])
+                               [new_bid_line(h) for h in latest], con, ids=[h["id"] for h in latest],
+                               each=[new_alert(h) for h in latest], more="new tenders")
+                _told_closing(con, cfg, latest)
             clear_pending_new(con, mine)
             # tenders the PC sent here: the PC has already alerted on its own channels, but only this app knows
             # the phones (push_sub), so they get the phone alert and the in-app inbox entry, nothing else
@@ -3328,7 +3418,8 @@ def refresh(progress=lambda msg, frac: None, notify_new=False, only=None, hold=F
             if from_pc:
                 _notify_chunks(cfg, f"Tender Radar: {len(from_pc)} new bid{'s' if len(from_pc) != 1 else ''}",
                                [new_bid_line(h) for h in from_pc], con, ids=[h["id"] for h in from_pc],
-                               desktop=False, telegram=False)
+                               each=[new_alert(h) for h in from_pc], more="new tenders", desktop=False, telegram=False)
+                _told_closing(con, cfg, from_pc)
             clear_pending_new(con, pushed, "push")
             con.commit()
         if not reminders_first and not only and not hold:

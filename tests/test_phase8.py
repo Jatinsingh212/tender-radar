@@ -165,7 +165,7 @@ def test_linked_cancellation_needs_a_person(tmp_db):
 
 
 # ------------------------------------------------------------------ alerts: switches off, shadow counts
-def test_event_switches_default_off_and_shadow(tmp_db, monkeypatch):
+def test_event_switches_defaults_and_shadow(tmp_db, monkeypatch):
     con = T.db()
     _rows(con, [{"id": "u:a", "source": "UNDP", "title": "Study A", "reference": "UNDP-IND-00900", "deadline": LATER},
                 {"id": "u:a1", "source": "UNDP", "title": "Study A", "reference": "UNDP-IND-00900,1", "deadline": LATER},
@@ -173,7 +173,10 @@ def test_event_switches_default_off_and_shadow(tmp_db, monkeypatch):
     I.relink(con)
     cfg = {"notify": {"policy": "P1"}}  # every open tender, so only the event switches decide
     ids = ["u:a", "u:a1", "q:n"]
-    assert len(T.select_new_bids(con, cfg, ids)) == 3  # switches off: everything
+    # a notice about a tender is never alerted as a new one (owner, 2027-01-01) unless that is switched off
+    assert [r["id"] for r in T.select_new_bids(con, cfg, ids)] == ["u:a", "u:a1"]
+    off = {"notify": {"policy": "P1", "events": {"exclude_notices": False}}}
+    assert len(T.select_new_bids(con, off, ids)) == 3
     assert T.event_shadow(con, cfg, ids)["new_notices"] == 1 and T.event_shadow(con, cfg, ids)["new_repeats"] == 1
     on = {"notify": {"policy": "P1", "events": {"exclude_notices": True, "suppress_reissue": True}}}
     assert [r["id"] for r in T.select_new_bids(con, on, ids)] == ["u:a"]
@@ -195,7 +198,7 @@ def test_urgent_reduction_alert_only_when_switched_on(monkeypatch, tmp_db):
     monkeypatch.setattr(T, "enrich_from_docs", lambda p, cfg: 0)
     monkeypatch.setattr(T, "enrich_money", lambda p, cfg: 0)
     monkeypatch.setattr(T, "require_module", lambda *a, **k: None)
-    monkeypatch.setattr(T, "_notify_chunks", lambda cfg, title, lines, con, ids=None: sent.append(title) or len(lines))
+    monkeypatch.setattr(T, "_notify_chunks", lambda cfg, title, lines, con, ids=None, **k: sent.append(title) or len(lines))
     T.refresh()
     items[0]["deadline"] = FUT
     T.refresh()

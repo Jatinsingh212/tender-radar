@@ -117,12 +117,12 @@ def test_a_stopped_runs_new_tenders_are_alerted_by_the_next_run(tmp_db, monkeypa
     T.refresh(notify_new=True)
     con = T.db()
     box = _inbox(con)
-    assert len(box) == 1 and box[0]["title"] == "Tender Radar: 2 new bids"
+    assert len(box) == 2 and all(b["title"].startswith("New tender, closes ") for b in box)  # one alert per tender
     assert T.pending_new(con) == {"run": [], "push": []}
     con.close()
     T.refresh(notify_new=True)  # nothing new: nothing sent twice
     con = T.db()
-    assert len(_inbox(con)) == 1
+    assert len(_inbox(con)) == 2
     con.close()
 
 
@@ -137,7 +137,7 @@ def test_tenders_sent_by_the_pc_get_the_phone_alert_from_the_live_app(tmp_db, mo
     con.commit()
     con.close()
     T.refresh(notify_new=True)
-    assert len(sent) == 1 and sent[0][0] == "Tender Radar: 1 new bid"
+    assert len(sent) == 1 and sent[0][0].startswith("New tender, closes ")
     assert sent[0][1]["desktop"] is False and sent[0][1]["telegram"] is False  # the PC has sent those itself
     con = T.db()
     assert T.pending_new(con)["push"] == []
@@ -147,7 +147,7 @@ def test_tenders_sent_by_the_pc_get_the_phone_alert_from_the_live_app(tmp_db, mo
 def test_a_push_failure_does_not_stop_the_inbox_entry(tmp_db, monkeypatch):
     monkeypatch.setattr(T, "VAPID_PRIVATE", "x")
 
-    def broken(con, title, body, url="/", device=None):
+    def broken(con, title, body, **k):
         raise RuntimeError("push service down")
     monkeypatch.setattr(T, "send_push", broken)
     con = T.db()

@@ -158,7 +158,7 @@ T.CONFIG = str(TEST_CONFIG)
 T.DIAG_DIR = os.path.join(SESSION_DIR, "diagnostics")  # saved portal pages never land in the project
 
 
-def _fake_send_push(con, title, body, url="/", device=None):
+def _fake_send_push(con, title, body, url="/", device=None, link="", tag=""):
     PUSHES.append((title, body))
     return [("push", False, "blocked in tests")]
 
