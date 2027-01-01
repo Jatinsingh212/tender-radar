@@ -5,6 +5,19 @@ it back.
 
 ---
 
+## 2027-01-01 (night): The alerts in New, not in a tab of their own
+
+**Instruction.** Owner: "don't make an alert tab, show them in new tab".
+
+**Done.** The Alerts tab and its count are gone. New starts with the group "Alerts": the open tenders alerted in the last 7 days,
+latest first, each with a line such as "Closing soon alert, 1 Jan, 08:59"; the rest follows by the day it was posted. Each tender
+appears once. The filters and search work on it as before; with another sort order the line stays and the group does not. An alert
+for a list of tenders (`/#inbox`) opens New. Page and service worker version 22.
+
+**Roll back.** Revert, with a page number higher than the live one, and deploy both addresses.
+
+---
+
 ## 2027-01-01 (evening): Links and undated tenders as before, and the alerts in the app
 
 **Instruction.** Owner: "no, the app needs the link the same way we were doing and alerts are fine but the app must show them

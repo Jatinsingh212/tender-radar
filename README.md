@@ -203,7 +203,7 @@ When running `app.py` locally:
 - Sends one alert per tender: when a new one is found, and 7, 3 and 1 days before it closes. A tap opens the tender in the
   app; the alert's "Open tender" button opens the official link. More than six at once: five alerts and one list.
   Corrigenda and results are not alerted.
-- Shows the alerts of the last two weeks under **Alerts**, each with its tender and link; a number counts those not seen.
+- Shows the tenders alerted in the last week first in **New**, under "Alerts", with what the alert was and when it was sent.
 
 ### 2. Cloud Serverless Automation (Vercel Cron)
 Configured in [`tender_dashboard/vercel.json`](tender_dashboard/vercel.json):

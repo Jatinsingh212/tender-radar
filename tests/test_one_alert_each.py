@@ -1,6 +1,7 @@
 """Owner, 2027-01-01: "i only need the links of these tenders and their alerts when they open up or closes nothing else",
 then "the app needs the link the same way we were doing and alerts are fine but the app must show them and don't drop
-those with no closing dates". One alert per tender, a tap opens it in the app, and the app has a list of its alerts."""
+those with no closing dates", then "don't make an alert tab, show them in new tab". One alert per tender, a tap opens it in
+the app, and the tenders alerted in the last week come first in New."""
 import json
 import re
 import shutil
@@ -170,18 +171,26 @@ def test_the_app_shows_the_alerts_that_were_sent(tmp_db, tmp_path):
     opps = [dict(r) for r in con.execute("SELECT id, title, deadline FROM opp")]
     con.close()
     assert sum("[tender: gem:one]" in n["body"] for n in log) == 1
-    old = {"at": time.time() - 15 * 86400, "channel": "app", "title": "Tender Radar: 1 new bid", "body": f"{_day(2)} | GeM | Same title for two tenders (50)"}
-    code = "const ALERT_DAYS" + PAGE[PAGE.index("const ALERT_DAYS") + len("const ALERT_DAYS"):PAGE.index("// the alerts of one run together")]
+    old = {"at": time.time() - 8 * 86400, "channel": "app", "title": "Tender Radar: 1 new bid", "body": f"{_day(2)} | GeM | Same title for two tenders (50)"}
+    code = "const ALERT_DAYS" + PAGE[PAGE.index("const ALERT_DAYS") + len("const ALERT_DAYS"):PAGE.index("// alerts first, the latest on top")]
     got = _node(tmp_path, f"const S = {{ data: {json.dumps({'notifications': log + [old], 'opps': opps})} }};\n"
                           "const byId = id => S.data.opps.find(o => o.id === id), relOK = o => o.id !== 'gem:low';\n"
                           f"{code}\nconsole.log(JSON.stringify([...readAlerts()].map(([id, a]) => [id, a.kind])))")
     assert sorted(got) == [["gem:long", "New tender"], ["gem:one", "Closing soon"], ["twin:2", "New tender"]]
 
 
-def test_alerts_have_a_place_in_the_bars():
-    assert PAGE.count('data-action="strip" data-quick="alerts" data-sort="newest" data-view="alerts"') == 2  # laptop, phone
-    assert PAGE.count('class="alert-n" hidden') == 2 and "notifDrawer" not in PAGE
-    assert "case 'alerts': if (!S.alerts.has(o.id)) return false; break;" in PAGE
+def test_alerts_come_first_in_new(tmp_path):
+    assert 'data-view="alerts"' not in PAGE and "notifDrawer" not in PAGE  # no tab and no panel of their own
+    assert "list.sort(S.quick === 'open' ? byNew : byLatest);" in PAGE and "if (S.alerts.has(o.id)) return 'Alerts';" in PAGE
+    now = time.time()
+    alerts = [["closing", {"at": now - 60, "kind": "Closing soon"}], ["closing2", {"at": now - 60, "kind": "Closing soon"}],
+              ["new", {"at": now - 60, "kind": "New tender"}], ["before", {"at": now - 2 * 86400, "kind": "New tender"}]]
+    rows = [{"id": "rest-old", "day": 1}, {"id": "before"}, {"id": "closing", "deadline": _day(6)}, {"id": "rest-new", "day": 2},
+            {"id": "closing2", "deadline": _day(2)}, {"id": "new", "deadline": _day(20)}]
+    code = PAGE[PAGE.index("function byNew(a, b) {"):PAGE.index("/* ── push notifications ─")]
+    got = _node(tmp_path, f"const S = {{ alerts: new Map({json.dumps(alerts)}) }}, byLatest = (a, b) => b.day - a.day;\n{code}\n"
+                          f"console.log(JSON.stringify({json.dumps(rows)}.sort(byNew).map(o => o.id)))")
+    assert got == ["new", "closing2", "closing", "before", "rest-new", "rest-old"]
 
 
 # ------------------------------------------------------------------ the tap

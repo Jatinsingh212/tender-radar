@@ -744,7 +744,7 @@ def _data_payload():
         checks = {r["name"]: r["checked_at"] for r in con.execute("SELECT * FROM portal_check")}
         opps = rows(con)
         schedules = [dict(r) for r in con.execute("SELECT * FROM schedule ORDER BY id")]
-        notifications = [dict(r) for r in con.execute("SELECT * FROM notify_log ORDER BY at DESC LIMIT 150")]  # the Alerts list
+        notifications = [dict(r) for r in con.execute("SELECT * FROM notify_log ORDER BY at DESC LIMIT 150")]  # a week of alerts, for New
         push_devices = [dict(r) for r in con.execute("SELECT endpoint, device, created FROM push_sub ORDER BY created")]
         health = _health_block(con)
         last_ok = {r["name"]: dict(r) for r in con.execute("SELECT name, last_successful FROM source_health")}

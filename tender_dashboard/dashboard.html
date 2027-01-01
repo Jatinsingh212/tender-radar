@@ -375,9 +375,6 @@ body:not([data-tab="opps"]) .search-band { display: none; }
 .bn-item { flex: 1; min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border: none; background: none; font-size: 12px; color: var(--muted); cursor: pointer; }
 .bn-item svg.i { width: 22px; height: 22px; }
 .bn-item.active { color: var(--primary); font-weight: 600; }
-.alert-n { min-width: 19px; height: 19px; padding: 0 5px; border-radius: 10px; background: #b5340a; color: #fff; font-size: 12px; font-weight: 600; line-height: 19px; text-align: center; }
-.alert-n[hidden] { display: none; } .bn-item { position: relative; } .bn-item .alert-n { position: absolute; top: 0; left: calc(50% + 5px); }
-.top-tabs .alert-n { display: inline-block; margin-left: 7px; } .top-tabs .alert-n[hidden] { display: none; }
 .row-alert { display: flex; align-items: center; gap: 6px; margin-bottom: 9px; font-size: 13px; font-weight: 500; color: var(--text); } .row-alert svg.i { color: var(--muted); }
 
 /* a new version: above the phone's bottom bar, under an open sheet or tender */
@@ -499,7 +496,6 @@ body:not([data-tab="opps"]) .search-band { display: none; }
       <nav class="top-tabs" aria-label="Tender lists">
         <button data-action="strip" data-quick="open" data-view="open">New</button>
         <button data-action="strip" data-quick="soon" data-sort="deadline" data-view="soon">Closing soon</button>
-        <button data-action="strip" data-quick="alerts" data-sort="newest" data-view="alerts">Alerts<b class="alert-n" hidden></b></button>
         <button data-action="strip" data-quick="starred" data-sort="newest" data-view="starred">Saved</button>
       </nav>
       <div class="top-actions">
@@ -674,7 +670,6 @@ body:not([data-tab="opps"]) .search-band { display: none; }
 <nav class="bottom-nav" aria-label="Tender lists">
   <button class="bn-item" data-action="strip" data-quick="open" data-view="open"><span data-icon="list"></span>New</button>
   <button class="bn-item" data-action="strip" data-quick="soon" data-sort="deadline" data-view="soon"><span data-icon="clock"></span>Closing soon</button>
-  <button class="bn-item" data-action="strip" data-quick="alerts" data-sort="newest" data-view="alerts"><span data-icon="bell"></span>Alerts<b class="alert-n" hidden></b></button>
   <button class="bn-item" data-action="strip" data-quick="starred" data-sort="newest" data-view="starred"><span data-icon="star"></span>Saved</button>
 </nav>
 
@@ -792,8 +787,8 @@ function paintIcons(root = document) { root.querySelectorAll('[data-icon]').forE
 
 /* ── state ─────────────────────────────────────────────── */
 const TABS = { opps: ['New'], docs: ['Documents'], regions: ['States'], coverage: ['Tender sites'], automation: ['Settings'] };
-// the four lists of the bar, then the lists kept under More filters
-const VIEWS = { open: 'New', soon: 'Closing soon', alerts: 'Alerts', starred: 'Saved' };
+// the three lists of the bar, then the lists kept under More filters
+const VIEWS = { open: 'New', soon: 'Closing soon', starred: 'Saved' };
 const OTHER_VIEWS = [['corrigendum', 'Changed tenders'], ['corrigenda', 'Corrigenda & notices'], ['overseas', 'Overseas'], ['notices', 'Sales & plans'], ['stale', 'Not seen lately']];
 const REL_MIN = 25, PAGE = 30;
 // the team's six solution workstreams (owner, 2026-12-28): the names practice.py stores, in the slide's order
@@ -1153,7 +1148,6 @@ function baseFilter(o, words = true) {
     case 'overseas': if (!o.overseas || o.status !== 'open' || o.non_tender) return false; break;
     case 'notices': if (!o.non_tender || o.status !== 'open') return false; break;
     case 'corrigenda': if (!o.notice_type || o.status !== 'open') return false; break;
-    case 'alerts': if (!S.alerts.has(o.id)) return false; break;
     case 'stale': if (o.status !== 'stale') return false; break;
   }
   const q = words ? searchText() : '';
@@ -1199,7 +1193,7 @@ function filtered() {
     if (live.length || !list.length) list = live;
     list.sort((a, b) => dl(a).localeCompare(dl(b)) || (b.relevance - a.relevance));
   } else {
-    list.sort(S.quick === 'alerts' ? byAlert : byLatest);   // latest to oldest by posting day, or by the alert
+    list.sort(S.quick === 'open' ? byNew : byLatest);   // latest to oldest by posting day; in New, the alerts first
   }
   return list;
 }
@@ -1210,19 +1204,20 @@ const listTitle = o => { const t = o.title || ''; if (o.source !== 'GeM') return
   return rest.length >= 12 ? rest.charAt(0).toUpperCase() + rest.slice(1) : t; };
 // the tender on its own portal, one tap from every list
 const openLink = (o, cls = 'btn sm primary open-link') => safeUrl(o.link) ? `<a class="${cls}" href="${esc(safeUrl(o.link))}" target="_blank" rel="noopener noreferrer" data-stop="1" title="Open the official notice on ${esc(o.source || 'the portal')}">Open tender${icon('external', 'xs')}</a>` : '';
-// the New list is split by the day a tender was posted, Alerts by the day the alert was sent
-function dayGroup(day) {
-  const n = -daysUntil(day);
+// the New list: the tenders alerted in the last days, then the rest by the day they were posted
+function dayGroup(o) {
+  if (S.alerts.has(o.id)) return 'Alerts';
+  const n = -daysUntil(postedDay(o));
   return !(n < 7) ? 'Earlier' : n < 1 ? 'Today' : n < 2 ? 'Yesterday' : 'This week';
 }
 function rowHTML(o) {
   const on = isWide() && S.sheet && S.sheet.id === o.id, id = esc(o.id);
   const areas = (o.themes || []).map(a => THEME_LABELS[a] || a).join(', ') || o.source || '';
   const n = daysUntil(o.deadline), due = closesNow(o) ? 'now' : isOpen(o) && n >= 0 && n <= 7 ? 'soon' : '';
-  const a = S.quick === 'alerts' && S.alerts.get(o.id);
+  const a = S.quick === 'open' && S.alerts.get(o.id);
   return `<article class="row ${on ? 'on' : ''}" data-id="${id}">
     <button class="row-main" data-action="open" data-id="${id}" ${on ? 'aria-current="true"' : ''} title="${esc(o.title)}">
-      ${a ? `<span class="row-alert">${icon('bell', 'xs')}${a.kind}, sent ${esc(when(a.at))}</span>` : ''}<span class="row-top"><span class="tag">${esc(areas)}</span><span class="due ${due}">${esc(closesText(o))}</span></span>
+      ${a ? `<span class="row-alert">${icon('bell', 'xs')}${a.kind} alert, ${esc(when(a.at))}</span>` : ''}<span class="row-top"><span class="tag">${esc(areas)}</span><span class="due ${due}">${esc(closesText(o))}</span></span>
       <b>${esc(listTitle(o))}</b><span class="row-sub">${esc([o.authority || o.source, o.location || o.state].filter(Boolean).join(', '))}</span></button>
     <div class="row-acts"><button class="row-star ${o.starred ? 'on' : ''}" data-action="star" data-id="${id}" aria-pressed="${!!o.starred}">${icon('star', 'sm')}${o.starred ? 'Saved' : 'Save'}</button>${openLink(o, 'row-link')}</div></article>`;
 }
@@ -1236,24 +1231,20 @@ function emptyList() {
     return `<div class="none"><h3>No tenders match</h3><p>${h ? 'One of these brings tenders back:' : 'Clear the filters to see tenders again.'}</p>${h}<button class="btn" data-action="reset">Clear all</button></div>`;
   }
   if (S.quick === 'starred') return emptyHTML('star', 'Nothing saved yet', 'Tap Save on a tender to keep it here.');
-  if (S.quick === 'alerts') return emptyHTML('bell', 'No alerts in the last two weeks', `One comes when a tender opens, and again ${(S.data.deadline_days || [7, 3, 1]).join(', ')} days before it closes.`);
   if (S.quick === 'soon') return emptyHTML('clock', 'Nothing closes soon', `None of your tenders closes in the next ${S.soonDays} days.`);
   return emptyHTML('list', 'No tenders here', 'New ones appear after the next update.');
 }
 function renderFeed() {
   markTabs();
-  if (S.quick === 'alerts' && S.tab === 'opps') store.set('notif_seen', String(Date.now() / 1000));
-  updateAlertBadge();
   const list = filtered();
   S.count = list.length; renderFilterUI();
   const a = document.activeElement, focused = a && a.closest('#feed') && a.dataset.id ? { ...a.dataset } : null;
   pickForLaptop(list);
   if (!list.length) { $('feed').innerHTML = emptyList(); $('moreBtn').hidden = true; return; }
-  const byDay = (S.quick === 'open' || S.quick === 'alerts') && $('sortBy').value === 'newest';
-  const dayOf = o => S.quick === 'alerts' ? localDay(S.alerts.get(o.id).at) : postedDay(o);
+  const byDay = S.quick === 'open' && $('sortBy').value === 'newest';
   let group = S.quick === 'soon' ? `Next ${S.soonDays} days` : '', h = group ? `<h2 class="group">${group}</h2>` : '';
   for (const o of list.slice(0, S.limit)) {
-    if (byDay && dayGroup(dayOf(o)) !== group) { group = dayGroup(dayOf(o)); h += `<h2 class="group">${group}</h2>`; }
+    if (byDay && dayGroup(o) !== group) { group = dayGroup(o); h += `<h2 class="group">${group}</h2>`; }
     h += rowHTML(o);
   }
   $('feed').innerHTML = h;
@@ -1461,10 +1452,10 @@ function renderHealth() {
     : '<tr><td class="dim">No problems in the last runs.</td></tr>';
 }
 
-/* ── alerts sent in the last two weeks, each beside its tender ── */
+/* ── alerts sent in the last week: their tenders come first in New, with the alert above the title ── */
 // tenders.notify ends an alert about one tender with its id. A list (several tenders, or an alert from before 2027) has a
 // line for each, "3d | 2027-01-04 | <first 95 letters of the title> (50)": such a tender is found by its title.
-const ALERT_DAYS = 14, ALERT_OF = /\n\[tender: (.+)\]\s*$/;
+const ALERT_DAYS = 7, ALERT_OF = /\n\[tender: (.+)\]\s*$/;
 function readAlerts() {
   const out = new Map(), from = Date.now() / 1000 - ALERT_DAYS * 86400, cut = t => String(t || '').slice(0, 95).trim();
   let titles = null;
@@ -1483,14 +1474,13 @@ function readAlerts() {
   }
   return out;
 }
-// the alerts of one run together (sent within minutes), those closing first on top
-const byAlert = (a, b) => { const t = o => Math.floor(S.alerts.get(o.id).at / 600); return t(b) - t(a) || (a.deadline || '9999').localeCompare(b.deadline || '9999'); };
-function updateAlertBadge() {
-  const since = Math.max(parseFloat(store.get('notif_seen', '0')) || 0, Date.now() / 1000 - 7 * 86400);
-  const n = [...S.alerts.values()].filter(a => a.at > since).length;
-  document.querySelectorAll('.alert-n').forEach(el => { el.hidden = !n; el.textContent = n > 99 ? '99+' : n; el.setAttribute('aria-label', `${n} not seen yet`); });
+// alerts first, the latest on top; of those sent together (within minutes) new tenders, then the ones closing first
+function byNew(a, b) {
+  const x = S.alerts.get(a.id), y = S.alerts.get(b.id);
+  if (!x || !y) return x ? -1 : y ? 1 : byLatest(a, b);
+  const t = v => Math.floor(v.at / 600), old = v => v.kind === 'New tender' ? 0 : 1;
+  return t(y) - t(x) || old(x) - old(y) || (a.deadline || '9999').localeCompare(b.deadline || '9999');
 }
-
 /* ── push notifications ───────────────────────────────── */
 const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -1951,12 +1941,12 @@ $('sortBy').addEventListener('change', e => { store.set('sort', e.target.value);
 $('relevantOnly').addEventListener('change', e => { store.set('rel_only', e.target.checked ? '1' : '0'); S.limit = PAGE; render(); });
 $('relEverywhere').addEventListener('change', e => { store.set('rel_everywhere', e.target.checked ? '1' : '0'); render(); });
 $('cronPreset').addEventListener('change', e => $('cronCustom').hidden = e.target.value !== 'custom');
-// a tap on a phone alert opens #opp=<id> (that tender) or #inbox (the Alerts list) (FE-17)
+// a tap on a phone alert opens #opp=<id> (that tender) or #inbox (the alerts, on top of New) (FE-17)
 function routeHash() {
   const h = location.hash.slice(1);
   // the address is tidied before a sheet opens: the sheet adds its own history entry for the Back button
   if (h.startsWith('opp=')) { navigateTab('opps', false); if (S.data) { const id = decodeURIComponent(h.slice(4)); history.replaceState(null, '', '#opps'); if (byId(id)) openDrawer(id); else toast('That tender is no longer in the list'); } return; }
-  if (h === 'inbox') { history.replaceState(null, '', '#opps'); S.quick = 'alerts'; $('sortBy').value = 'newest'; S.limit = PAGE; S.repick = true; navigateTab('opps', false); if (S.data) render(); return; }
+  if (h === 'inbox') { history.replaceState(null, '', '#opps'); S.quick = 'open'; $('sortBy').value = 'newest'; S.limit = PAGE; S.repick = true; navigateTab('opps', false); if (S.data) render(); return; }
   if (h === 'closing') { history.replaceState(null, '', '#opps'); S.quick = 'soon'; $('sortBy').value = 'deadline'; S.limit = PAGE; navigateTab('opps', false); if (S.data) render(); return; }
   navigateTab(h, false);
 }
@@ -1967,7 +1957,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', () => navigato
 
 /* ── a new version of the page, for an app that stays open or paused for days ──
    PAGE_VERSION is the number in sw.js; tests/test_update_bar.py fails when the page changes and the number does not */
-const PAGE_VERSION = 21;
+const PAGE_VERSION = 22;
 const UPDATE = { at: Date.now(), later: 0, live: 0, touch: Date.now() };
 for (const ev of ['pointerdown', 'keydown', 'wheel', 'touchmove']) document.addEventListener(ev, () => { UPDATE.touch = Date.now(); }, { passive: true });
 // nothing would be lost by loading the page again: no sheet or sign-in open, nothing typed, no refresh running (the

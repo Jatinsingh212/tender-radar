@@ -1,6 +1,6 @@
 /* Tender Radar PWA Service Worker */
-const CACHE_NAME = 'tender-radar-v21';  // v21: the alerts have a list of their own in the app, and a tap opens the tender there
-// page 7b6aec5961e2  (raise the number here and PAGE_VERSION in dashboard.html with every page change: installed apps go by it)
+const CACHE_NAME = 'tender-radar-v22';  // v22: the alerts come first in New
+// page e422f3fab429  (raise the number here and PAGE_VERSION in dashboard.html with every page change: installed apps go by it)
 const STATIC_ASSETS = [
   '/',
   '/manifest.json',

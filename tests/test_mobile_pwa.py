@@ -106,8 +106,8 @@ def _nav(start, end="</nav>"):
 
 
 def test_design_11_lists_on_phone_and_laptop():
-    # owner, 2026-12-28: "do 11", then "Build number 11"; 2027-01-01: "the app must show" the alerts
-    views = ["open", "soon", "alerts", "starred"]
+    # owner, 2026-12-28: "do 11", then "Build number 11"; 2027-01-01: "don't make an alert tab, show them in new tab"
+    views = ["open", "soon", "starred"]
     assert re.findall(r'data-view="(\w+)"', _nav('<nav class="bottom-nav"')) == views
     assert re.findall(r'data-view="(\w+)"', _nav('<nav class="top-tabs"')) == views
     assert '<aside class="sidebar"' not in PAGE and "bidStrips" not in PAGE and "statStrip" not in PAGE
@@ -205,7 +205,7 @@ def test_back_button_closes_a_sheet_instead_of_leaving():
     opp = next(line for line in route.splitlines() if "h.startsWith('opp=')" in line)
     inbox = next(line for line in route.splitlines() if "h === 'inbox'" in line)
     assert opp.index("history.replaceState") < opp.index("openDrawer(id)")
-    assert "S.quick = 'alerts'" in inbox and inbox.index("history.replaceState") < inbox.index("navigateTab(")
+    assert "S.quick = 'open'" in inbox and inbox.index("history.replaceState") < inbox.index("navigateTab(")
 
 
 def test_swipe_down_closes_any_open_sheet():
@@ -227,7 +227,7 @@ def test_settings_tables_stack_on_a_phone():
 
 
 def test_saved_install_details_are_dropped_with_the_old_cache():
-    assert "const CACHE_NAME = 'tender-radar-v21'" in SW
+    assert "const CACHE_NAME = 'tender-radar-v22'" in SW
     assert "'/manifest.json'" in SW
 
 
