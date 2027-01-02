@@ -5,6 +5,56 @@ it back.
 
 ---
 
+## 2027-01-02: GeM refuses the app at its first request; a "no" now counts for the whole run
+
+**What the live version got from GeM: nothing.** Its first two runs with the honest name asked once each and ended there
+(`last_refresh` GeM: 1 January 19:40 UTC and 2 January 03:27 UTC, `no_token`, `drops` [1, 0], 0.3 s): GeM answered its list page at
+once, but without the search token. That is most likely its check for programs; from this version on the error says what the
+page said. The last GeM bids were read on 1 January 08:58 IST, and the page says so. **The app does not replace the GeM site.**
+
+**Correction to the entry below.** "After the third in a row the run leaves GeM alone" was true for the search only. The documents,
+"Document enrichment" and "Money fields" still asked GeM up to 15 times in the same run.
+
+**Done, after a third round of three reviewers with a checker each, and two reviewers of the finished version (every fix has a test
+that fails without it).**
+- `GemGate`: all steps of a run share one way to GeM: 3 s apart, a longer pause after a failure, nothing more after a refusal or the
+  third failure in a row. `[gem] enabled = false` closes it. "Money fields" no longer opens GeM's bid pages (they never gave one).
+  The PC's step that signs in to GeM (unused, no saved session) keeps to it too, under the app's own name. An answer that breaks
+  off and a circle of redirects count as failures.
+- One answer without bids to a later page halved the word's count or ended its list, and new bids waited a week. A count that GeM
+  gave in the same run is believed now. 960 random cases: none left hidden.
+- A refused word no longer keeps the others from being asked for ("grant" alone could have blocked 43). A side word goes to the back
+  of the queue. A main word comes last in the next run only: mostly GeM does not mean the word, and a mark that stayed until the
+  word was answered put "consultants" behind 50 others for days after one chance refusal.
+- Words stay due when their bids could not be stored ("database is locked"), and the catch-up asks again. One bid that can never be
+  stored (half an emoji in its title) no longer keeps the others out.
+- The page's message depends on the two words of GeM's consultancy categories (`GEM_MAIN`, `main_due`), not on whichever word
+  failed. A run that had nothing to ask leaves GeM's row in Settings as it was.
+- Documents: one slow or refusing bid no longer keeps the others waiting; a stored link goes only when GeM says the file is gone or
+  sends a web page in its place; an Excel price schedule is a file; two links that are one file are compared once a week, not daily.
+- Time: World Bank, CPPP, the late steps and the search after a roll-back to scorer v1/v2 end with the run. A CPPP that hangs could
+  take a run past Vercel's 300 s, and then everything it read is lost; now 202 s at most in the simulations. A slow CPPP is still
+  read while the run has time.
+- `refresh()` closes its database connection after a crash too. An open write locked out the next run of the same process.
+
+**Tried and not kept.** The other words' new bids before a main word's whole list. Simulated with 45% of the requests dropped it found
+8 more of 100 tenders that only those words find (none of the 14 GeM tenders the page would show from `seed.db` is one), but never
+noticed 58 of 100 extended closing dates, against none in the order that stays.
+
+**Left as it is.**
+- Three side words that never get an answer, in a row, would still end every run there. Nothing points to that.
+- In the cloud the weekly check of bids that have both files hardly ever gets its turn, so a link that died can stay.
+- When one of the four requests of a comparison gets no answer, the same file shows under two buttons until the next one.
+
+**Evidence.** Full suite: 848 passed, 1 skipped. Month-long simulations with 30% and 45% of the requests dropped and 2% refused by
+chance: 97 of 100 new consultancies are stored within two days. That holds only while GeM answers at all. GeM and the other sites
+were not asked from development. Deployed to both addresses on 2 January with this commit; the daily run of that evening (14:30 to
+15:30 UTC) is the first on it.
+
+**Roll back.** Revert and deploy.
+
+---
+
 ## 2027-01-01 (late night): GeM turns programs away, so the app asks politely and stops when refused
 
 **Found.** The dropped connections are no fault of ours and no overload. GeM's list and search (`bidplus.gem.gov.in`) have had bot
@@ -39,11 +89,12 @@ was written and thrown away before any deploy.
 - Errors in answer to every search did not end the run, because the list page between them counted as a success.
 - A list that had become empty was asked for page after page; one that fell from more than ten bids to none was never believed.
 - The document step did not look at the clock. It now ends with the run, asks once a second, and stops after three errors of GeM's.
-  A dropped connection no longer counts as proof that a stored file is gone, and GeM's check page no longer as "no files".
+  A dropped connection no longer counts as proof that a stored file is gone, nor does a page without files ("under
+  maintenance", GeM's check for programs).
 - After two drops a refusal was reported as "dropped", and the catch-ups asked again. The refusal counts now.
 - When an unread end was read on from page 1, new bids on page 2 could stay unseen. The word now stays due.
 - A document step left out for lack of time came before the search next time and used up its time. It now comes after it, and has
-  60 s at most in a cloud run.
+  30 s at most in a cloud run.
 
 **What it can and cannot do (simulated on the real timetable, 12 new consultancies a day, 180 already open).**
 

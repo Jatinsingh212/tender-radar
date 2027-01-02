@@ -42,23 +42,32 @@ def fetch_gem_docs(progress=lambda m, f: None, cfg=None, limit=25):
         return []
     cfg = cfg or {}
     import sqlite3
-    from tenders import get_db_path
+    from tenders import GEM_CHECK, GEM_GATE, UA, GemGate, GemStop, get_db_path
     targets = _gem_ids(cfg)[:limit]
     if not targets:
         return []
-    updated = 0
+    updated, gate = 0, GEM_GATE or GemGate()  # the run's one way to GeM, under the app's own name
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
-        ctx = browser.new_context(storage_state=STATE, user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126 Safari/537.36")
+        ctx = browser.new_context(storage_state=STATE, user_agent=UA["User-Agent"])
         page = ctx.new_page()
         con = sqlite3.connect(get_db_path())
         for i, t in enumerate(targets):
             progress(f"GeM docs: {i + 1}/{len(targets)}", i / len(targets))
             try:
-                page.goto(t["link"], timeout=45000)
-                page.wait_for_timeout(1200)
-                html = page.content()
+                try:
+                    r = gate.send(lambda url, timeout: page.goto(url, timeout=timeout * 1000), t["link"], float("inf"), 45)
+                    page.wait_for_timeout(1200)
+                    html = page.content()
+                except GemStop:
+                    raise
+                except Exception:
+                    gate.failed()
+                    continue
+                if (r and r.status in (401, 403, 429)) or GEM_CHECK.search(html):
+                    gate.failed(refused=True)
+                gate.failures = 0
                 docs = {"bid": "", "rfp": ""}
                 for href, label in re.findall(r'<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>', html, re.S | re.I):
                     text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", label)).strip().lower()
@@ -75,6 +84,8 @@ def fetch_gem_docs(progress=lambda m, f: None, cfg=None, limit=25):
                     con.execute("UPDATE opp SET docs=? WHERE id=?", (json.dumps(docs), t["id"]))
                     con.commit()
                     updated += 1
+            except GemStop:
+                break
             except Exception:
                 continue
         con.close()

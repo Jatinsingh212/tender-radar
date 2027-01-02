@@ -18,6 +18,7 @@ from test_portal_fixes_20261205 import DROP, LISTING, FakeResp, FakeSession
 from test_refresh_phase1 import _last_refresh, fake_sources  # noqa: F401 (a fixture)
 
 HC = "Hiring of Consultants - Milestone/Deliverable Based - "
+FETCH = T.fetch_gem  # fake_sources replaces it
 
 
 class Gem:
@@ -41,10 +42,13 @@ class Gem:
         kw, page = q["param"]["searchBid"], q["page"]
         self.n += 1
         self.now[0] += self.secs
-        if self.drop(self.n, kw, page):
+        drop = self.drop(self.n, kw, page)
+        if drop == "refused":
+            return FakeResp(403, "denied")
+        if drop and drop != "empty":
             raise requests.ConnectionError(*DROP.args)
         self.asked.append((kw, page))
-        words = set(kw.lower().split())
+        words = set() if drop else set(kw.lower().split())
         hits = [b for b in self.bids if words & set(re.split(r"[^a-z0-9]+", f"{b[1]} {b[2]}".lower()))]
         docs = [{"b_bid_number": [n], "b_id": ["1"], "bd_category_name": [t], "ba_official_details_minName": [a],
                  "final_end_date_sort": [end + "T10:00:00Z"]} for n, t, a, end in hits[(page - 1) * 10:page * 10]]
@@ -202,6 +206,89 @@ def test_bids_two_words_share_do_not_hide_the_ones_after_them(tmp_db, monkeypatc
     con.close()
 
 
+def test_the_main_words_lists_come_before_the_other_words(tmp_db, monkeypatch):
+    """An extended closing date shows only in the whole list, which is read again every week."""
+    gem = Gem(monkeypatch, _bids(consultants=40))
+    _run()
+    _run(gem=gem, hours=24 * 8)
+    assert gem.asked.index(("consultants", 4)) < gem.asked.index((P.SEARCH_ROTATE[0], 1))
+
+
+@pytest.mark.parametrize("before,read,new,page", [(60, 150, 45, 2), (0, 150, 41, 5), (40, 2, 17, 2)])
+def test_one_page_without_bids_does_not_hide_the_new_ones_after_it(tmp_db, monkeypatch, before, read, new, page):
+    """New bids, and one answer without any: to page 2 of a list that was read whole before, to the last page, and to page
+    2 of a list that the first run only began. It halved the word's count, or ended its list, and up to 25 bids had to
+    wait for the weekly reading of the whole list (review of 2027-01-02)."""
+    gem = Gem(monkeypatch, _bids(consultants=before))
+    monkeypatch.setattr(T, "GEM_MOST", read)
+    _run()
+    once = [("consultants", page)]
+    gem.bids = _bids(consultants=new, first=1000) + gem.bids
+    gem.drop = lambda n, kw, p: (kw, p) in once and not once.clear() and "empty"
+    monkeypatch.setattr(T, "GEM_MOST", len(P.SEARCH_ALWAYS) + page)  # the run ends with that answer
+    _run(gem=gem, hours=72)
+    assert gem.asked[-1] == ("consultants", page) and once == []
+    monkeypatch.setattr(T, "GEM_MOST", 150)
+    assert _run(gem=gem, hours=3)[0] == before + new
+
+
+@pytest.mark.parametrize("word", ["grant", "evaluation"])
+def test_a_word_that_gem_always_refuses_does_not_keep_the_others_waiting(tmp_db, monkeypatch, word):
+    """A refusal ends the run. The word stayed the next one in line, so no run ever came to the words after it."""
+    gem = Gem(monkeypatch, _bids(consultants=5))
+    gem.drop = lambda n, kw, page: kw == word and "refused"
+    _run()
+    _, cur = _run(gem=gem, hours=21)
+    assert cur["report"]["unread"] == [word] and cur["report"]["refused"]
+    gem.drop = lambda n, kw, page: False
+    _, cur = _run(gem=gem, hours=21)
+    assert cur["report"] == {"unread": [], "older": []} and "refused" not in cur["lists"]["words"][word]
+
+
+def test_a_refusal_of_the_first_word_is_remembered_too(fake_sources, monkeypatch):
+    """"consultants" is always asked first. A run without any answer raises, and its mark was lost: none came further."""
+    gem = Gem(monkeypatch, _bids(consultants=5), drop=lambda n, kw, page: kw == "consultants" and "refused")
+    monkeypatch.setattr(T, "fetch_gem", FETCH)
+    for _ in range(2):
+        T.refresh()
+        gem.now[0] += 12 * 3600
+    assert {kw for kw, _ in gem.asked} == set(P.gem_searches()) - {"consultants"}
+
+
+def test_a_refusal_puts_a_word_last_for_one_run_only(fake_sources, monkeypatch):
+    """GeM mostly refuses the program, not the word. "consultants" stayed behind the 50 others until GeM answered it again:
+    with 45 of 100 requests dropped, not in nine days, and 98 of 108 new consultancies were missed (found in review)."""
+    tried, answer = [], ["refused"]
+    gem = Gem(monkeypatch, _bids(consultants=5), drop=lambda n, kw, page: tried.append(kw) or answer[0])
+    monkeypatch.setattr(T, "fetch_gem", FETCH)
+    for answer[0], first in (("refused", True), (True, False), (False, True)):
+        tried.clear()
+        T.refresh()
+        gem.now[0] += 12 * 3600
+        assert (tried[0] == "consultants") == first and ("consultants" in tried) == first
+
+
+def test_words_that_gem_always_refuses_do_not_keep_the_others_waiting(tmp_db, monkeypatch):
+    """Several, and each refusal ends a run: with a mark for the last one only, they took turns at the head of the line."""
+    no = {"grant", "policy", "trade"}
+    gem = Gem(monkeypatch, _bids(consultants=5), drop=lambda n, kw, page: kw in no and "refused")
+    for _ in range(9):
+        _, cur = _run(gem=gem, hours=12)
+    ago = {w: gem.now[0] - e["seen"] for w, e in cur["lists"]["words"].items() if "seen" in e}
+    assert set(P.gem_searches()) - set(ago) == no and max(ago.values()) < 48 * 3600
+
+
+def test_an_answer_without_a_count_does_not_keep_a_shorter_list_open(tmp_db, monkeypatch):
+    """120 bids when GeM last gave a number, 25 now: the page after them counted as an error, run after run."""
+    gem = Gem(monkeypatch, _bids(consultants=120))
+    _run()
+    gem.bids = _bids(consultants=25)
+    monkeypatch.setattr(T, "_gem_total", lambda data: None)
+    for hours in (24 * 8, 12, 12, 12):
+        _, cur = _run(gem=gem, hours=hours)
+    assert cur["report"] == {"unread": [], "older": []}
+
+
 def test_an_empty_answer_is_not_the_end_of_a_list_that_had_bids(tmp_db, monkeypatch):
     gem = Gem(monkeypatch, _bids(consultants=60))
     _run()
@@ -345,10 +432,14 @@ def _step(monkeypatch, *reports, **more):
     it = iter(reports)
 
     def fetch(p, cfg):
-        unread, older = next(it)
+        report, now = next(it), time.time()
+        if isinstance(report, Exception):
+            raise report
+        unread, older = report
         cfg["gem"]["report"] = {"unread": unread, "older": older, **more}
-        cfg["gem"]["lists"].update({w: {"seen": time.time()} for w in P.gem_searches() if w not in unread})
-        cfg["gem"]["lists"]["consultants"] = {"total": 137, "left": 107, "seen": time.time()}
+        for w in P.gem_searches():
+            cfg["gem"]["lists"].setdefault(w, {}).update({"seen": now} if w not in unread else {}, **({"whole": now} if w not in older else {}))
+        cfg["gem"]["lists"]["consultants"]["total"] = 137
         cfg["gem"]["asked"][0] += 1
         return [{"id": "gem:1", "source": "GeM", "title": "RFP", "status": "open"}]
     monkeypatch.setattr(T, "fetch_gem", fetch)
@@ -392,12 +483,111 @@ def test_a_refusal_after_some_answers_is_not_asked_again_either(fake_sources, mo
     assert _plan() is None and [(u["name"], u["again"]) for u in T.unread_sources(_last_refresh()[0])] == [("GeM", False)]
 
 
+def _ago(hours):
+    """As if the words had been read that long ago."""
+    con = T.db()
+    lists = T._meta_json(con, T.GEM_LISTS_KEY, {})
+    for e in lists["words"].values():
+        e["seen"] = e.get("seen", 0) - hours * 3600
+    con.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (T.GEM_LISTS_KEY, json.dumps(lists)))
+    con.commit()
+    con.close()
+
+
+def test_a_catch_up_that_fails_on_a_side_word_is_no_message(fake_sources, monkeypatch):
+    """The main words were read this morning, so no new consultancy is missing; the page said "GeM could not be read" all
+    day (found in review on 2027-01-02). The next catch-up still asks for what is left."""
+    _step(monkeypatch, (["policy"], ["consultants"]), DROP, T.OutcomeError("ACCESS_RESTRICTED", "http_403", "no"), DROP)
+    T.refresh()
+    nothing_to_tell = lambda: T.unread_sources(_last_refresh()[0]) == [] and _plan() == ["GeM", "GeM documents"]
+    assert nothing_to_tell()
+    with monkeypatch.context() as m:
+        m.setattr(T, "refresh_budget", lambda cfg: -1)  # the other sites took all of a catch-up's time
+        T.refresh(only=_plan())
+    for _ in range(2):
+        assert nothing_to_tell()
+        T.refresh(only=_plan())
+    assert T.unread_sources(_last_refresh()[0]) == [] and _plan() is None  # refused: not today
+    _ago(21)
+    T.refresh()
+    lr, health = _last_refresh()
+    (gem,) = T.unread_sources(lr, health)  # since the main words were read, not since a later run that read another word
+    assert gem["name"] == "GeM" and gem["again"] and abs(time.time() - 21 * 3600 - gem["last_ok"]) < 60
+
+
+def test_words_stay_due_when_their_bids_could_not_be_stored(fake_sources, monkeypatch):
+    """"database is locked" at the 8th of 180 bids, and the others were read again only after a week."""
+    _step(monkeypatch, ([], []))
+    with monkeypatch.context() as m:
+        m.setattr(T, "upsert", lambda con, it: 1 / 0)
+        T.refresh()
+    con = T.db()
+    lists = (T._meta_json(con, T.GEM_LISTS_KEY, {}) or {}).get("words") or {}
+    con.close()
+    assert "consultants" in T.gem_due(lists, T.time.time()) and not _last_refresh()[0]["sources"][0]["ok"]
+    assert "GeM" in _plan()  # it did answer: the next catch-up asks again
+
+
+def test_one_bid_that_cannot_be_stored_does_not_keep_the_others_out(fake_sources, monkeypatch):
+    """Half an emoji in a title: the bids after it were lost, and now that the words stay due, in every run."""
+    bids = _bids(consultants=12)
+    bids[3] = (bids[3][0], HC + "Ports \ud83d", *bids[3][2:])
+    Gem(monkeypatch, bids)
+    monkeypatch.setattr(T, "fetch_gem", FETCH)
+    _, errors = T.refresh()
+    con = T.db()
+    assert con.execute("SELECT COUNT(*) FROM opp WHERE id LIKE 'gem:GEM%'").fetchone()[0] == 11
+    con.close()
+    assert any(e.startswith(f"GeM: 1 of 12 could not be stored, first gem:{bids[3][0]}: UnicodeEncodeError") for e in errors)
+    assert T.unread_sources(_last_refresh()[0]) == [] and "GeM" not in (_plan() or [])
+
+
+def test_a_run_that_crashes_leaves_the_database_free(fake_sources, monkeypatch):
+    """Its open write would have locked out the next run of the same process."""
+    real = T._meta_json
+
+    def crash(con, key, default):
+        if key == T.GEM_DROPS_KEY:  # asked for right after the word lists were written
+            raise sqlite3.OperationalError("disk I/O error")
+        return real(con, key, default)
+    Gem(monkeypatch, _bids(consultants=3), drop=lambda n, kw, page: "refused")
+    monkeypatch.setattr(T, "fetch_gem", FETCH)
+    monkeypatch.setattr(T, "_meta_json", crash)
+    with pytest.raises(sqlite3.OperationalError, match="disk"):
+        T.refresh()
+    con = sqlite3.connect(T.get_db_path(), timeout=0)
+    con.execute("INSERT OR REPLACE INTO meta VALUES ('free', '1')")
+    con.close()
+
+
+def test_a_word_that_falls_due_during_the_run_is_no_message(fake_sources, monkeypatch):
+    """Read 20 h ago less a few seconds: not asked for yet, and the page said "GeM could not be read"."""
+    _step(monkeypatch, ([], []))
+    T.refresh()
+    _ago(T.GEM_FRESH / 3600 - 0.01)
+    monkeypatch.setattr(T, "fetch_gem", lambda p, cfg: cfg["gem"].update(report={"unread": [], "older": []}) or [])
+    real = time.time
+    monkeypatch.setattr(T, "fetch_gem_docs_public", lambda p, cfg, alone=False: monkeypatch.setattr(T.time, "time", lambda: real() + 60) or 0)
+    T.refresh()
+    assert T.unread_sources(_last_refresh()[0]) == []
+
+
+def test_a_run_with_nothing_to_ask_leaves_the_source_table_as_it_is(fake_sources, monkeypatch):
+    """Every word was read this morning, so the evening's run asks for none. That is no run without results."""
+    _step(monkeypatch, ([], []))
+    T.refresh()
+    before = _last_refresh()[1]["GeM"]
+    monkeypatch.setattr(T, "fetch_gem", lambda p, cfg: cfg["gem"].update(report={"unread": [], "older": []}) or [])
+    T.refresh()
+    assert before["count"] == 1 and _last_refresh()[1]["GeM"] == before
+
+
 def test_the_step_after_gem_can_write(fake_sources, monkeypatch):
     """"GeM documents" writes with its own connection. GeM's record was not committed, so each file waited 11 s for the
     lock and was lost (found in review on 2027-01-02)."""
     _step(monkeypatch, ([], []))
 
-    def docs(p, cfg):
+    def docs(p, cfg, alone):
         con = sqlite3.connect(T.get_db_path(), timeout=0.2)
         con.execute("INSERT OR REPLACE INTO meta VALUES ('docs_step', '1')")
         con.commit()

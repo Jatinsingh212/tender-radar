@@ -3,6 +3,7 @@ rotation and the source-health block. Offline: every fetcher talks to fakes."""
 import json
 import os
 import sqlite3
+import types
 
 import pytest
 import requests
@@ -211,7 +212,7 @@ def quiet_refresh(monkeypatch, tmp_db):
     monkeypatch.setattr(T, "load_config", lambda: cfg)
     for name in ("fetch_worldbank", "fetch_adb", "fetch_undp", "fetch_gem"):
         monkeypatch.setattr(T, name, lambda *a, **k: [])
-    monkeypatch.setattr(T, "fetch_gem_docs_public", lambda p, cfg: 0)
+    monkeypatch.setattr(T, "fetch_gem_docs_public", lambda p, cfg, alone=False: 0)
     monkeypatch.setattr(T, "enrich_from_docs", lambda p, cfg: 0)
     monkeypatch.setattr(T, "enrich_money", lambda p, cfg: 0)
     monkeypatch.setattr(T, "require_module", lambda *a, **k: None)
@@ -240,6 +241,22 @@ def test_partial_and_budget_results(quiet_refresh, monkeypatch):
     assert (src["GeM"]["outcome"], src["GeM"]["reason"]) == ("SUCCESS_EMPTY", "budget")
     assert not any(e.startswith("GeM") for e in errors)  # budget is by design: no banner line
     assert health["World Bank"]["reason"] == "partial" and health["World Bank"]["ran"] is True
+
+
+def test_a_slow_world_bank_ends_with_the_run(monkeypatch):
+    """The first step of a run had no limit: six pages of 50 s each, and Vercel stops a run at 300 s, with all it has read."""
+    clock = [1000.0]
+
+    def page(url, params=None, **k):
+        clock[0] += 50
+        notice = {"id": str(params["os"]), "noticedate": T.today_ist(), "bid_description": "Study"}
+        return types.SimpleNamespace(raise_for_status=lambda: None, json=lambda: {"procnotices": [notice]})
+    monkeypatch.setattr(T.requests, "get", page)
+    monkeypatch.setattr(T.time, "time", lambda: clock[0])
+    monkeypatch.setattr(T.time, "sleep", lambda s: None)
+    monkeypatch.setattr(T, "RUN_END", 1000.0 + 190)
+    got = T.fetch_worldbank(lambda m, f: None)
+    assert (len(got), got.reason, clock[0]) == (3, "budget", 1150.0)
 
 
 def test_a_raised_outcome_is_recorded_as_stated(quiet_refresh, monkeypatch):

@@ -18,6 +18,7 @@ import threading
 import time
 import tomllib
 import urllib.parse
+from contextlib import closing
 from datetime import date, datetime, timedelta
 from html.parser import HTMLParser
 
@@ -901,6 +902,8 @@ def fetch_worldbank(progress, days=60, max_pages=20):
     the date window is still open returns reason "budget". Requests are unchanged."""
     out, since = [], date.fromisoformat(today_ist()) - timedelta(days=days)
     for page in range(max_pages):
+        if page and RUN_END and time.time() > RUN_END - 60:  # a page may take 60 s
+            return Partial(out, f"stopped after {page} pages: the run's time was used up", reason="budget")
         progress(f"World Bank API: page {page + 1}", page / max_pages)
         try:
             r = requests.get(WB_API, params={"format": "json", "project_ctry_name_exact": "India", "rows": 100,
@@ -1244,17 +1247,47 @@ GEM_DROPS_KEY = "gem_drops"  # meta: {start of a run: [requests to GeM's list an
 GEM_SECS = 70  # a daily cloud run: the most seconds for GeM; a catch-up that reads only GeM has the whole budget
 GEM_LEAVES = 90  # ... and what it leaves for the other sites
 # GeM turns automated programs away: its list and search have had bot protection since 2 December 2026, which drops many of
-# our connections. The app does not work around that. It says what it is, asks slowly and takes no for an answer.
+# our connections. The app does not work around that. It says what it is, asks slowly and takes no for an answer, in every
+# step of a run (GemGate).
 GEM_PACE = 3.0  # seconds between two requests, at least
 GEM_WAITS = (10.0, 30.0)  # seconds after the 1st and the 2nd failure in a row; after the 3rd the run leaves GeM alone
 GEM_MOST = 150  # requests in one run at most
 GEM_FRESH = 20 * 3600  # a word whose newest bids were read less than this ago is not asked for again: once a day
 GEM_AGAIN = 7 * 86400  # a word's whole list is read again after this: an extended closing date shows only there
-GEM_CHECK = re.compile(r"enable javascript to view the page content|your support id is", re.I)  # its check for programs
+GEM_CHECK = re.compile(r"enable javascript to view the page content|requested url was rejected|your support id is", re.I)
+GEM_MAIN = ("consultants", "consultancy")  # the words of its two categories for consultancies: unread, the page says so
+GEM_GATE = None  # during a refresh: the GemGate that all its steps share
 
 
 class GemStop(Exception):
     """This run asks GeM nothing more: GeM refused, or the run's time or requests are used up."""
+
+
+class GemGate:
+    """The way to GeM: one request at a time, GEM_PACE apart, a longer pause after a failure (GEM_WAITS), and nothing more
+    after a refusal or the third failure in a row."""
+
+    def __init__(self, closed=False):
+        self.closed, self.failures, self.not_before = closed, 0, 0.0  # failures: in a row
+
+    def send(self, request, url, until, most, **k):
+        """The answer to one request, which may take `most` seconds. GemStop: GeM is to be left alone, or the request's
+        turn would come after `until`."""
+        if self.closed or max(self.not_before, time.time()) > until:
+            raise GemStop
+        time.sleep(max(0.0, self.not_before - time.time()))
+        try:  # an answer that takes longer than the time left is no use: Vercel stops the run at 300 s
+            return request(url, timeout=min(most, max(5, until + 5 - time.time())), **k)
+        finally:
+            self.not_before = time.time() + GEM_PACE
+
+    def failed(self, refused=False):
+        """GeM did not answer that request, or refused it: the next one waits longer, or there is none (GemStop)."""
+        self.failures += 1
+        self.closed = refused or self.failures > len(GEM_WAITS)
+        if self.closed:
+            raise GemStop("refused" if refused else "failed")
+        self.not_before = time.time() + GEM_WAITS[self.failures - 1]
 
 
 def fetch_gem(progress, cfg):
@@ -1269,15 +1302,16 @@ def fetch_gem(progress, cfg):
       1. newest(): the newest bids of every word, until a page brings none that is new to the word ([gem] known: the
          bids stored and since when);
       2. older(): while there is time, every word's list on to its end, from where the last run stopped ([gem] lists),
-         so that each bid GeM has for the word is seen.
+         so that each bid GeM has for the word is seen, and each extended closing date. That is why the main words' lists
+         come before the other words' new bids: simulated with 45% of the requests dropped, the other order found 8 more
+         of 100 tenders that only those words find, and never noticed 58 of 100 extended dates.
     [gem] until: no new request after this time. gem_cfg["report"] says what is left: "unread" words, and "older", the
     words whose list has not been read to its end. gem_cfg["asked"]: [requests, dropped ones].
 
-    Requests: one at a time, GEM_PACE apart, each on its own connection (GeM closes an idle one in under 2 s). After a
-    dropped connection or an error answer the run waits (GEM_WAITS); new bids that failed are left for the next run, an
-    older page has a second try. The third failure in a row ends GeM for this run, and so does a refusal: HTTP 401, 403
-    or 429, or GeM's check page in place of its list or an answer. After a refusal (not 429: "later") gem_cfg["report"]
-    has "refused", and the day's catch-ups leave GeM alone."""
+    Requests go through the run's GemGate, each on its own connection (GeM closes an idle one in under 2 s). New bids that
+    failed are left for the next run, an older page has a second try. The third failure in a row ends GeM for this run,
+    and so does a refusal: HTTP 401, 403 or 429, or GeM's check page in place of its list or an answer. After a refusal
+    (not 429: "later") gem_cfg["report"] has "refused", and the day's catch-ups leave GeM alone."""
     GEM = "https://bidplus.gem.gov.in"
     gem_cfg = cfg.get("gem", {})
     if not gem_cfg.get("enabled", True):
@@ -1295,26 +1329,26 @@ def fetch_gem(progress, cfg):
     out, seen = [], set()
     searches_ok, failed = 0, {}  # failed: {(word, page): (outcome, reason, message)}
     unread = list(kws)  # words whose newest bids have not been read yet
+    told = set()  # words that GeM has answered in this run: how many bids it has for them is no older number
     gaps = {}  # {word: the page where its new bids were left}
     state = lambda kw: (lists or {}).get(kw) or {}
+    # refused in the last run: after all others in this one, and then first again, as mostly GeM did not mean the word
+    last = {kw for kw in practice.SEARCH_ALWAYS if state(kw).pop("refused", None)}
     order = list(dict.fromkeys([*practice.SEARCH_ALWAYS, *kws, *practice.SEARCH_ROTATE]))  # for the older pages
-    token, strikes, not_before = "", 0, 0.0  # strikes: failures in a row
+    token, gate = "", GEM_GATE or GemGate()
     s = requests.Session()
     s.headers.update({"User-Agent": UA["User-Agent"], "Connection": "close"})
+    s.max_redirects = 2
 
     def send(request, url, **k):
-        nonlocal not_before
-        if max(not_before, time.time()) > until or asked[0] >= GEM_MOST:
+        if asked[0] >= GEM_MOST:
             raise GemStop
-        time.sleep(max(0.0, not_before - time.time()))
-        asked[0] += 1
-        try:  # an answer that takes longer than the time left is no use: Vercel stops the run at 300 s
-            r = request(url, timeout=min(20 if SERVERLESS else 30, max(5, until + 5 - time.time())), **k)
-        except (requests.ConnectionError, requests.Timeout):
-            asked[1] += 1
+        try:
+            r = gate.send(request, url, until, 20 if SERVERLESS else 30, **k)
+        except requests.RequestException:
+            asked[:] = asked[0] + 1, asked[1] + 1
             raise
-        finally:
-            not_before = time.time() + GEM_PACE
+        asked[0] += 1
         hit = http_failure(r)
         if hit:
             raise OutcomeError(*hit)
@@ -1322,16 +1356,12 @@ def fetch_gem(progress, cfg):
 
     def struck(key, e):
         """Note a failure, then wait or end GeM for this run."""
-        nonlocal strikes, not_before
         fail = failed[key] = failure_of(e)
-        strikes += 1
-        if fail[0] == "ACCESS_RESTRICTED" or fail[1] == "no_token" or strikes > len(GEM_WAITS):
-            raise GemStop from e
-        not_before = time.time() + GEM_WAITS[strikes - 1]
+        gate.failed(refused=fail[0] == "ACCESS_RESTRICTED" or fail[1] == "no_token")
 
     def ask(kw, page):
         """One page of a word's list: (its bids, how many GeM has in all), or None when it failed; failed says why."""
-        nonlocal token, searches_ok, strikes
+        nonlocal token, searches_ok
         payload = {
             "page": page,
             "param": {"searchBid": kw, "searchType": "fullText"},
@@ -1340,10 +1370,13 @@ def fetch_gem(progress, cfg):
         }
         while not token:
             try:
-                token = _gem_token(send(s.get, f"{GEM}/all-bids").text)
+                page1 = send(s.get, f"{GEM}/all-bids").text
+                token = _gem_token(page1)
                 if not token:
-                    raise OutcomeError("INTEGRATION_ERROR", "no_token",
-                                       "GeM's list came without a search token (site changed, or its check page)")
+                    says = " ".join(re.sub(r"(?is)<(script|style)\b.*?</\1>|<[^>]*>", " ", page1).split())
+                    raise OutcomeError(*(("ACCESS_RESTRICTED", "check_page") if GEM_CHECK.search(page1) else
+                                         ("INTEGRATION_ERROR", "no_token")),
+                                       f"GeM's list came without a search token: {len(page1)} characters, \"{says[:120]}\"")
             except GemStop:
                 raise
             except Exception as e:
@@ -1357,9 +1390,9 @@ def fetch_gem(progress, cfg):
             if docs is None:
                 raise OutcomeError("INTEGRATION_ERROR", "unexpected_answer",
                                    "the GeM search answer has no response.response block")
-            had = int(state(kw).get("total") or 0)
-            if not docs and (page - 1) * GEM_PAGE < (total or had - GEM_PAGE):  # not the end of a list with so many
-                if not total:
+            had, old = int(state(kw).get("total") or 0), kw not in told  # old: some may have closed since an earlier run
+            if not docs and (page - 1) * GEM_PAGE < (total or had - GEM_PAGE * old):  # not the end of a list with so many
+                if not total and old:
                     lists[kw]["total"] = had // 2  # a list that did end is believed after a few runs, a long one later
                 raise OutcomeError("INTEGRATION_ERROR", "empty_answer",
                                    f"GeM answered with no bids for {kw} (page {page}) although it has {total or had}")
@@ -1368,9 +1401,14 @@ def fetch_gem(progress, cfg):
         except Exception as e:
             if not isinstance(e, (requests.ConnectionError, requests.Timeout)):
                 token = ""  # an error answer: the token may have expired
+            if lists is not None and failure_of(e)[0] == "ACCESS_RESTRICTED":
+                lists.setdefault(kw, {})["refused"] = round(time.time())  # it may be the word: see gem_due()
             struck((kw, page), e)
             return None
-        searches_ok, strikes = searches_ok + 1, 0
+        searches_ok, gate.failures = searches_ok + 1, 0
+        state(kw).pop("refused", None)
+        if total is not None:
+            told.add(kw)
         failed.pop((kw, page), None)
         return docs, total
 
@@ -1485,7 +1523,7 @@ def fetch_gem(progress, cfg):
                 page = first_unread(kw) if got[1] else page + 1
 
     try:
-        main = practice.SEARCH_ALWAYS
+        main = [kw for kw in practice.SEARCH_ALWAYS if kw not in last]
         for mine in (lambda kw: kw in main, lambda kw: kw not in main):
             newest([kw for kw in kws if mine(kw)])
             if lists is not None:
@@ -1511,21 +1549,35 @@ def fetch_gem(progress, cfg):
 
 
 def gem_due(lists, now):
-    """The words whose newest bids GeM is to be asked for now: the main ones, then the longest unread."""
-    seen = lambda w: float((lists.get(w) or {}).get("seen") or 0)
-    return [w for w in [*practice.SEARCH_ALWAYS, *sorted(practice.SEARCH_ROTATE, key=seen)] if now - seen(w) > GEM_FRESH]
+    """The words whose newest bids GeM is to be asked for now: the main ones, then the longest unread. A word that GeM
+    refused waits until the others had their turn, or no run would come to them: a refusal ends it."""
+    at = lambda w, k="seen": float((lists.get(w) or {}).get(k) or 0)
+    words = [*practice.SEARCH_ALWAYS, *sorted(practice.SEARCH_ROTATE, key=lambda w: max(at(w), at(w, "refused")))]
+    return sorted((w for w in words if now - at(w) > GEM_FRESH), key=lambda w: w in practice.SEARCH_ALWAYS and at(w, "refused") > 0)
+
+
+def gem_older(lists, now):
+    """The words whose list has not been read to its end in the last days (GEM_AGAIN)."""
+    return [w for w in practice.gem_searches() if now - float((lists.get(w) or {}).get("whole") or 0) >= GEM_AGAIN]
 
 
 def fetch_gem_step(progress, cfg, cursor=None):
     """fetch_gem with practice.py's words that are due (gem_due); the run's time decides how many of them it reads.
     [gem] keywords applies only after a roll-back to scorer v1 or v2. cursor["alone"]: a catch-up, which has the run's
-    whole time. cursor["lists"] (what refresh() stores in meta GEM_LISTS_KEY) and cursor["report"] come back when GeM
+    whole time. cursor["lists"] is what refresh() stores in meta GEM_LISTS_KEY; cursor["report"] comes back when GeM
     answered, cursor["asked"] always."""
-    if scorer_version() != "v3":
-        return fetch_gem(progress, cfg)
     cursor = cursor if cursor is not None else {}
     g = dict((cfg or {}).get("gem", {}) or {})
     now = time.time()
+    if not RUN_END:
+        g["until"] = now + 900  # the PC
+    elif cursor.get("alone") or scorer_version() != "v3":  # v1 and v2 keep no record of the words that were read
+        g["until"] = RUN_END - 30
+    else:  # a daily run: 40 s at least, whatever is left for the others
+        g["until"] = max(min(RUN_END - GEM_LEAVES, now + GEM_SECS), min(RUN_END - 30, now + 40))
+    g["asked"] = cursor.setdefault("asked", [0, 0])
+    if scorer_version() != "v3":
+        return fetch_gem(progress, {**(cfg or {}), "gem": g})
     con = db()
     try:
         g["known"] = {r[0]: r[1] or 0 for r in con.execute("SELECT id, first_seen FROM opp WHERE source='GeM'")}
@@ -1533,19 +1585,13 @@ def fetch_gem_step(progress, cfg, cursor=None):
     finally:
         con.close()
     g.update(keywords=gem_due(g["lists"], now), pages=practice.gem_searches())
-    if not RUN_END:
-        g["until"] = now + 900  # the PC
-    elif cursor.get("alone"):
-        g["until"] = RUN_END - 30
-    else:  # a daily run: 40 s at least, whatever is left for the others
-        g["until"] = max(min(RUN_END - GEM_LEAVES, now + GEM_SECS), min(RUN_END - 30, now + 40))
-    g["asked"] = cursor.setdefault("asked", [0, 0])
+    cursor["lists"] = {"words": g["lists"]}  # also when GeM refuses: the word it refused comes last next time
     out = fetch_gem(progress, {**(cfg or {}), "gem": g})
-    cursor.update(report=g.get("report") or {}, lists={"words": g["lists"]})
+    cursor["report"] = g.get("report") or {}
     return out
 
 
-def fetch_gem_docs_public(progress=lambda m, f: None, cfg=None):
+def fetch_gem_docs_public(progress=lambda m, f: None, cfg=None, alone=False):
     """Capture GeM bid/RFP PDFs without any login (public links, no CAPTCHA).
 
     Each GeM showbidDocument page embeds its document URLs server-side
@@ -1554,7 +1600,7 @@ def fetch_gem_docs_public(progress=lambda m, f: None, cfg=None):
     the same shape the CPPP scanner produces - so every GeM popup offers
     working Bid document + RFP download buttons via /api/doc.
     Writes the DB directly and returns [] (nothing for the upsert loop).
-    Runs on serverless too (smaller per-run cap).
+    Runs on serverless too (smaller per-run cap). alone: a catch-up, where no other site waits for its turn.
     """
     import sqlite3
     cfg = cfg or {}
@@ -1589,40 +1635,39 @@ def fetch_gem_docs_public(progress=lambda m, f: None, cfg=None):
     updated = 0
     s = requests.Session()
     s.headers["User-Agent"] = UA["User-Agent"]  # not a browser's name: GeM has bot protection, see GEM_PACE
-    until = min(RUN_END - 5, now0 + 60) if RUN_END else float("inf")  # the other sites need time too
+    s.max_redirects = 2
+    gate = GEM_GATE or GemGate()
+    # none that outlasts the run (Vercel drops all of a run it has to stop), and in a daily run the other sites need time
+    until = float("inf") if not RUN_END else RUN_END - 10 if alone else min(RUN_END - 10, now0 + 25)
 
     def ask(request, url, timeout):
-        """At most one request a second, and none that outlasts the run: Vercel drops all of a run it has to stop."""
-        time.sleep(1)
-        left = until - time.time()
-        if left < 5:
-            raise GemStop
-        r = request(url, timeout=min(timeout, left), allow_redirects=True)
-        if "html" in r.headers.get("Content-Type", "") and GEM_CHECK.search(r.text):
-            raise GemStop  # a refusal, not a page without files: what is stored stays
+        """GeM's answer. Raises for none (a dropped connection, an error of its own), GemStop when it refuses."""
+        try:
+            r = gate.send(request, url, until, timeout, allow_redirects=True)
+            if r.status_code >= 500:
+                raise requests.ConnectionError(f"HTTP {r.status_code}")
+        except requests.RequestException:
+            gate.failed()
+            raise
+        if r.status_code in (401, 403, 429) or ("html" in r.headers.get("Content-Type", "") and GEM_CHECK.search(r.text)):
+            gate.failed(refused=True)
+        gate.failures = 0
         return r
 
     class _Different(Exception):
         """Control flow: the two candidate files are proven different, keep both."""
 
     def _alive(url):
-        """A stored doc URL is good only if it still serves a real file."""
+        """A stored doc URL is good only if it still serves a real file. No answer, or a refusal, proves nothing."""
         try:
             h = ask(s.head, url, 20)
-            if h.status_code == 200:
-                ct = h.headers.get("Content-Type", "")
-                ln = int(h.headers.get("Content-Length") or 0)
-                if ("pdf" in ct or "octet" in ct) and (ln == 0 or ln > 2000):
-                    return True
+            ct, ln = h.headers.get("Content-Type", ""), int(h.headers.get("Content-Length") or 0)
+            if h.status_code == 200 and ct and "html" not in ct and (ln == 0 or ln > 2000):
+                return True
             r = ask(s.get, url, 30)
-            ct = r.headers.get("Content-Type", "")
-            return r.status_code == 200 and len(r.content) > 2000 and ("pdf" in ct or "octet" in ct or r.content[:5] == b"%PDF-")
-        except GemStop:
-            raise
-        except (requests.ConnectionError, requests.Timeout):
-            return True  # GeM drops many connections: no answer does not prove the file gone
+            return r.status_code == 200 and len(r.content) > 2000 and "html" not in r.headers.get("Content-Type", "")
         except Exception:
-            return False
+            return True
 
     def _checked(tg, result, found):
         """Record the attempt (doc_check): a tender with nothing new is looked at again after a day, a complete one
@@ -1634,27 +1679,22 @@ def fetch_gem_docs_public(progress=lambda m, f: None, cfg=None):
                     (tg["id"], t, t + (7 if found else 1) * 86400, result))
         con.commit()
 
-    dropped = 0  # bid pages in a row that GeM did not answer, or with an error of its own
     for i, tg in enumerate(targets):
         progress(f"GeM docs: {i + 1}/{len(targets)}", i / max(len(targets), 1))
         try:
             r = ask(s.get, tg["link"], 30)
-            if r.status_code in (401, 403, 429):
-                break  # GeM said no: the rest waits for the next run
-            dropped = dropped + 1 if r.status_code >= 500 else 0
             if r.status_code != 200 or not r.text:
                 _checked(tg, f"http_{r.status_code}" if r.status_code != 200 else "empty_page", False)
-                if dropped > len(GEM_WAITS):
-                    break
                 continue
             pdfs = sorted(set(
-                m.group(0)
-                for m in re.finditer(r"https?://bidplus\.gem\.gov\.in[^\s\"'()]+?\.(?:pdf|xlsx?|docx?|zip|rar)|/(?:bidding|resources)/[^\s\"'()]+?\.(?:pdf|xlsx?|docx?|zip|rar)", r.text, re.I)
+                GEM + u if u.startswith("/") else u
+                for u in re.findall(r"https?://bidplus\.gem\.gov\.in[^\s\"'()]+?\.(?:pdf|xlsx?|docx?|zip|rar)|/(?:bidding|resources)/[^\s\"'()]+?\.(?:pdf|xlsx?|docx?|zip|rar)", r.text, re.I)
             ))
+            if not pdfs and "html" in r.headers.get("Content-Type", ""):
+                _checked(tg, "no_docs", False)  # proves nothing ("under maintenance" has no files either): what is stored stays
+                continue
             docs = {"bid": "", "rfp": ""}
             for h in pdfs:
-                if h.startswith("/"):
-                    h = GEM + h
                 low = h.lower()
                 if re.search(r"\.xlsx?(\?|$)|boq|/excel/", low):
                     docs["bid"] = docs["bid"] or h  # price schedule / BOQ belongs with the bid set
@@ -1670,7 +1710,8 @@ def fetch_gem_docs_public(progress=lambda m, f: None, cfg=None):
             for w in ("bid", "rfp"):
                 if not docs[w] and tg["have"].get(w) and _alive(tg["have"][w]):
                     docs[w] = tg["have"][w]
-            if docs["bid"] and docs["rfp"]:
+            whole = bool(docs["bid"] and docs["rfp"])  # nothing is missing: looked at again after a week
+            if whole:
                 # GeM serves the same file under both endpoints: prove identity by
                 # content (cheap HEAD length gate first, GET+hash when unknown)
                 # and keep a single button
@@ -1681,12 +1722,10 @@ def fetch_gem_docs_public(progress=lambda m, f: None, cfg=None):
                     lr = int(hr.headers.get("Content-Length") or 0)
                     if lb != lr and lb and lr:
                         raise _Different()
-                    if max(lb, lr) > 15 * 1024 * 1024:
+                    if max(lb, lr) > 5 * 1024 * 1024:  # two downloads may not take the run's last minutes
                         raise _Different()
-                    bb = ask(s.get, docs["bid"], 60).content
-                    br = ask(s.get, docs["rfp"], 60).content
-                    import hashlib as _hl
-                    if _hl.md5(bb).hexdigest() == _hl.md5(br).hexdigest():
+                    gb, gr = ask(s.get, docs["bid"], 60), ask(s.get, docs["rfp"], 60)
+                    if gb.status_code == gr.status_code == 200 and gb.content == gr.content and "html" not in gb.headers.get("Content-Type", ""):
                         # identical file: keep the stable static URL, drop the expiring one
                         if "downloadbuyer" in docs["rfp"].lower() and "upload_nas" in docs["bid"].lower():
                             docs["rfp"] = ""
@@ -1696,24 +1735,19 @@ def fetch_gem_docs_public(progress=lambda m, f: None, cfg=None):
                         else:
                             docs["rfp"] = ""
                 except GemStop:
-                    raise
+                    if i and not gate.closed:
+                        raise  # no time left: this bid is first in line in the next run, which has the time for it
                 except Exception:  # _Different, or GeM did not answer: keep both
                     pass
             if docs["bid"] or docs["rfp"]:
-                if tg["recheck"]:
-                    # drop rotted links (verified above only when missing from the
-                    # fresh page); keep the row honest instead of serving dead files
-                    for w in ("bid", "rfp"):
-                        if docs[w] and docs[w] not in pdfs and not _alive(docs[w]):
-                            docs[w] = ""
                 before = con.execute("SELECT docs FROM opp WHERE id=?", (tg["id"],)).fetchone()["docs"] or ""
                 if json.dumps(docs, sort_keys=True) != json.dumps(tg["have"], sort_keys=True):
                     set_docs(con, tg["id"], before, json.dumps(docs))
                     con.commit()
                     updated += 1
-                    _checked(tg, "captured", bool(docs["bid"] and docs["rfp"]))
+                    _checked(tg, "captured", whole)
                 else:
-                    _checked(tg, "unchanged", bool(docs["bid"] and docs["rfp"]))
+                    _checked(tg, "unchanged", whole)
             elif tg["recheck"] and tg["have"]:
                 # page lost all docs and stored links are dead: clear honestly
                 if not any(_alive(tg["have"].get(w, "")) for w in ("bid", "rfp") if tg["have"].get(w)):
@@ -1724,16 +1758,15 @@ def fetch_gem_docs_public(progress=lambda m, f: None, cfg=None):
                 _checked(tg, "no_docs", False)
             else:
                 _checked(tg, "no_docs", False)
-        except GemStop:
-            break  # no time left, or refused: this bid is first in line in the next run
+        except GemStop as e:
+            if e.args:  # this page was asked for: another bid is first in line in the next run
+                _checked(tg, str(e), False)
+            break
         except Exception as e:
             try:
                 _checked(tg, f"error: {type(e).__name__}", False)
             except Exception:
                 pass
-            dropped += isinstance(e, (requests.ConnectionError, requests.Timeout))
-            if dropped > len(GEM_WAITS):
-                break
     con.close()
     progress(f"GeM docs: captured for {updated}/{len(targets)}", 1.0)
     return updated  # rows updated (refresh() records it as the step count)
@@ -2830,17 +2863,24 @@ def enrich_from_docs(progress=lambda m, f: None, cfg=None):
         "SELECT id, title, scope, eligibility, jv, docs, deadline FROM opp WHERE status='open' "
         "AND docs<>'' AND docs<>'{}' AND (eligibility='' OR jv='' OR deadline='') "
         "ORDER BY relevance DESC").fetchall()
-    picked = []
+    picked, gate = [], GEM_GATE or GemGate()
+    no_gem = lambda: gate.closed or gate.failures  # a failure a moment ago asks for a longer wait than these extras are worth
     for r in rows:
         docs = docversions.parse(r["docs"])
         role = "rfp" if docs.get("rfp") else "bid"
         url = docs.get(role) or ""
-        if url and _enrich_due(con, r["id"], url, now):
+        if url and not ("gem.gov.in/" in url and no_gem()) and _enrich_due(con, r["id"], url, now):
             picked.append((r, role, url))
         if len(picked) >= cap:
             break
     done = []
     for n, (r, role, url) in enumerate(picked):
+        if RUN_END and time.time() > RUN_END - LATE_LEAVES:
+            break
+        gem = "gem.gov.in/" in url
+        if gem and no_gem():
+            continue
+        time.sleep(GEM_PACE if n or gem else 0)
         progress(f"Enriching {r['id']}", n / max(len(picked), 1))
         fresh = False  # a new document version was captured on this try
         try:
@@ -2904,12 +2944,11 @@ def enrich_from_docs(progress=lambda m, f: None, cfg=None):
             else:
                 _enrich_note(con, r["id"], url, "nothing new", reset=fresh)
         except Exception as e:
+            gate.closed = gate.closed or gem  # one failure is enough here: these files are an extra
             try:
                 _enrich_note(con, r["id"], url, f"error: {type(e).__name__}", reset=fresh)
             except Exception:
                 pass
-            continue
-        time.sleep(1)
     con.close()
     progress(f"Enriched {len(done)} notices from their documents", 1.0)
     return len(done)  # rows updated (refresh() records it as the step count)
@@ -2938,7 +2977,8 @@ def enrich_money(progress=lambda m, f: None, cfg=None):
     Only a field that is empty is filled: a value already stored, or set by hand, is never replaced (until 2026-12-24
     a row with one of the two empty had both rewritten). A page that was read is not read again for MONEY_RETRY_DAYS
     (meta "money_tried"), so the cap is spent on new rows instead of on the same most relevant ones every run. Pages
-    that cannot hold the fields are skipped: documents, and the CPPP list page that every CPPP row links to."""
+    that cannot hold the fields are skipped: documents, the CPPP list page that every CPPP row links to, and GeM's bid
+    pages (none of 8,223 stored GeM bids ever got a field from them)."""
     serverless = bool(os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME"))
     cap = 8 if serverless else 20
     con = db()
@@ -2948,11 +2988,14 @@ def enrich_money(progress=lambda m, f: None, cfg=None):
              if isinstance(at, (int, float)) and now - at < MONEY_RETRY_DAYS * 86400}
     rows = [r for r in con.execute(
         "SELECT id, link, emd, value FROM opp WHERE status='open' AND link LIKE 'http%' AND link NOT LIKE "
-        "'%/nicgep/app%' AND link NOT LIKE 'https://eprocure.gov.in/cppp/%' AND (emd='' OR value='') "
+        "'%/nicgep/app%' AND link NOT LIKE 'https://eprocure.gov.in/cppp/%' AND source IS NOT 'GeM' AND (emd='' OR value='') "
         "ORDER BY relevance DESC").fetchall()
         if r["id"] not in tried and not re.search(r"(?i)\.(pdf|zip|rar|docx?|xlsx?|jpe?g|png)(\?|#|$)", r["link"])]
     done = 0
     for n, r in enumerate(rows[:cap]):
+        if RUN_END and time.time() > RUN_END - LATE_LEAVES:
+            break
+        time.sleep(1 if n else 0)
         progress(f"Money fields {r['id']}", n / max(len(rows[:cap]), 1))
         tried[r["id"]] = now
         try:
@@ -2973,7 +3016,6 @@ def enrich_money(progress=lambda m, f: None, cfg=None):
                 done += 1
         except Exception:
             continue
-        time.sleep(1)
     con.execute("INSERT OR REPLACE INTO meta VALUES ('money_tried', ?)",
                 (json.dumps(dict(sorted(tried.items(), key=lambda kv: kv[1])[-4000:])),))
     con.commit()
@@ -3231,13 +3273,12 @@ def refresh_steps(cfg, cursors=None):
     # leaves the CAPTCHA route alone; the argument is only sent then
     gep_kw = {} if captcha_automation(cfg) else {"captcha": False}
     gem_on = cfg.get("gem", {}).get("enabled", True)
-    cppp_budget = float(cfg.get("cppp", {}).get("serverless_budget", 35))
     steps = [
         ("World Bank", True, lambda p: fetch_worldbank(p, days=int(cfg.get("worldbank_days", 60)))),
         ("ADB", True, lambda p: fetch_adb(p, cfg)),
         ("UNDP", True, lambda p: fetch_undp(p, cfg)),
         ("GeM", gem_on, lambda p: fetch_gem_step(p, cfg, cursors.get("gem"))),
-        ("GeM documents", gem_on, lambda p: fetch_gem_docs_public(p, cfg)),
+        ("GeM documents", gem_on, lambda p: fetch_gem_docs_public(p, cfg, alone=(cursors.get("gem") or {}).get("alone"))),
         ("Static portals", cfg.get("static", {}).get("enabled", True),
          lambda p: __import__("fetch_static").fetch_static_all(
              p, cfg, cursor=cursors.get("static"), **({"deadline": RUN_END} if SERVERLESS and RUN_END else {}))),
@@ -3246,7 +3287,7 @@ def refresh_steps(cfg, cursors=None):
         # (fetch_cppp2.py). fetch_cppp() below is the retired fetcher for the old page.
         ("CPPP", cfg.get("cppp", {}).get("enabled", True),
          lambda p: __import__("fetch_cppp2").fetch_cppp_public(
-             p, cfg, deadline_ts=min(time.time() + cppp_budget, RUN_END or float("inf")) if SERVERLESS else None,
+             p, cfg, deadline_ts=(RUN_END or float("inf")) if SERVERLESS else None,
              known=cppp_detailed_ids(), **({"ours": cppp_ours} if scorer_version() == "v3" else {}))),
     ]
     if not SERVERLESS:
@@ -3257,7 +3298,7 @@ def refresh_steps(cfg, cursors=None):
         # GeM bid documents (login-gated on GeM; needs a saved session via gem_login.py). It returns the number of
         # rows it updated, which is the step's count (DOC-9: the count used to be thrown away)
         steps.append(("GeM documents (login)", os.path.exists(GEM_SESSION),
-                      lambda p: __import__("fetch_gem_docs").fetch_gem_docs(p, cfg)))
+                      lambda p: 0 if GEM_GATE.closed else __import__("fetch_gem_docs").fetch_gem_docs(p, cfg)))
     else:
         # NIC GeP state portals, serverless edition: plain-HTTP Tapestry flow +
         # bundled int8 GeP specialist (2 portals/run; local browser worker covers the rest)
@@ -3312,6 +3353,7 @@ LATE_STEPS = ("Document enrichment", "Money fields")  # left out first when time
 RUN_END = None  # during a budgeted refresh: when its steps must be done (CPPP and the cloud GeP pass stop there)
 WRAP_SECS = 250  # serverless: the wrap-up (rescore, links) stops by run start + this, leaving time for alerts and the save
 LATE_RESERVE = 60  # seconds a late step needs before the budget's end
+LATE_LEAVES = 30  # ... and it starts no page or file in the last ones: each may take as long to answer
 
 
 def refresh_budget(cfg):
@@ -3345,18 +3387,19 @@ def unread_sources(last, health=None):
     """The sites the last run (its meta last_refresh record) could not read, for the page's message and the catch-up
     updates: [{name, at, last_ok, again}]. again: worth asking again in an hour or two (outcomes.is_passing, or the
     run had no time left for it). A site that refuses this server every day (ADB) is left to the Settings page. GeM
-    counts as unread when its main word was not read, although other searches worked."""
+    counts as unread while one of its main words is due ("main_due": {word: last read}), whatever became of the others."""
     out = []
     for s in (last or {}).get("sources") or []:
         if not s.get("enabled") or s.get("role") != "discovery":
             continue
-        left_out = (s.get("ran") is False and s.get("reason") == "budget") or "consultants" in (s.get("unread") or [])
-        if not left_out and s.get("outcome") not in FAILURE_OUTCOMES:
+        failed, due = s.get("outcome") in FAILURE_OUTCOMES, s.get("main_due")
+        left_out = (s.get("ran") is False and s.get("reason") == "budget") or (bool(due) and not failed)
+        if due == {} or not (left_out or failed):
             continue
         again = (left_out or is_passing(s.get("outcome"), s.get("reason"))) and not s.get("refused")
         if again or s["name"] in MESSAGE_ALWAYS:
             out.append({"name": s["name"], "at": s.get("at") or last.get("at"), "again": again,
-                        "last_ok": ((health or {}).get(s["name"]) or {}).get("last_successful") or 0})
+                        "last_ok": min((due or {"": 0}).values()) or ((health or {}).get(s["name"]) or {}).get("last_successful") or 0})
     return out
 
 
@@ -3367,9 +3410,10 @@ def catchup_plan(con, now=None):
         return "all"
     names = [s["name"] for s in unread_sources(last) if s["again"]]
     gem = next((s for s in last.get("sources") or [] if s.get("name") == "GeM"), {})
-    if "GeM" not in names and "older" in gem and not gem.get("refused"):  # it answered: are words or older pages left?
+    no = gem.get("refused") or (gem.get("outcome") in FAILURE_OUTCOMES and not is_passing(gem["outcome"], gem.get("reason")))
+    if "GeM" not in names and "main_due" in gem and not no:  # nothing to tell, but are words or older pages left?
         lists = (_meta_json(con, GEM_LISTS_KEY, {}) or {}).get("words") or {}
-        if gem["older"] or gem_due(lists, now or time.time()):
+        if gem_due(lists, now or time.time()) or gem_older(lists, now or time.time()):
             names.append("GeM")
     if "GeM" in names:
         names.append("GeM documents")  # the files of the bids it brings
@@ -3399,8 +3443,12 @@ def refresh(progress=lambda msg, frac: None, notify_new=False, only=None, hold=F
     meta.last_refresh.sources keeps one entry per step with name/enabled/ok/count/new/secs/error, plus outcome,
     reason, ran and role; source_health keeps the history per step and per portal (plan Phase 2 items 1 and 4).
     A Partial with reason "partial" is listed in errors; reason "budget" is not (serverless slices are by design)."""
+    with closing(db()) as con:  # closed after a crash too: its open write would lock out this process's next run
+        return _refresh(con, progress, notify_new, only, hold)
+
+
+def _refresh(con, progress, notify_new, only, hold):
     cfg = load_config()
-    con = db()
     run_started = time.time()
     if not only:
         record_attempt(con, run_started)
@@ -3408,8 +3456,8 @@ def refresh(progress=lambda msg, frac: None, notify_new=False, only=None, hold=F
     budget_end = run_started + budget if budget else None
     wrap_end = run_started + WRAP_SECS if budget_end is not None else None
     over_budget, deferred = [], []
-    global RUN_END
-    RUN_END = budget_end
+    global RUN_END, GEM_GATE
+    RUN_END, GEM_GATE = budget_end, GemGate(closed=not cfg.get("gem", {}).get("enabled", True))
     summary, errors, sources, new_ids = {"new": 0, "updated": 0, "unchanged": 0}, [], [], []
     import tls
     tls.configure(cfg)
@@ -3473,10 +3521,11 @@ def refresh(progress=lambda msg, frac: None, notify_new=False, only=None, hold=F
         group = PORTAL_GROUPS.get(name)  # (fetch module, row prefix) for the steps that report per portal
         if group:
             _clear_portal_runs(group[0])
-        step_new, raised = set(), False
+        step_new, raised, read = set(), False, False
         t0 = time.time()
         try:
             result = fn(sub)
+            read = True
             # an outcomes.Partial says why the run is incomplete; read it before "result or []" (an empty one is falsy)
             reason = str(getattr(result, "reason", "") or "")
             error = str(getattr(result, "error", "") or "")[:300]
@@ -3485,8 +3534,13 @@ def refresh(progress=lambda msg, frac: None, notify_new=False, only=None, hold=F
             else:
                 items = result or []
                 count = len(items)
+            bad = []
             for it in items:
-                res = upsert(con, it)
+                try:
+                    res = upsert(con, it)
+                except (ValueError, TypeError) as e:  # half an emoji in its title: this one cannot be stored, the others can
+                    bad.append(f"{it.get('id')}: {describe_exception(e)}")
+                    continue
                 summary[res] += 1
                 if res == "new":
                     rec["new"] += 1
@@ -3496,12 +3550,14 @@ def refresh(progress=lambda msg, frac: None, notify_new=False, only=None, hold=F
                 add_pending_new(con, step_new)  # in the same commit as the rows: a stopped run still alerts them
             con.commit()
             rec["count"] = count
+            if bad:
+                errors.append(f"{name}: {len(bad)} of {count} could not be stored, first {bad[0]}"[:300])
             outcome, ran = ("SUCCESS_WITH_RESULTS" if count > 0 else "SUCCESS_EMPTY"), True
             if reason in ("partial", "unfiltered") and error:  # "budget" is by design and stays off the banner
                 errors.append(f"{name}: {error}")
         except Exception as e:
             raised = True
-            outcome, reason = classify_exception(e)
+            outcome, reason = ("INTEGRATION_ERROR", "not_stored") if read else classify_exception(e)
             error = describe_exception(e)
             ran = ran_for(reason)
             errors.append(f"{name}: {error}")
@@ -3520,14 +3576,17 @@ def refresh(progress=lambda msg, frac: None, notify_new=False, only=None, hold=F
                 errors.append(f"{name}: {len(failed)} of {attempted} failed: {', '.join(failed)}"[:300])
                 error = error or errors[-1]
         rec.update(outcome=outcome, reason=reason, ran=ran, ok=outcome not in FAILURE_OUTCOMES, error=error)
-        health_rows.append((name, next_health(health.get(name), outcome, reason=reason, count=rec["count"],
-                                              new=rec["new"], error=error, secs=rec["secs"], ran=ran)))
-        if name == "GeM" and "report" in cursors["gem"]:
-            # what GeM still holds unread (catchup_plan), how many bids it has for each word, how far they were read
-            report, lists = cursors["gem"].pop("report"), cursors["gem"].pop("lists")
-            rec.update(unread=report.get("unread") or [], older=report.get("older") or [],
-                       totals={w: e["total"] for w, e in sorted(lists["words"].items()) if "total" in e},
-                       refused=bool(report.get("refused")))
+        idle = name == "GeM" and cursors["gem"].get("asked") == [0, 0] and (cursors["gem"].get("report") or {}).get("older") == []
+        if not idle:  # every GeM word was read today, so none was asked for: its row keeps the last real run
+            health_rows.append((name, next_health(health.get(name), outcome, reason=reason, count=rec["count"],
+                                                  new=rec["new"], error=error, secs=rec["secs"], ran=ran)))
+        if name == "GeM" and "lists" in cursors["gem"] and reason != "not_stored":  # the words of lost bids stay due
+            # what GeM still holds unread, how many bids it has for each word, how far they were read (GEM_LISTS_KEY)
+            report, lists = cursors["gem"].pop("report", None), cursors["gem"].pop("lists")
+            if report is not None:
+                rec.update(unread=report.get("unread") or [], older=report.get("older") or [],
+                           totals={w: e["total"] for w, e in sorted(lists["words"].items()) if "total" in e},
+                           refused=bool(report.get("refused")))
             con.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (GEM_LISTS_KEY, json.dumps(lists, sort_keys=True)))
         if name == "GeM" and any(cursors["gem"].get("asked") or ()):  # how GeM treats us, run by run
             drops = _meta_json(con, GEM_DROPS_KEY, {}) or {}
@@ -3539,6 +3598,11 @@ def refresh(progress=lambda msg, frac: None, notify_new=False, only=None, hold=F
         if rgroup and "next" in cursors[rgroup]:  # the fetcher rotated: the next run continues after this slice
             rotation[rgroup] = int(cursors[rgroup]["next"])
 
+    gem = next((s for s in sources if s["name"] == "GeM" and s["enabled"]), None)
+    if gem and scorer_version() == "v3":  # for unread_sources(): the main words that are due, and when each was last read
+        words = (_meta_json(con, GEM_LISTS_KEY, {}) or {}).get("words") or {}
+        gem["main_due"] = {w: (words.get(w) or {}).get("seen") or 0 for w in gem_due(words, gem["at"]) if w in GEM_MAIN}
+
     # Persist source health and the rotation cursors
     try:
         save_health(con, health_rows)
@@ -3547,7 +3611,7 @@ def refresh(progress=lambda msg, frac: None, notify_new=False, only=None, hold=F
     except Exception as e:
         errors.append(f"Source health persist: {type(e).__name__}: {e}"[:200])
 
-    RUN_END = None
+    RUN_END = GEM_GATE = None
     progress("re-scoring and checking deadlines", 0.99)
     rescore_if_rules_changed(con, deadline=wrap_end - 20 if wrap_end else None)
     con.execute("UPDATE opp SET status='closed' WHERE status='open' AND deadline!='' AND deadline<?", (today_ist(),))
@@ -3620,7 +3684,6 @@ def refresh(progress=lambda msg, frac: None, notify_new=False, only=None, hold=F
         record = merge_catchup(_meta_json(con, "last_refresh", {}) or {}, record, only)
     con.execute("INSERT OR REPLACE INTO meta VALUES ('last_refresh', ?)", (json.dumps(record),))
     con.commit()
-    con.close()
     progress("done", 1.0)
     return summary, errors
 

@@ -25,7 +25,7 @@ def fake_sources(monkeypatch, tmp_db):
     monkeypatch.setattr(T, "fetch_adb", lambda p, cfg: [])
     monkeypatch.setattr(T, "fetch_undp", lambda p, cfg: [])
     monkeypatch.setattr(T, "fetch_gem", lambda p, cfg: [item(1, "GeM"), item(2, "GeM")])
-    monkeypatch.setattr(T, "fetch_gem_docs_public", lambda p, cfg: 3)
+    monkeypatch.setattr(T, "fetch_gem_docs_public", lambda p, cfg, alone=False: 3)
     monkeypatch.setattr(T, "enrich_from_docs", lambda p, cfg: 0)
     monkeypatch.setattr(T, "enrich_money", lambda p, cfg: 2)
 

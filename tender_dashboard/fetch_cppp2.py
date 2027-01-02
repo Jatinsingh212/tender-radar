@@ -76,9 +76,13 @@ def unseal(token, text):
 class Client:
     """One session with the public API: the token handshake, the request encoding and the answer decoding."""
 
-    def __init__(self, session=None, pause=1.0, timeout=60):
+    def __init__(self, session=None, pause=1.0, timeout=60, until=None):
         self.s = session or requests.Session()
         self.pause, self.timeout, self.token, self.calls = pause, timeout, "", 0
+        self.until = until  # no request may take longer than to here (but 5 s): Vercel drops all of a run that it has to stop
+
+    def _secs(self):
+        return min(self.timeout, max(5, (self.until or float("inf")) - time.time()))
 
     def _wait(self):
         if self.pause and self.calls:
@@ -87,7 +91,7 @@ class Client:
 
     def handshake(self):
         self._wait()
-        r = self.s.get(BASE + STATUS_PATH, headers=HEADERS, timeout=self.timeout)
+        r = self.s.get(BASE + STATUS_PATH, headers=HEADERS, timeout=self._secs())
         fail = http_failure(r)
         if fail:
             raise OutcomeError(*fail)
@@ -110,7 +114,7 @@ class Client:
         self._wait()
         try:
             r = self.s.post(BASE + path, json={"stringValue": seal(sent, json.dumps(payload))},
-                            headers={**HEADERS, "auth_token": sent}, timeout=self.timeout)
+                            headers={**HEADERS, "auth_token": sent}, timeout=self._secs())
         except requests.ConnectionError:
             if not retry:
                 raise
@@ -247,12 +251,15 @@ def fetch_cppp_public(progress=lambda m, f: None, cfg=None, deadline_ts=None, kn
     HTTP client's error) when neither could. known: ids that already have their detail (not asked for again).
     [cppp] detail_cap (default 15) limits detail requests per run; rows beyond it are stored from the list alone and
     get their detail on a later run. ours(item): the practice-area test; its rows are kept whatever the keywords say,
-    and get their detail first."""
+    and get their detail first. deadline_ts: the end of a run in the cloud, which the two lists may use; the details
+    stop [cppp] serverless_budget (35 s) after the start, for the sites that come next."""
     c = (cfg or {}).get("cppp", {}) or {}
     keywords = [k for k in (c.get("keywords") or []) if str(k).strip()]
     cap = int(c.get("detail_cap", 15))
     client = Client(session=session, pause=float(c.get("pause", 1.0)) if pause is None else pause,
-                    timeout=float(c.get("timeout", 60)))
+                    timeout=float(c.get("timeout", 60)), until=deadline_ts)
+    if deadline_ts:
+        deadline_ts = min(deadline_ts, time.time() + float(c.get("serverless_budget", 35)))
     LAST_RUN.clear()
     items, errors, seen = [], [], set()
     for label, path, payload, state, frac in (("central", CENTRAL_LIST, CENTRAL_OPEN, False, 0.1),
@@ -288,7 +295,7 @@ def fetch_cppp_public(progress=lambda m, f: None, cfg=None, deadline_ts=None, kn
     if len(errors) == 2:
         raise errors[0][1]
     items.sort(key=lambda it: it["published"], reverse=True)
-    known, asked, detail_errors = set(known or ()), 0, 0
+    known, asked, detail_errors, client.until = set(known or ()), 0, 0, deadline_ts
     for it in sorted(items, key=lambda it: not it["_ours"]):
         if asked >= cap or detail_errors >= 3 or (deadline_ts and time.time() > deadline_ts - 8):
             break

@@ -363,8 +363,9 @@ Line numbers refer to the code as of 2026-11-28 17:57.
   2026-11-30 it was the NIC maintenance page.
 - **GeM turns automated programs away** (bot protection on its bid list and search since 2026-12-02; it shows as dropped
   connections, 30 to 100% of them). Never work around it: no browser name, no insisting, no hidden browser, no forged
-  token. `fetch_gem` says who it is, asks 3 s apart and ends the run after three failures in a row or one clear refusal.
-  How a run went: `last_refresh.sources` GeM `drops`. Coverage of GeM can therefore never be promised.
+  token. Every request to GeM, in any step, goes through the run's `GemGate` (`GEM_GATE`): the honest name, 3 s apart, and
+  nothing more in that run after three failures in a row or one clear refusal. How a run went: `last_refresh.sources` GeM
+  `drops`. With the honest name both first runs were refused at once. Coverage of GeM can therefore never be promised.
 - **GeM also closes idle connections in under 2 s.** Keep `Connection: close` in `fetch_gem`, and the same token after a
   drop; a new token only after an error answer.
 - **"HTTP 404" from CPPP can be maintenance.** On 2026-12-05 the search page answered 404 while every other

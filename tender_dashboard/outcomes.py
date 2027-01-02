@@ -219,7 +219,7 @@ def classify_exception(exc):
     status = getattr(getattr(exc, "response", None), "status_code", None)
     if isinstance(status, int) and status >= 400:  # requests.HTTPError from raise_for_status()
         return http_outcome(status)
-    if (isinstance(exc, ConnectionError) or names & {"ConnectionError", "ProxyError", "DNSError", "gaierror"}
+    if (isinstance(exc, ConnectionError) or names & {"ConnectionError", "ChunkedEncodingError", "ProxyError", "DNSError", "gaierror"}
             or "net::ERR_" in text or _CURL_CONNECT.search(text)):
         return "NETWORK_FAILURE", "connection"
     if "JSONDecodeError" in names:
@@ -238,7 +238,7 @@ def is_passing(outcome, reason):
     under maintenance), so asking again helps. A refusal, a moved page or a CAPTCHA is not."""
     reason = str(reason or "")
     return (outcome == "TIMEOUT" or (outcome == "NETWORK_FAILURE" and reason == "connection")
-            or reason in ("maintenance", "http_429") or reason.startswith("http_5"))
+            or reason in ("maintenance", "http_429", "not_stored") or reason.startswith("http_5"))
 
 
 def failure_of(exc):

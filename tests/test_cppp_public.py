@@ -107,6 +107,42 @@ def test_known_rows_are_not_asked_for_their_detail_again(portal):
     assert len(again) == len(first) and not any("longValue" in p for _, p in sent)
 
 
+def test_a_site_that_hangs_does_not_take_the_runs_last_minutes(monkeypatch):
+    """Two lists with 60 s for each answer, whatever time the run had left: Vercel stops a run at 300 s."""
+    clock, waited = [1000.0], []
+
+    class Hangs:
+        def get(self, url, timeout=None, **k):
+            waited.append(timeout)
+            clock[0] += timeout
+            raise requests.ConnectTimeout("timed out")
+        post = get
+    monkeypatch.setattr(F.time, "time", lambda: clock[0])
+    monkeypatch.setattr(F.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s))
+    for deadline in (1000.0 + 35, None):  # None: the PC, where nothing else waits
+        with pytest.raises(requests.Timeout):
+            F.fetch_cppp_public(cfg=CFG, session=Hangs(), deadline_ts=deadline)
+    assert waited == [35, 5, 60, 60]
+
+
+def test_a_slow_list_is_read_while_the_run_has_time(portal, monkeypatch):
+    """The 35 s are for the details. Held against the lists too, one that took 36 s was lost with minutes to go."""
+    clock, real = [1000.0], requests.Session.request
+
+    def slow(s, method, url, timeout=None, **k):
+        secs = 36 if url.endswith(F.CENTRAL_LIST) else 1
+        clock[0] += min(secs, timeout)
+        if secs > timeout:
+            raise requests.ReadTimeout("read timed out")
+        return real(s, method, url, timeout=timeout, **k)
+    monkeypatch.setattr(requests.Session, "request", slow)
+    monkeypatch.setattr(F.time, "time", lambda: clock[0])
+    monkeypatch.setattr(F.time, "sleep", lambda s: None)
+    items = F.fetch_cppp_public(cfg=CFG, deadline_ts=1000.0 + 150)
+    assert not isinstance(items, Partial) and F.LAST_RUN["central"]["rows"] == 313 and F.LAST_RUN["state"]["rows"] == 12
+    assert F.LAST_RUN["details"]["asked"] == 0  # the next run asks for them
+
+
 def test_one_failed_list_is_partial_and_both_failed_raises(portal):
     table, _ = portal
     table[F.BASE + F.STATE_LIST] = (500, b"oops", {})
